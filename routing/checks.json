@@ -1,6 +1,26 @@
 {
   "version": "1.0.0",
   "checks": {
+    "bathymetry.vertical_reference": {
+      "family": "bathymetry",
+      "description": "Declared vertical datums agree before units and positive directions are normalized."
+    },
+    "bathymetry.reference_agreement": {
+      "family": "bathymetry",
+      "description": "Depth raster samples are compared with held-out point depths and declared error limits."
+    },
+    "bathymetry.coverage": {
+      "family": "bathymetry",
+      "description": "Coverage and errors by reference depth band include cells without a prediction in the coverage denominator."
+    },
+    "bathymetry.holdout_independence": {
+      "family": "bathymetry",
+      "description": "The training and holdout points are checked for shared raster cells and any declared group IDs."
+    },
+    "bathymetry.repeatability": {
+      "family": "bathymetry",
+      "description": "Two co-registered depth rasters are compared for footprint overlap and depth differences on common cells."
+    },
     "crs.defined": {
       "family": "crs",
       "description": "Each georeferenced input declares a CRS."

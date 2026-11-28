@@ -171,6 +171,16 @@ screen. See [supported contracts and limits](docs/RASTER_CONTRACTS.md).
 For final calibration/QA audits, `--processing-full-scan` checks every corresponding
 band and pixel in bounded windows; see [scope, examples and measured controls](docs/PROCESSING_FULL_SCAN.md).
 
+### Verify bathymetry against reference depths
+
+```bash
+python -m terraproof check outputs/depth.tif --bathymetry bathymetry.json --format md
+```
+
+The audit checks declared vertical conventions, depth error and coverage by reference depth.
+Optional operands check the shallow-water mask, training and holdout overlap, and repeat-run stability.
+See the [configuration and evidence contract](docs/BATHYMETRY.md).
+
 
 ---
 

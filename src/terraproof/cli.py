@@ -10,6 +10,7 @@ from pathlib import Path
 from terraproof._common import InputError, jsonable
 from terraproof._run_helpers import load_accuracy_samples, load_class_areas, verify_manifest_coverage
 from terraproof.checks import run_checks
+from terraproof.checks.bathymetry import data_inputs as bathymetry_inputs, load_config as load_bathymetry
 from terraproof.checks.index_formula import FORMULAS
 from terraproof.checks.stack_reduction import REDUCTIONS as STACK_REDUCTIONS
 from terraproof.checks.vertical_units import OPERATIONS as VERTICAL_OPERATIONS
@@ -176,6 +177,7 @@ def build_parser() -> argparse.ArgumentParser:
               "3 advisory; decision-grade needs a verification contract)"),
     )
     check_parser.add_argument("paths", nargs="+", metavar="PATH", help="input datasets")
+    check_parser.add_argument("--bathymetry", metavar="FILE", help="JSON audit for one depth raster and held-out reference points")
     check_parser.add_argument("--format", choices=["json", "md"], default="json", help="report format")
     check_parser.add_argument("--lang", choices=["en", "ar"], default="en", help="language of the Markdown report")
     check_parser.add_argument("--out", metavar="FILE", help="write the report to FILE instead of stdout")
@@ -444,6 +446,12 @@ def check_report(args: argparse.Namespace) -> dict:
     accuracy_samples = load_accuracy_samples(args.accuracy_samples) if args.accuracy_samples else None
     class_areas = load_class_areas(args.class_areas) if args.class_areas else None
     time_range = tuple(args.time_range) if args.time_range else None
+    bathymetry = load_bathymetry(args.bathymetry) if args.bathymetry else None
+    bathymetry_files = bathymetry_inputs(bathymetry) if bathymetry else []
+    if bathymetry is not None:
+        inputs.append(input_record(args.bathymetry, "bathymetry-config", "config"))
+    for path, role, kind in bathymetry_files:
+        inputs.append(input_record(path, role, kind))
 
     results = run_checks(
         inspections,
@@ -480,6 +488,7 @@ def check_report(args: argparse.Namespace) -> dict:
         nir=nir,
         red=red,
         processing_full_scan=args.processing_full_scan,
+        bathymetry=bathymetry,
         vertical_operation=args.vertical_operation,
         vertical_sources=vertical_sources or None,
         vertical_source_units=args.vertical_source_unit or None,
@@ -512,6 +521,8 @@ def check_report(args: argparse.Namespace) -> dict:
     )
 
     checked_paths = list(args.paths) + [e[f] for e in summary_entries for f in ("source", "mask") if e.get(f)]
+    if bathymetry is not None:
+        checked_paths.extend([args.bathymetry, *(path for path, _, _ in bathymetry_files)])
     for path in (args.compare_to, args.reference_input, args.dem, args.nir, args.red, *band_paths.values(), *args.stack,
                  *args.vertical_source, *args.support_source, args.qa_source, args.buffer_source,
                  args.categorical_source, args.sar_filter_source, args.summary_source, args.summary_mask,
@@ -533,6 +544,8 @@ def check_report(args: argparse.Namespace) -> dict:
         )
 
     parameters = _binding_parameters(args)
+    if bathymetry is not None:
+        parameters["bathymetry"] = args.bathymetry
     if args.profile and args.contract:
         raise SystemExit("terraproof check: give --profile or --contract, not both")
     contract = profile_contract(args.paths, args.profile, parameters) if args.profile else args.contract

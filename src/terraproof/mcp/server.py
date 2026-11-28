@@ -22,6 +22,7 @@ from terraproof import __version__
 from terraproof._common import InputError, jsonable
 from terraproof._run_helpers import load_accuracy_samples, load_class_areas, verify_manifest_coverage
 from terraproof.checks import run_checks as _run_checks
+from terraproof.checks.bathymetry import data_inputs as bathymetry_inputs, load_config as load_bathymetry
 from terraproof.checks.base import FAIL, result
 from terraproof.evidence import EXIT_CODES, build_report, input_record, render_markdown, to_json
 from terraproof.inspect import inspect_dataset as _inspect_dataset
@@ -158,6 +159,7 @@ def run_checks(
     contract: dict | str | None = None,
     profiles: list[str] | None = None,
     lang: str = "en",
+    bathymetry: str | None = None,
 ) -> dict[str, Any]:
     """Run Terraproof's deterministic evidence checks and return the grade and report.
 
@@ -189,7 +191,8 @@ def run_checks(
     samples, masks and grid/band metadata; COG layout remains a separate screen. `index_formula="ndvi"` with
     single-band `nir` and `red` verifies calibrated NDVI values and source support; extra
     output masking warns because its QA policy is not supplied. `manifest` verifies a run manifest and appends `provenance.reproducible`;
-    `require_provenance` prevents Decision-grade when no manifest is supplied. `lang`
+    `require_provenance` prevents Decision-grade when no manifest is supplied. `bathymetry`
+    takes a local JSON config and checks one depth raster against held-out points. `lang`
     selects the Markdown language (en or ar). Results match `python -m terraproof check`.
     `vertical_operation` (convert, difference, or depth-below-level with `vertical_level`
     in the output unit) with ordered `vertical_sources`, one
@@ -303,6 +306,12 @@ def run_checks(
         samples = load_accuracy_samples(accuracy_samples) if accuracy_samples is not None else None
         areas = load_class_areas(class_areas) if class_areas is not None else None
         time_tuple = tuple(time_range) if time_range else None
+        bathymetry_config = load_bathymetry(bathymetry) if bathymetry else None
+        bathymetry_files = bathymetry_inputs(bathymetry_config) if bathymetry_config else []
+        if bathymetry_config is not None:
+            inputs.append(input_record(bathymetry, "bathymetry-config", "config"))
+        for path, role, kind in bathymetry_files:
+            inputs.append(input_record(path, role, kind))
 
         results = _run_checks(
             inspections,
@@ -339,6 +348,7 @@ def run_checks(
             nir=nir_dataset,
             red=red_dataset,
             processing_full_scan=processing_full_scan,
+            bathymetry=bathymetry_config,
             vertical_operation=vertical_operation,
             vertical_sources=vertical_layers or None,
             vertical_source_units=vertical_source_units or None,
@@ -371,6 +381,8 @@ def run_checks(
         )
 
         checked_paths = list(paths)
+        if bathymetry_config is not None:
+            checked_paths.extend([bathymetry, *(path for path, _, _ in bathymetry_files)])
         for path in (compare_to, reference_input, dem, nir, red, *(bands or {}).values(), *(stack or []),
                      *(vertical_sources or []), *(support_sources or []), qa_source, buffer_source, qa_path,
                      categorical_source, sar_filter_source, summary_source, summary_mask,
@@ -460,6 +472,8 @@ def run_checks(
         "summary_mask": summary_mask,
         "summaries": summaries or None,
     }
+    if bathymetry_config is not None:
+        parameters["bathymetry"] = bathymetry
     try:
         if profiles and contract is not None:
             raise ValueError("give profiles or contract, not both")

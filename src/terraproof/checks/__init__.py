@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from terraproof._common import InputError
 from terraproof.checks import accuracy, crs, geometry, raster, rs, rs_processing, sar, scope, stac, terrain
+from terraproof.checks import bathymetry as bathymetry_checks
 from terraproof.checks import index_formula as index_checks
 from terraproof.checks import stack_reduction as stack_checks
 from terraproof.checks import slope_formula as slope_checks, raster_identity as identity_checks
@@ -81,6 +83,7 @@ def run_checks(
     summary_feature: str | None = None,
     summary_mask: dict | None = None,
     summaries: list | None = None,
+    bathymetry: dict | None = None,
 ) -> list[CheckResult]:
     """Run every check that applies to the inspected inputs, in a fixed order.
 
@@ -91,6 +94,8 @@ def run_checks(
     if output_form not in (None, "validity-mask"):
         raise ValueError(f"unknown output_form {output_form!r}; the only declared form is validity-mask")
     valid_value = (1.0 if output_valid_value is None else float(output_valid_value)) if output_form else None
+    if bathymetry is not None and (len(inputs) != 1 or inputs[0]["kind"] != "raster"):
+        raise InputError("A bathymetry audit requires exactly one primary depth raster")
     vectors = [d for d in inputs if d["kind"] == "vector"]
     rasters = [d for d in inputs if d["kind"] == "raster"]
     stac_items = [d for d in inputs if d["kind"] == "stac"]
@@ -206,4 +211,6 @@ def run_checks(
             **design_kwargs,
         )
         results += accuracy.check_estimates(accuracy_samples, class_areas=class_areas)
+    if bathymetry is not None:
+        results += bathymetry_checks.check_bathymetry(inputs[0], bathymetry)
     return results

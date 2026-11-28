@@ -50,6 +50,8 @@ LABELS = {
         "unchecked_numbers": "Numbers in {0} that no declared summary checks: {1}.",
         "cols_checks": ("Check", "Status", "Input", "Message"),
         "cols_inputs": ("Role", "Path", "Kind", "SHA-256", "Bytes"),
+        "bathymetry_bands": "Bathymetry by reference depth",
+        "cols_bathymetry": ("Depth (m)", "Matched / reference", "Coverage", "MAE (m)", "RMSE (m)", "Bias (m)"),
         "roles": {
             "input": "input",
             "compare-to": "compare-to",
@@ -73,6 +75,11 @@ LABELS = {
             "manifest": "manifest",
             "contract": "verification contract",
             "plan": "plan",
+            "bathymetry-config": "bathymetry config",
+            "bathymetry-reference": "held-out soundings",
+            "bathymetry-mask": "prediction mask",
+            "bathymetry-training": "training points",
+            "bathymetry-repeat": "repeat raster",
         },
     },
     "ar": {
@@ -105,6 +112,8 @@ LABELS = {
         "unchecked_numbers": "أرقام في {0} لا يفحصها أي ملخص مُعلَن: {1}.",
         "cols_checks": ("الفحص", "الحالة", "المدخل", "الرسالة"),
         "cols_inputs": ("الدور", "المسار", "النوع", "SHA-256", "الحجم (بايت)"),
+        "bathymetry_bands": "نتائج الأعماق حسب العمق المرجعي",
+        "cols_bathymetry": ("العمق (م)", "المطابق / المرجع", "التغطية", "متوسط الخطأ المطلق (م)", "RMSE (م)", "الانحياز (م)"),
         "roles": {
             "input": "مدخل",
             "compare-to": "مرجع المقارنة",
@@ -128,6 +137,11 @@ LABELS = {
             "manifest": "بيان المنشأ",
             "contract": "عقد التحقق",
             "plan": "خطة",
+            "bathymetry-config": "إعدادات فحص الأعماق",
+            "bathymetry-reference": "نقاط قياس الاختبار",
+            "bathymetry-mask": "قناع التقدير",
+            "bathymetry-training": "نقاط التدريب",
+            "bathymetry-repeat": "راستر التشغيل المكرر",
         },
     },
 }
@@ -349,6 +363,20 @@ def render_markdown(report: dict, lang: str = "en") -> str:
     else:
         lines.append(labels["no_checks"])
     lines.append("")
+
+    bands = next((check["evidence"].get("depth_bands") for check in report["checks"]
+                  if check["id"] == "bathymetry.coverage"), None)
+    if bands:
+        lines += [f"## {labels['bathymetry_bands']}", "", "| " + " | ".join(labels["cols_bathymetry"]) + " |",
+                  "|---|---|---|---|---|---|"]
+        for band in bands:
+            lower, upper = band["min_m"], band["max_m_exclusive"]
+            interval = f"{lower:g}+" if upper is None else f"[{lower:g}, {upper:g})"
+            counts = f"{band['matched_cells']} / {band['reference_cells']}"
+            coverage = f"{band['coverage']:.1%}" if band["coverage"] is not None else "—"
+            errors = [f"{band[key]:.3f}" if band[key] is not None else "—" for key in ("mae_m", "rmse_m", "bias_m")]
+            lines.append("| " + " | ".join([interval, counts, coverage, *errors]) + " |")
+        lines.append("")
 
     lines += [f"## {labels['inputs']}", ""]
     lines.append("| " + " | ".join(labels["cols_inputs"]) + " |")
