@@ -649,21 +649,25 @@ SNAPSHOT_NEW_SKILLS = ("sar-basics", "accuracy-assessment",
 # The 2026-10-24 geomaster terrain fix changed two section texts (and so BM25 scores, not
 # selections: all 25 snapshot prompts keep their skills). The corpus pin uses the
 # snapshot-era text of those files, kept verbatim under fixtures/geomaster_snapshot_era/.
-SNAPSHOT_ERA_TEXT = Path(__file__).parent / "fixtures" / "geomaster_snapshot_era"
+# The 2026-11-29 Web Mercator rule changed one crs-and-units SKILL.md section the same way; its
+# snapshot-era text is under fixtures/crs_and_units_snapshot_era/.
+SNAPSHOT_ERA_TEXT = {"geomaster": Path(__file__).parent / "fixtures" / "geomaster_snapshot_era",
+                     "crs-and-units": Path(__file__).parent / "fixtures" / "crs_and_units_snapshot_era"}
 
 
 def _snapshot_era_section(section: Section, skill: dict) -> Section:
-    """Rebuild a geomaster section from its snapshot-era text with the index's own tokenization."""
-    if section.skill != "geomaster":
+    """Rebuild a pinned section from its snapshot-era text with the index's own tokenization."""
+    folder = SNAPSHOT_ERA_TEXT.get(section.skill)
+    if folder is None:
         return section
     if section.source.startswith("SKILL.md#"):
-        text = markdown_sections((SNAPSHOT_ERA_TEXT / "SKILL.md.txt").read_text(encoding="utf-8"))[
+        text = markdown_sections((folder / "SKILL.md.txt").read_text(encoding="utf-8"))[
             section.source.split("#", 1)[1]]
-    elif section.source == "references/code-examples.md":
-        text = (SNAPSHOT_ERA_TEXT / "code-examples.md.txt").read_text(encoding="utf-8")
+    elif section.source == "references/code-examples.md" and section.skill == "geomaster":
+        text = (folder / "code-examples.md.txt").read_text(encoding="utf-8")
     else:
         return section
-    metadata = " ".join(["geomaster", skill["explanation"], *skill["triggers"], *skill["capabilities"]])
+    metadata = " ".join([section.skill, skill["explanation"], *skill["triggers"], *skill["capabilities"]])
     frequencies = Counter(tokenize(section.title + " " + text + " " + metadata))
     return Section(section.skill, section.id, section.title, section.source, text, frequencies,
                    sum(frequencies.values()))
@@ -675,7 +679,7 @@ def head_snapshot_index(monkeypatch):
     import terraproof.router as router
     import terraproof.router.index as index_module
     full = index_module.get_index()
-    sections = tuple(_snapshot_era_section(section, full.skills["geomaster"])
+    sections = tuple(_snapshot_era_section(section, full.skills[section.skill])
                      for section in full.sections if section.skill not in SNAPSHOT_NEW_SKILLS)
     ranked = [section for section in sections if section.skill not in index_module.PROCESS_SKILLS]
     document_frequency: Counter = Counter()
