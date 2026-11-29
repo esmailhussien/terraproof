@@ -150,3 +150,22 @@ def test_bathymetry_cli_mcp_and_markdown_agree(audit, small_raster, capsys):
     assert payload["report"] == cli
     assert "نتائج الأعماق حسب العمق المرجعي" in payload["markdown"]
     assert "| [0, 5) | 1 / 1 | 100.0%" in payload["markdown"]
+
+
+def test_project_file_declares_the_audit_and_reaches_its_goal(audit, small_raster, capsys, tmp_path):
+    config, path, depths, _, _, _ = audit
+    path.write_text(json.dumps(config), encoding="utf-8")
+    raster = small_raster("depth.tif", depths)
+    project = tmp_path / "terraproof.json"
+    deliverable = {"name": "depth", "outputs": [raster], "goals": ["bathymetry-holdout"]}
+    project.write_text(json.dumps({"schema": "terraproof.project/1", "deliverables": [deliverable]}), encoding="utf-8")
+    assert main(["verify", str(project), "--plan", "--format", "json"]) == 3
+    assert "bathymetry" in capsys.readouterr().out
+
+    deliverable["bathymetry"] = path.name  # relative to the project file
+    project.write_text(json.dumps({"schema": "terraproof.project/1", "deliverables": [deliverable]}), encoding="utf-8")
+    assert main(["verify", str(project), "--plan"]) == 0
+    capsys.readouterr()
+    assert main(["verify", str(project), "--format", "json"]) == 0
+    row = json.loads(capsys.readouterr().out)["deliverables"][0]
+    assert (row["status"], row["grade"]) == ("verified", "decision-grade")

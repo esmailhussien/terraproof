@@ -36,6 +36,17 @@ python -m terraproof check outputs/depth.tif --bathymetry bathymetry.json --form
 }
 ```
 
+In a [project file](PROJECT_VERIFICATION.md), declare the audit file as the `bathymetry` binding of a
+deliverable with the `bathymetry-holdout` goal. Its path is relative to the project file:
+
+```toml
+[[deliverables]]
+name = "depth"
+outputs = ["outputs/depth.tif"]
+goals = ["bathymetry-holdout"]
+bathymetry = "bathymetry.json"
+```
+
 Only `output_vertical` and `reference` are required. `mask`, `training` and `repeat`
 are optional. Error and coverage limits in the example are illustrative. Fractions use `0` to `1`.
 With no limits for a measured category, its check reports the observations with a warning.

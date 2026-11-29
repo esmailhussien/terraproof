@@ -148,6 +148,8 @@ def build_parser() -> argparse.ArgumentParser:
     bindings.add_argument("--summary-feature", metavar="FIELD=VALUE", help="vector features the summary covers")
     bindings.add_argument("--summary-mask", metavar="PATH",
                           help="validity mask (1 = include) on the raster source's grid")
+    bindings.add_argument("--bathymetry", metavar="FILE",
+                          help="JSON audit for one depth raster and held-out reference points")
     bindings.add_argument("--summary", action="append", default=[],
                           metavar="key=K,statistic=S,source=PATH[,unit=U][,codes=C;C][,mask=PATH,...]",
                           help="one declared report number; repeat for each number a report holds")
@@ -177,7 +179,6 @@ def build_parser() -> argparse.ArgumentParser:
               "3 advisory; decision-grade needs a verification contract)"),
     )
     check_parser.add_argument("paths", nargs="+", metavar="PATH", help="input datasets")
-    check_parser.add_argument("--bathymetry", metavar="FILE", help="JSON audit for one depth raster and held-out reference points")
     check_parser.add_argument("--format", choices=["json", "md"], default="json", help="report format")
     check_parser.add_argument("--lang", choices=["en", "ar"], default="en", help="language of the Markdown report")
     check_parser.add_argument("--out", metavar="FILE", help="write the report to FILE instead of stdout")
@@ -384,6 +385,7 @@ def _binding_parameters(args: argparse.Namespace) -> dict:
         "summary_feature": args.summary_feature,
         "summary_mask": args.summary_mask,
         "summaries": _summary_entries(args.summary) or None,
+        "bathymetry": args.bathymetry,
     }
 
 
@@ -544,8 +546,6 @@ def check_report(args: argparse.Namespace) -> dict:
         )
 
     parameters = _binding_parameters(args)
-    if bathymetry is not None:
-        parameters["bathymetry"] = args.bathymetry
     if args.profile and args.contract:
         raise SystemExit("terraproof check: give --profile or --contract, not both")
     contract = profile_contract(args.paths, args.profile, parameters) if args.profile else args.contract

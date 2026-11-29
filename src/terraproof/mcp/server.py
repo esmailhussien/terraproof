@@ -471,9 +471,8 @@ def run_checks(
         "summary_feature": summary_feature,
         "summary_mask": summary_mask,
         "summaries": summaries or None,
+        "bathymetry": bathymetry,
     }
-    if bathymetry_config is not None:
-        parameters["bathymetry"] = bathymetry
     try:
         if profiles and contract is not None:
             raise ValueError("give profiles or contract, not both")

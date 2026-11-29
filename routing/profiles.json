@@ -50,6 +50,14 @@
       "checks": [
         "report.summary_value"
       ]
+    },
+    "bathymetry-holdout": {
+      "description": "A depth raster graded against independent held-out soundings declared in a bathymetry audit file: vertical reference, depth error and coverage by depth band.",
+      "checks": [
+        "bathymetry.vertical_reference",
+        "bathymetry.reference_agreement",
+        "bathymetry.coverage"
+      ]
     }
   }
 }

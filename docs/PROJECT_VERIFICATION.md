@@ -69,6 +69,7 @@ feature = "NAME=New Zealand"
 | `nodata-support` | `raster.nodata_support` |
 | `metric-operation` | `crs.metric_operation` |
 | `metric-values` | `geometry.metric_values` |
+| `bathymetry-holdout` | `bathymetry.vertical_reference`, `bathymetry.reference_agreement`, `bathymetry.coverage` |
 
 **Checks.** `checks` names check ids directly.
 

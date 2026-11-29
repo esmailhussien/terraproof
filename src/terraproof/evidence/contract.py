@@ -13,7 +13,7 @@ from terraproof.evidence.grade import ADVISORY, CHECKS_PASSED, DECISION, REVIEW,
 SCHEMA = 'terraproof.verification-contract/1'
 FILE_PARAMETERS = {'compare_to', 'reference_input', 'dem', 'nir', 'red', 'qa_path', 'qa_source', 'buffer_source',
                    'accuracy_samples', 'class_areas', 'manifest', 'categorical_source', 'sar_filter_source',
-                   'summary_source', 'summary_mask'}
+                   'summary_source', 'summary_mask', 'bathymetry'}
 PARAMETERS = FILE_PARAMETERS | set('operation resampling categorical expect encoding slope_method raster_identity '
     'index_formula index_bands stack stack_reduction stack_weights stack_min_count processing_full_scan qa_kind qa_keep_codes qa_source dem_vertical_unit metric_quantity metric_property '
     'metric_unit buffer_distance_m buffer_source '
@@ -188,6 +188,8 @@ def _missing_bindings(check, values):
         'sar.filter_domain': ['sar_filter', 'sar_filter_size', 'sar_filter_source', 'sar_expect'],
         'rs.stack_window': ['stack', 'stack_times', 'stack_window'],
         'report.summary_value': ['summary_key', 'summary_statistic', 'summary_source'],
+        **{f'bathymetry.{name}': ['bathymetry'] for name in ('vertical_reference', 'reference_agreement', 'coverage',
+                                                            'holdout_independence', 'repeatability')},
     }.get(check, [])
     missing = [key for key in needed if key not in values or values[key] is None]
     if check == 'rs.index_formula':
