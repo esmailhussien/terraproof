@@ -88,7 +88,7 @@ def run_checks(
     check_area_of_use: bool = False,
     aoi: dict | None = None,
     topology: bool = False,
-    mass_source: dict | None = None,
+    mass_source: dict | list | None = None,
     mass_rtol: float | None = None,
     check_orbit: bool = False,
     orbit_direction: str | None = None,
@@ -109,8 +109,9 @@ def run_checks(
 
     Opt-in screens: `check_area_of_use` (or an `aoi` dataset) for crs.area_of_use, `topology` for
     geometry.duplicates/overlaps, `check_orbit` (or a declared `orbit_direction`/`relative_orbit`) and
-    `check_baseline` (or a declared `baseline_rule`) across the STAC items, `mass_source` for
-    raster.mass_conservation, and `train_split`/`test_split` for geoai.spatial_leakage. `metric_basis="geodesic"`
+    `check_baseline` (or a declared `baseline_rule`) across the STAC items, `mass_source` (one dataset, or a
+    list whose totals add up) for raster.mass_conservation, and `train_split`/`test_split` for
+    geoai.spatial_leakage. `metric_basis="geodesic"`
     declares that `operation` is measured on the ellipsoid rather than in the stored CRS."""
     if output_form not in (None, "validity-mask"):
         raise ValueError(f"unknown output_form {output_form!r}; the only declared form is validity-mask")

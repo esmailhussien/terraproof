@@ -169,8 +169,9 @@ def build_parser() -> argparse.ArgumentParser:
     bindings.add_argument("--aoi", metavar="PATH", help="area of interest every dataset's bounds must touch (crs.area_of_use)")
     bindings.add_argument("--topology", action="store_true",
                           help="check vector layers for topologically duplicate features and overlapping polygons")
-    bindings.add_argument("--mass-source", metavar="PATH",
-                          help="extensive raster (counts, mass) the output was regridded from; its total must be kept")
+    bindings.add_argument("--mass-source", action="append", metavar="PATH",
+                          help="extensive raster (counts, mass) the output was regridded from; its total must be kept. "
+                               "Repeat for several sources (daily rasters of a monthly total): their totals add up")
     bindings.add_argument("--mass-rtol", type=float, metavar="RTOL",
                           help="relative tolerance of the --mass-source total (default 0.01)")
     bindings.add_argument("--check-orbit", action="store_true",
@@ -467,7 +468,8 @@ def _binding_parameters(args: argparse.Namespace) -> dict:
         "check_area_of_use": args.check_area_of_use,
         "aoi": args.aoi,
         "topology": args.topology,
-        "mass_source": args.mass_source,
+        # One source binds its path, as before several could be given; several bind the ordered list.
+        "mass_source": args.mass_source[0] if args.mass_source and len(args.mass_source) == 1 else args.mass_source,
         "mass_rtol": args.mass_rtol,
         "check_orbit": args.check_orbit,
         "orbit_direction": args.orbit_direction,
@@ -498,7 +500,7 @@ def check_report(args: argparse.Namespace) -> dict:
     categorical_source = _inspect_if_exists(args.categorical_source)
     sar_filter_source = _inspect_if_exists(args.sar_filter_source)
     aoi = _inspect_if_exists(args.aoi)
-    mass_source = _inspect_if_exists(args.mass_source)
+    mass_sources = [inspect_dataset(path) for path in args.mass_source or []]
     train_split = _inspect_if_exists(args.train_split)
     test_split = _inspect_if_exists(args.test_split)
     summary_source = _inspect_if_exists(args.summary_source)
@@ -531,7 +533,8 @@ def check_report(args: argparse.Namespace) -> dict:
     _record_input(inputs, args.sar_filter_source, "sar-filter-source",
                   sar_filter_source["kind"] if sar_filter_source else "unknown")
     _record_input(inputs, args.aoi, "aoi", aoi["kind"] if aoi else "unknown")
-    _record_input(inputs, args.mass_source, "mass-source", mass_source["kind"] if mass_source else "unknown")
+    for path, layer in zip(args.mass_source or [], mass_sources):
+        _record_input(inputs, path, "mass-source", layer["kind"])
     _record_input(inputs, args.train_split, "train-split", train_split["kind"] if train_split else "unknown")
     _record_input(inputs, args.test_split, "test-split", test_split["kind"] if test_split else "unknown")
     _record_input(inputs, args.summary_source, "summary-source", summary_source["kind"] if summary_source else "unknown")
@@ -622,7 +625,7 @@ def check_report(args: argparse.Namespace) -> dict:
         check_area_of_use=args.check_area_of_use,
         aoi=aoi,
         topology=args.topology,
-        mass_source=mass_source,
+        mass_source=(mass_sources[0] if len(mass_sources) == 1 else mass_sources) or None,
         mass_rtol=args.mass_rtol,
         check_orbit=args.check_orbit,
         orbit_direction=args.orbit_direction,
@@ -641,7 +644,7 @@ def check_report(args: argparse.Namespace) -> dict:
     for path in (args.compare_to, args.reference_input, args.dem, args.nir, args.red, *band_paths.values(), *args.stack,
                  *args.vertical_source, *args.support_source, args.qa_source, args.buffer_source,
                  args.categorical_source, args.sar_filter_source, args.summary_source, args.summary_mask,
-                 args.aoi, args.mass_source, args.train_split, args.test_split,
+                 args.aoi, *(args.mass_source or []), args.train_split, args.test_split,
                  args.qa_path, args.accuracy_samples, args.class_areas):
         if path:
             checked_paths.append(path)

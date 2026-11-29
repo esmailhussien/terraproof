@@ -29,6 +29,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   offset between two datums, which then pass with the transform in the evidence. Optional
   `max_abs_error_m`, `max_error_depth_fraction` and `min_within_fraction` limits report and judge the
   share of matched cells within a + b x depth, overall and by depth band.
+- `raster.mass_conservation` takes several sources: `mass_source` is one path or a list, and
+  `--mass-source` repeats. A monthly total delivered from daily rasters is compared with the sum of
+  their totals (`summed-sources-total`), with each source's total in `source_totals`; a source that
+  cannot be summed makes the check not-run and is named. One source is checked, bound and reported
+  as before.
 - The new bindings work in `check`, `propose`, MCP `run_checks`, contracts and project files.
 
 ### Native Landsat scientific workflow core

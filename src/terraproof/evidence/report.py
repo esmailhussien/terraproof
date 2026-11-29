@@ -499,6 +499,11 @@ AR_CHECK_SUMMARIES: dict[str, dict[str, str]] = {
 
 # A geodesic measurement does not depend on the storage CRS, so its pass says something else.
 AR_GEODESIC_PASS = "نظام الإحداثيات يعرّف إهليلجاً، فهو مناسب للقياس الجيوديسي عليه؛ هذا الفحص لا يتحقق من القيم المقيسة نفسها."
+# Several mass sources are summed rather than regridded, so their outcomes say so.
+AR_SUMMED_SOURCES = {
+    "pass": "مجموع المخرج يساوي مجموع الكميات الكلية للمصادر ضمن هامش السماح.",
+    "fail": "مجموع المخرج لا يساوي مجموع الكميات الكلية للمصادر: قد يكون المخرج متوسطها لا مجموعها، أو نقص مصدر أو تكرّر.",
+}
 
 
 def _arabic_details(check: dict) -> list[str]:
@@ -527,6 +532,8 @@ def _arabic_details(check: dict) -> list[str]:
                        ("interleaved_split_suspected", "تقسيم متداخل")):
         if evidence.get(key):
             details.append(label)
+    if check["id"] == "raster.mass_conservation" and evidence.get("source_totals"):
+        details.append(f"عدد المصادر المجموعة: {len(evidence['source_totals'])}")
     if check["id"] == "raster.mass_conservation" and evidence.get("mass_ratio") is not None:
         details.append(f"نسبة الكمية المحفوظة: {evidence['mass_ratio']}")
     return details
@@ -538,6 +545,8 @@ def arabic_message(check: dict) -> str:
     geodesic = (check.get("evidence") or {}).get("metric_basis") == "geodesic"
     if check["id"] == "crs.metric_operation" and check["status"] == "pass" and geodesic:
         summary = AR_GEODESIC_PASS
+    if check["id"] == "raster.mass_conservation" and (check.get("evidence") or {}).get("source_totals"):
+        summary = AR_SUMMED_SOURCES.get(check["status"], summary)
     if summary is None:
         return check["message"]
     details = _arabic_details(check)

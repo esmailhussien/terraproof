@@ -133,7 +133,7 @@
     },
     "raster.mass_conservation": {
       "family": "raster",
-      "description": "Opt-in: an extensive raster (counts, emissions, volume per cell) moved to another grid keeps the total of its declared source: area-weighted over the output's valid cells on the same north-up CRS, the whole source total otherwise.",
+      "description": "Opt-in: an extensive raster (counts, emissions, volume per cell) moved to another grid keeps the total of its declared source: area-weighted over the output's valid cells on the same north-up CRS, the whole source total otherwise; with several declared sources (daily rasters of a monthly total), the sum of their totals.",
       "applies_to": [
         "raster"
       ],

@@ -7,6 +7,8 @@ total; bilinear or nearest-neighbour resampling of counts silently creates or lo
   overlap, over the output's valid cells (`same-crs-footprint`), so a clipped output is compared with
   the part of the source it covers. Mass in cells the output masks is not counted.
 - Otherwise: the output's total is compared with the whole source total (`cross-crs-total`).
+- Several sources (a monthly total delivered from daily rasters): the output's total is compared with
+  the sum of every source's total (`summed-sources-total`), on any grid.
 """
 
 from __future__ import annotations
@@ -111,57 +113,121 @@ def _exact_same_crs_expected(src: rasterio.DatasetReader, dst: rasterio.DatasetR
     return expected_total, observed_total, compared_cells, nonfinite_output
 
 
+# Each rule a raster must meet to carry a total: the message for a source/output pair, and the reason
+# naming one raster of several sources.
+RULES = (
+    ("Supply single-band rasters for mass conservation verification.", "is not single-band"),
+    ("Both source and output rasters must declare a CRS.", "declares no CRS"),
+    ("Mass conservation requires real-valued raster bands.", "is not real-valued"),
+    ("Raster transforms and calibration metadata must be finite.", "has a non-finite transform or calibration"),
+    ("Raster transforms must be non-degenerate.", "has a degenerate transform"),
+)
+
+
+def _broken_rule(ds: rasterio.DatasetReader) -> int | None:
+    """The index of the first rule in RULES that ``ds`` breaks, or None."""
+    if ds.count != 1:
+        return 0
+    if ds.crs is None:
+        return 1
+    if np.dtype(ds.dtypes[0]).kind not in "iuf":
+        return 2
+    if not all(math.isfinite(v) for v in (*ds.transform, ds.scales[0], ds.offsets[0])):
+        return 3
+    if ds.transform.determinant == 0:
+        return 4
+    return None
+
+
+def _summed_sources(output: dict, sources: list, evidence: dict) -> tuple | list:
+    """(summed_total, output_total, compared_cells, nonfinite_output) for several sources, each total
+    added to ``evidence``, or the not-run result naming the first raster that cannot be summed."""
+    def not_run(message):
+        return [result(CHECK_ID, NOT_RUN, message, **evidence)]
+
+    for source in sources:
+        if source.get("kind") != "raster":
+            return not_run(f"Mass source {source.get('path')} is not a raster.")
+    totals = []
+    for source in sources:
+        with rasterio.open(source["path"]) as src:
+            rule = _broken_rule(src)
+            if rule is not None:
+                return not_run(f"Mass source {source['path']} {RULES[rule][1]}.")
+            total, valid_cells, nonfinite = _window_sum(src)
+        if nonfinite:
+            return not_run(f"Mass source {source['path']} has {nonfinite} non-finite unmasked cells.")
+        if valid_cells == 0:
+            return not_run(f"Mass source {source['path']} has no valid cells to conserve.")
+        totals.append((source["path"], total))
+    with rasterio.open(output["path"]) as dst:
+        rule = _broken_rule(dst)
+        if rule is not None:
+            return not_run(f"Output {output['path']} {RULES[rule][1]}.")
+        output_total, compared_cells, out_nonfinite = _window_sum(dst)
+    evidence["source_totals"] = [{"path": path, "total": round(total, 6)} for path, total in totals]
+    return math.fsum(total for _, total in totals), output_total, compared_cells, out_nonfinite
+
+
 def check_mass_conservation(
     output: dict,
-    mass_source: dict | None,
+    mass_source: dict | list | None,
     *,
     rtol: float | None = None,
 ) -> list:
-    """Verify that total extensive mass/count is conserved between ``mass_source`` and ``output``."""
+    """Verify that total extensive mass/count is conserved between ``mass_source`` and ``output``.
+
+    ``mass_source`` is one inspected raster or a list of them, whose totals add up; a list of one is
+    that raster alone."""
     rtol = DEFAULT_RTOL if rtol is None else rtol
+    if isinstance(mass_source, list) and len(mass_source) <= 1:
+        mass_source = mass_source[0] if mass_source else None
+    several = isinstance(mass_source, list)
     evidence: dict = {
         "output": output.get("path"),
-        "mass_source": mass_source.get("path") if mass_source else None,
+        "mass_source": ([s.get("path") for s in mass_source] if several
+                        else mass_source.get("path") if mass_source else None),
         "rtol": float(rtol),
     }
     if mass_source is None:
         return [result(CHECK_ID, NOT_RUN, "Supply mass_source raster to verify extensive mass conservation.", **evidence)]
-    if output.get("kind") != "raster" or mass_source.get("kind") != "raster":
+    if output.get("kind") != "raster" or (not several and mass_source.get("kind") != "raster"):
         return [result(CHECK_ID, NOT_RUN, "Mass conservation verification requires two raster datasets.", **evidence)]
     if not isinstance(rtol, (int, float)) or not math.isfinite(rtol) or rtol < 0:
         return [result(CHECK_ID, NOT_RUN, "rtol must be a finite non-negative number.", **evidence)]
 
     try:
-        with rasterio.open(mass_source["path"]) as src, rasterio.open(output["path"]) as dst:
-            if src.count != 1 or dst.count != 1:
-                return [result(CHECK_ID, NOT_RUN, "Supply single-band rasters for mass conservation verification.", **evidence)]
-            if src.crs is None or dst.crs is None:
-                return [result(CHECK_ID, NOT_RUN, "Both source and output rasters must declare a CRS.", **evidence)]
-            if any(np.dtype(dt).kind not in "iuf" for dt in (src.dtypes[0], dst.dtypes[0])):
-                return [result(CHECK_ID, NOT_RUN, "Mass conservation requires real-valued raster bands.", **evidence)]
-            if not all(math.isfinite(v) for v in (*src.transform, *dst.transform, src.scales[0], src.offsets[0], dst.scales[0], dst.offsets[0])):
-                return [result(CHECK_ID, NOT_RUN, "Raster transforms and calibration metadata must be finite.", **evidence)]
-            if src.transform.determinant == 0 or dst.transform.determinant == 0:
-                return [result(CHECK_ID, NOT_RUN, "Raster transforms must be non-degenerate.", **evidence)]
+        if several:
+            summed = _summed_sources(output, mass_source, evidence)
+            if isinstance(summed, list):
+                return summed
+            src_total, output_total, compared_cells, out_nonfinite = summed
+            expected_total = src_total
+            mode = "summed-sources-total"
+        else:
+            with rasterio.open(mass_source["path"]) as src, rasterio.open(output["path"]) as dst:
+                broken = [r for r in (_broken_rule(src), _broken_rule(dst)) if r is not None]
+                if broken:
+                    return [result(CHECK_ID, NOT_RUN, RULES[min(broken)][0], **evidence)]
 
-            src_total, src_valid_cells, src_nonfinite = _window_sum(src)
-            if src_nonfinite:
-                return [result(CHECK_ID, NOT_RUN, f"Source raster has {src_nonfinite} non-finite unmasked cells.", **evidence)]
-            if src_valid_cells == 0:
-                return [result(CHECK_ID, NOT_RUN, "Source raster has no valid cells to conserve.", **evidence)]
+                src_total, src_valid_cells, src_nonfinite = _window_sum(src)
+                if src_nonfinite:
+                    return [result(CHECK_ID, NOT_RUN, f"Source raster has {src_nonfinite} non-finite unmasked cells.", **evidence)]
+                if src_valid_cells == 0:
+                    return [result(CHECK_ID, NOT_RUN, "Source raster has no valid cells to conserve.", **evidence)]
 
-            same_north_up = (
-                src.crs == dst.crs
-                and src.transform.b == 0 and src.transform.d == 0 and src.transform.a > 0 and src.transform.e < 0
-                and dst.transform.b == 0 and dst.transform.d == 0 and dst.transform.a > 0 and dst.transform.e < 0
-            )
-            if same_north_up:
-                expected_total, output_total, compared_cells, out_nonfinite = _exact_same_crs_expected(src, dst)
-                mode = "same-crs-footprint"
-            else:
-                output_total, compared_cells, out_nonfinite = _window_sum(dst)
-                expected_total = src_total
-                mode = "cross-crs-total"
+                same_north_up = (
+                    src.crs == dst.crs
+                    and src.transform.b == 0 and src.transform.d == 0 and src.transform.a > 0 and src.transform.e < 0
+                    and dst.transform.b == 0 and dst.transform.d == 0 and dst.transform.a > 0 and dst.transform.e < 0
+                )
+                if same_north_up:
+                    expected_total, output_total, compared_cells, out_nonfinite = _exact_same_crs_expected(src, dst)
+                    mode = "same-crs-footprint"
+                else:
+                    output_total, compared_cells, out_nonfinite = _window_sum(dst)
+                    expected_total = src_total
+                    mode = "cross-crs-total"
     except (rasterio.errors.RasterioIOError, ValueError, OverflowError) as error:
         return [result(CHECK_ID, NOT_RUN, f"Cannot compare raster totals ({type(error).__name__}).", **evidence)]
 
@@ -202,7 +268,9 @@ def check_mass_conservation(
                 FAIL,
                 f"Extensive quantity is not conserved in {output['path']}: output total {output_total:.4g} vs "
                 f"expected {expected_total:.4g} (retains {ratio_pct}, relative error {pct} > {rtol:.2%}). "
-                "Use area-weighted conservative aggregation (or density resampling) instead of bilinear/nearest on count rasters.",
+                + ("The expected total is the sum of every source's total: check that the output is their sum, "
+                   "not their mean, and that no source is missing or counted twice." if several else
+                   "Use area-weighted conservative aggregation (or density resampling) instead of bilinear/nearest on count rasters."),
                 **evidence,
             )
         ]
