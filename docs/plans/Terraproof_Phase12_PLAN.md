@@ -124,7 +124,7 @@ Report: `D:\AgentLayer-t1-runeport.json` (local). Product as of `357908d`; mapp
 
 What each miss shows (read after scoring; T1 is now spent):
 
-- **Bathymetry:** three correct maps warned on coverage because their check soundings include drying soundings above MLLW (negative depths), which the audit counted as invalid records. Fixed after the run: a negative depth is a measurement, falls in the first band and gets only the `a` term of the accuracy rule (commit below). Not yet measured on a fresh set.
+- **Bathymetry:** three correct maps warned on coverage because their check soundings include drying soundings above MLLW (negative depths), which the audit counted as invalid records. Fixed after the run: a negative depth is a measurement, falls in the first band and gets only the `a` term of the accuracy rule (`e99112d`). Not yet measured on a fresh set.
 - **Web Mercator and plain:** a terrain area and a population total delivered only as JSON numbers have no spatial file for these checks. `report.summary_value` could cover the population total; the mapping did not declare it.
 - **Mass conservation:** a monthly total made from 31 daily rasters cannot be declared: the check takes one source raster. Open: a list of sources whose totals add up.
 
