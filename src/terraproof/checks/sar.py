@@ -273,3 +273,37 @@ def check_geocoded(rasters: list[dict]) -> list:
             )
         )
     return results
+
+
+def check_orbit_consistency(stac_items: list[dict]) -> list:
+    """Opt-in: multi-date SAR STAC items share one relative orbit and one orbit direction.
+
+    Differencing ascending against descending passes, or different relative orbits, maps the change in
+    viewing geometry (foreshortening, layover, shadow) as surface change. Both `sat:orbit_state` and
+    `sat:relative_orbit` must be stated on every item; a mismatch among the stated values fails."""
+    evidence: dict = {"inputs": [item["path"] for item in stac_items]}
+    if len(stac_items) < 2:
+        return [result("sar.orbit_consistency", NOT_RUN, "Supply at least two SAR STAC items to compare their orbits.",
+                       **evidence)]
+    records = [{"item": item["path"], "id": item.get("id"), "sat:orbit_state": item.get("sat_orbit_state"),
+                "sat:relative_orbit": item.get("sat_relative_orbit")} for item in stac_items]
+    states = sorted({str(r["sat:orbit_state"]).strip().lower() for r in records if r["sat:orbit_state"] is not None})
+    orbits = sorted({r["sat:relative_orbit"] for r in records if r["sat:relative_orbit"] is not None}, key=str)
+    missing = [r["item"] for r in records if r["sat:orbit_state"] is None or r["sat:relative_orbit"] is None]
+    evidence.update(items=records, orbit_states=states, relative_orbits=orbits, missing_orbit_metadata=missing)
+    problems = []
+    if len(states) > 1:
+        problems.append(f"mixed orbit directions ({', '.join(states)})")
+    if len(orbits) > 1:
+        problems.append(f"mixed relative orbits ({', '.join(map(str, orbits))})")
+    if problems:
+        return [result("sar.orbit_consistency", FAIL,
+                       f"The SAR STAC items do not share one viewing geometry: {'; '.join(problems)}. Differencing "
+                       "them maps viewing-geometry change as surface change.", **evidence)]
+    if missing:
+        return [result("sar.orbit_consistency", NOT_RUN,
+                       f"Cannot confirm one viewing geometry: {len(missing)} item(s) do not state both "
+                       "sat:orbit_state and sat:relative_orbit.", **evidence)]
+    return [result("sar.orbit_consistency", PASS,
+                   f"All {len(stac_items)} SAR STAC items share orbit direction {states[0]} and relative orbit "
+                   f"{orbits[0]}.", **evidence)]

@@ -41,6 +41,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   write the project file before producing deliverables.
 - See [project verification](docs/PROJECT_VERIFICATION.md).
 
+### Opt-in screens, `audit`, `lint`, and HTML reports
+
+- **Web Mercator fails metric operations.** `crs.metric_operation` and `preflight.metric_crs` now fail
+  EPSG:3857 (and other Pseudo-Mercator CRSs) for distance, area, length and buffer operations, which they
+  passed before as a projected metre CRS. The evidence gives the distance and area error at the data's
+  latitude. `terrain.slope_consistent` keeps measuring a Web Mercator slope in resampled ground metres.
+- **New opt-in checks**, each enabled by its own argument on `check`, MCP `run_checks`, contracts and
+  project files: `crs.area_of_use` (`check_area_of_use`, `aoi`), `geometry.duplicates` and
+  `geometry.overlaps` (`topology`), `raster.mass_conservation` (`mass_source`, `mass_rtol`),
+  `sar.orbit_consistency` (`check_orbit`), `rs.baseline_consistency` (`check_baseline`, read from stated
+  baselines or band offsets, never from dates) and `geoai.spatial_leakage` (`train_split`, `test_split`,
+  `leakage_buffer_m`). A contract that requires one without its argument is incomplete.
+- **`audit`** finds the datasets and Python scripts under some paths and runs the checks that need no
+  declaration, file by file; files are compared only when they say they belong together (Sentinel-2 or
+  SAR Item sets, `train`/`test` vector pairs). Its report is never decision-grade.
+- **`lint`** scans Python scripts with `ast`, never running them, for five heuristic rules (`TP001`-`TP005`).
+- **`--format html`** on `check`, `preflight` and `audit`: one self-contained offline file in English or
+  Arabic (right-to-left). Arabic Markdown and HTML reports now translate check messages with their numbers.
+- **`inspect --layer`** (MCP `inspect_dataset` `layer`) selects a GeoPackage layer; vector inspection lists
+  `layers` and reads features in chunks.
+- **`install --with-hooks`** writes `.terraproof/verify_hook.py`, which runs `verify` on the project file;
+  for Claude Code it is a Stop hook that blocks stopping (exit 2) when verify reports a failed, incomplete or
+  missing deliverable or an invalid project file, lets review-required through with its summary, and never
+  blocks twice in a row (`stop_hook_active`).
+- **`demo`** writes a small synthetic workspace of deliberate mistakes, audits it and saves the reports.
+- See [opt-in screens, `audit`, `lint` and HTML reports](docs/FRONTIER_CHECKS_AND_AUDIT.md) and the CI
+  template [`docs/ci-audit-workflow.yml`](docs/ci-audit-workflow.yml).
+
 ## [0.12.0] — 2026-11-02
 
 Released 2026-11-02: merge `0467d44` (#44), tag `v0.12.0`, PyPI through `publish-python.yml`,

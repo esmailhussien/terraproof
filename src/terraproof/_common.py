@@ -102,6 +102,57 @@ def crs_summary(crs_value: Any) -> dict | None:
     }
 
 
+WEB_MERCATOR_CODES = frozenset({3857, 900913, 3785, 102100, 102113})
+
+
+def is_web_mercator(crs_dict: dict | None) -> bool:
+    """Whether a summarised CRS (see crs_summary) is Web Mercator / Pseudo-Mercator.
+
+    Web Mercator has metre axis units, but its scale factor grows as sec(latitude), and area as
+    sec(latitude)^2, so planar distances, areas, buffers and lengths are distorted away from the equator.
+    """
+    if not isinstance(crs_dict, dict):
+        return False
+    if crs_dict.get("epsg") in WEB_MERCATOR_CODES:
+        return True
+    name = (crs_dict.get("name") or "").lower()
+    if "pseudo-mercator" in name or "pseudo mercator" in name or "web mercator" in name:
+        return True
+    try:
+        horizontal = _horizontal_component(pyproj.CRS.from_wkt(crs_dict.get("wkt") or ""))
+    except Exception:
+        return False
+    if horizontal is None:
+        return False
+    if horizontal.to_epsg() in WEB_MERCATOR_CODES:
+        return True
+    method = (getattr(horizontal.coordinate_operation, "method_name", None) or "").lower()
+    return "pseudo mercator" in method or "pseudo-mercator" in method
+
+
+def web_mercator_distortion(crs_dict: dict | None, bounds: list[float] | None) -> dict | None:
+    """Web Mercator linear and areal scale error at the latitude of the dataset's bounds centre."""
+    if not isinstance(crs_dict, dict) or not bounds or len(bounds) != 4:
+        return None
+    if not all(isinstance(v, (int, float)) and math.isfinite(v) for v in bounds):
+        return None
+    try:
+        horizontal = _horizontal_component(pyproj.CRS.from_wkt(crs_dict["wkt"]))
+        transformer = pyproj.Transformer.from_crs(horizontal, "EPSG:4326", always_xy=True)
+        _lon, lat = transformer.transform((bounds[0] + bounds[2]) / 2.0, (bounds[1] + bounds[3]) / 2.0)
+    except Exception:
+        return None
+    if not math.isfinite(lat) or abs(lat) >= 89.9:
+        return None
+    scale = 1.0 / math.cos(math.radians(lat))
+    return {
+        "center_latitude": round(float(lat), 4),
+        "linear_scale_factor": round(float(scale), 4),
+        "linear_error_pct": round(float((scale - 1.0) * 100.0), 2),
+        "area_error_pct": round(float((scale * scale - 1.0) * 100.0), 2),
+    }
+
+
 def jsonable(value: Any) -> Any:
     """Convert numpy and path values to JSON-safe Python values.
 

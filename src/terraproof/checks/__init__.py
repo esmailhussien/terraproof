@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from terraproof.checks import accuracy, crs, geometry, raster, rs, rs_processing, sar, scope, stac, terrain
+from terraproof._common import InputError
+from terraproof.checks import accuracy, crs, geoai, geometry, raster, rs, rs_processing, sar, scope, stac, terrain
+from terraproof.checks import raster_conservation as conservation_checks
+from terraproof.checks import bathymetry as bathymetry_checks
 from terraproof.checks import index_formula as index_checks
 from terraproof.checks import stack_reduction as stack_checks
 from terraproof.checks import slope_formula as slope_checks, raster_identity as identity_checks
@@ -81,16 +84,33 @@ def run_checks(
     summary_feature: str | None = None,
     summary_mask: dict | None = None,
     summaries: list | None = None,
+    bathymetry: dict | None = None,
+    check_area_of_use: bool = False,
+    aoi: dict | None = None,
+    topology: bool = False,
+    mass_source: dict | None = None,
+    mass_rtol: float | None = None,
+    check_orbit: bool = False,
+    check_baseline: bool = False,
+    train_split: dict | None = None,
+    test_split: dict | None = None,
+    leakage_buffer_m: float | None = None,
 ) -> list[CheckResult]:
     """Run every check that applies to the inspected inputs, in a fixed order.
 
     `output_form="validity-mask"` declares outputs as masks whose valid cells hold `output_valid_value`
     (default 1); the QA-mask and support checks then read every other value as invalid. `summaries` lists
     several declared report numbers ({key, statistic, source, unit, feature, mask}, sources inspected); the
-    single `summary_*` arguments are one more entry."""
+    single `summary_*` arguments are one more entry.
+
+    Opt-in screens: `check_area_of_use` (or an `aoi` dataset) for crs.area_of_use, `topology` for
+    geometry.duplicates/overlaps, `check_orbit` and `check_baseline` across the STAC items, `mass_source`
+    for raster.mass_conservation, and `train_split`/`test_split` for geoai.spatial_leakage."""
     if output_form not in (None, "validity-mask"):
         raise ValueError(f"unknown output_form {output_form!r}; the only declared form is validity-mask")
     valid_value = (1.0 if output_valid_value is None else float(output_valid_value)) if output_form else None
+    if bathymetry is not None and (len(inputs) != 1 or inputs[0]["kind"] != "raster"):
+        raise InputError("A bathymetry audit requires exactly one primary depth raster")
     vectors = [d for d in inputs if d["kind"] == "vector"]
     rasters = [d for d in inputs if d["kind"] == "raster"]
     stac_items = [d for d in inputs if d["kind"] == "stac"]
@@ -102,9 +122,13 @@ def run_checks(
         results += crs.check_consistent(georeferenced)
     if operation:
         results += crs.check_metric_operation(georeferenced, operation)
+    if check_area_of_use or aoi is not None:
+        results += crs.check_area_of_use(georeferenced, aoi=aoi)
 
     for dataset in vectors:
         results += geometry.check_geometry(dataset)
+        if topology:
+            results += geometry.check_topology(dataset)
     if compare_to is not None and (vectors or not raster_identity):
         results += scope.check_record_count(vectors, compare_to)
 
@@ -141,6 +165,8 @@ def run_checks(
                                                                valid_value=valid_value)
     if time_range is not None:
         results += rs_processing.check_temporal_scope(stac_items, time_range)
+    if check_baseline:
+        results += rs_processing.check_baseline_consistency(stac_items)
 
     if stack_reduction is not None or stack:
         for dataset in inputs:
@@ -165,6 +191,10 @@ def run_checks(
     if raster_identity:
         for dataset in inputs:
             results += identity_checks.check_source_identity(dataset, compare_to)
+
+    if mass_source is not None:
+        for dataset in inputs:
+            results += conservation_checks.check_mass_conservation(dataset, mass_source, rtol=mass_rtol)
 
     if vertical_operation is not None or vertical_sources or vertical_unit is not None:
         for dataset in rasters:
@@ -196,6 +226,10 @@ def run_checks(
         for dataset in rasters:
             results += sar_filter_checks.check_filter_domain(dataset, sar_filter_source, sar_filter, sar_filter_size,
                                                              sar_expect)
+    if check_orbit:
+        results += sar.check_orbit_consistency(stac_items)
+    if train_split is not None or test_split is not None:
+        results += geoai.check_spatial_leakage(train_split, test_split, min_buffer_m=leakage_buffer_m)
 
     if accuracy_samples is not None:
         design_kwargs = {} if min_per_class is None else {"min_per_class": min_per_class}
@@ -206,4 +240,6 @@ def run_checks(
             **design_kwargs,
         )
         results += accuracy.check_estimates(accuracy_samples, class_areas=class_areas)
+    if bathymetry is not None:
+        results += bathymetry_checks.check_bathymetry(inputs[0], bathymetry)
     return results

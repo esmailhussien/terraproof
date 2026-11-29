@@ -658,3 +658,64 @@ def check_temporal_scope(items: list[dict], time_range: tuple[str, str] | list |
             **evidence,
         )
     ]
+
+
+def _baseline_regime(item: dict) -> tuple[str | None, str]:
+    """An item's Sentinel-2 radiometric offset regime from explicit metadata only: `s2:processing_baseline`, or
+    else the offsets of its asset bands that carry a scale (reflectance). Acquisition dates are not used:
+    ESA reprocessing gives older acquisitions newer baselines."""
+    stated = item.get("s2_processing_baseline")
+    if stated is not None:
+        try:
+            major, _, minor = str(stated).strip().partition(".")
+            version = (int(major), int(minor or 0))
+        except ValueError:
+            return None, f"unreadable s2:processing_baseline {stated!r}"
+        return ("post-04.00" if version >= (4, 0) else "pre-04.00"), f"s2:processing_baseline {stated}"
+    offsets = {round(float(band["offset"]), 6) for asset in (item.get("assets") or {}).values()
+               for band in asset.get("bands") or []
+               if isinstance(band.get("scale"), (int, float)) and band["scale"] != 1
+               and isinstance(band.get("offset"), (int, float)) and math.isfinite(band["offset"])}
+    if offsets == {-0.1}:
+        return "post-04.00", "asset raster:bands offset -0.1"
+    if offsets == {0.0}:
+        return "pre-04.00", "asset raster:bands offset 0"
+    if len(offsets) > 1:
+        return "mixed", f"asset raster:bands offsets {sorted(offsets)}"
+    return None, "no s2:processing_baseline or reflectance band offset"
+
+
+def check_baseline_consistency(items: list[dict]) -> list:
+    """Opt-in: multi-date Sentinel-2 STAC items do not mix processing baselines across 04.00.
+
+    From baseline 04.00 (January 2022) L2A DNs carry BOA_ADD_OFFSET -1000 (-0.1 reflectance); before it they
+    do not. Compositing or differencing across the change without harmonising the offset adds a 0.1 step."""
+    evidence: dict = {"inputs": [item["path"] for item in items]}
+    if len(items) < 2:
+        return [result("rs.baseline_consistency", NOT_RUN,
+                       "Supply at least two STAC items to compare their Sentinel-2 processing baselines.", **evidence)]
+    records = []
+    for item in items:
+        regime, source = _baseline_regime(item)
+        records.append({"item": item["path"], "id": item.get("id"),
+                        "s2:processing_baseline": item.get("s2_processing_baseline"), "regime": regime,
+                        "source": source})
+    regimes = sorted({r["regime"] for r in records if r["regime"] is not None})
+    unknown = [r["item"] for r in records if r["regime"] is None]
+    evidence.update(items=records, regimes=regimes, unknown_items=unknown)
+    if "mixed" in regimes or {"pre-04.00", "post-04.00"} <= set(regimes):
+        pre = [r["id"] or r["item"] for r in records if r["regime"] == "pre-04.00"]
+        post = [r["id"] or r["item"] for r in records if r["regime"] == "post-04.00"]
+        mixed = [r["id"] or r["item"] for r in records if r["regime"] == "mixed"]
+        detail = f"before 04.00 (offset 0): {pre}; from 04.00 (offset -0.1): {post}"
+        if mixed:
+            detail += f"; mixed band offsets within an item: {mixed}"
+        return [result("rs.baseline_consistency", FAIL,
+                       f"The STAC items mix Sentinel-2 processing baselines across the 04.00 offset change ({detail}). "
+                       "Apply each item's own offset before compositing or differencing them.", **evidence)]
+    if unknown:
+        return [result("rs.baseline_consistency", NOT_RUN,
+                       f"Cannot compare processing baselines: {len(unknown)} item(s) state neither "
+                       "s2:processing_baseline nor a reflectance band offset.", **evidence)]
+    return [result("rs.baseline_consistency", PASS,
+                   f"All {len(items)} STAC items share one processing-baseline regime ({regimes[0]}).", **evidence)]

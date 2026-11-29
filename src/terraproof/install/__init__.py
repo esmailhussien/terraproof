@@ -1,7 +1,8 @@
 """Install Terraproof skills and the MCP server into an agent's own project format.
 
 Usage:
-    python -m terraproof.install --agent claude --skills gdal,crs-and-units --target DIR [--with-mcp] [--dry-run]
+    python -m terraproof.install --agent claude --skills gdal,crs-and-units --target DIR [--with-mcp] [--with-hooks]
+        [--dry-run]
     python -m terraproof.install --agent cursor --task "NDVI change for 2020-2024" --target DIR
 
 The formats, and the documentation each was verified against, are in `agents.py`.
@@ -16,7 +17,7 @@ import sys
 from pathlib import Path
 
 from terraproof._common import InputError, assets_root
-from terraproof.install.agents import PLANNERS, InstallError, Skill, Write
+from terraproof.install.agents import HOOK_AGENTS, HOOK_PATH, PLANNERS, InstallError, Skill, Write
 
 EXIT_USAGE = 1
 AGENTS = tuple(sorted(PLANNERS))
@@ -43,6 +44,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--target", required=True, metavar="PROJECT_DIR", help="project directory to install into")
     parser.add_argument("--with-mcp", action="store_true", help="also register the Terraproof MCP server")
     parser.add_argument("--mcp-python", metavar="PYTHON", help="explicit MCP interpreter; registered in Python isolated mode")
+    parser.add_argument("--with-hooks", action="store_true",
+                        help=f"also write {HOOK_PATH}, which runs `terraproof verify` on the project file "
+                             f"(for claude, as a Stop hook); agents: {', '.join(HOOK_AGENTS)}")
     parser.add_argument("--dry-run", action="store_true", help="print the planned writes and change nothing")
     return parser
 
@@ -158,10 +162,13 @@ def main(argv: list[str] | None = None) -> int:
         if not target.is_dir():
             raise InstallError(f"target is not a directory: {target}")
         target = target.resolve()
+        if args.with_hooks and args.agent not in HOOK_AGENTS:
+            raise InstallError(f"--with-hooks supports {', '.join(HOOK_AGENTS)}; {args.agent} files would not "
+                               "announce the hook")
         names = resolve_skill_names(args.skills, args.task)
-        if not names and not args.with_mcp:
+        if not names and not (args.with_mcp or args.with_hooks):
             raise InstallError(f"the router ranked no skills for the task {args.task!r}; name skills with --skills, "
-                               "or add --with-mcp to install the checks and MCP server only")
+                               "or add --with-mcp (or --with-hooks) to install the checks only")
         registry = _registry()
         skills = [_load_skill(name, registry[name]) for name in names]
         command = [sys.executable or "python", "-m", "terraproof.mcp"]
@@ -170,11 +177,14 @@ def main(argv: list[str] | None = None) -> int:
             if not args.with_mcp or not python.is_file():
                 raise InstallError("--mcp-python needs --with-mcp and an existing interpreter")
             command = [str(python), "-I", "-m", "terraproof.mcp"]
-        writes = PLANNERS[args.agent](target, skills, with_mcp=args.with_mcp, command=command)
-        listed = ", ".join(names) or "none (the router ranked no skills for this task; checks and MCP server only)"
+        writes = PLANNERS[args.agent](target, skills, with_mcp=args.with_mcp, command=command,
+                                      with_hooks=args.with_hooks)
+        listed = ", ".join(names) or "none (the router ranked no skills for this task; checks only)"
         print(f"terraproof install: agent={args.agent} target={target.as_posix()} skills={listed}")
         if args.with_mcp:
             print("terraproof install: MCP server command: " + " ".join(command))
+        if args.with_hooks:
+            print(f"terraproof install: verification hook: {HOOK_PATH}")
         changed = apply(writes, target, dry_run=args.dry_run)
         suffix = " (dry run: nothing written)" if args.dry_run else ""
         print(f"terraproof install: {len(writes)} file(s) planned, {changed} changed{suffix}")

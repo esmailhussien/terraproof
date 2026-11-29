@@ -179,7 +179,8 @@ python -m terraproof check parcels_geographic.gpkg --operation buffer
 `crs.defined` checks presence, not whether the label is true. `crs.consistent`
 compares multiple positional datasets with the first; it does not reproject them.
 `crs.metric_operation` fails for a geographic or geocentric CRS with the declared
-operation. It passes only a projected horizontal CRS (including a compound CRS whose
+operation, and for Web Mercator (EPSG:3857), whose scale grows with latitude. It passes
+only a projected horizontal CRS (including a compound CRS whose
 horizontal part is projected) in metre- **or foot-based** units, and warns when the
 units cannot be confirmed. The last command
 is an intentional negative preflight, not a recipe for a geographic buffer.

@@ -1,4 +1,5 @@
-"""Command-line interface for dataset inspection, evidence checks, contract proposals, preflight, manifests, and skill routing."""
+"""Command-line interface for dataset inspection, evidence checks, contract proposals, preflight, project audits,
+static linting, manifests, and skill routing."""
 
 from __future__ import annotations
 
@@ -10,12 +11,13 @@ from pathlib import Path
 from terraproof._common import InputError, jsonable
 from terraproof._run_helpers import load_accuracy_samples, load_class_areas, verify_manifest_coverage
 from terraproof.checks import run_checks
+from terraproof.checks.bathymetry import data_inputs as bathymetry_inputs, load_config as load_bathymetry
 from terraproof.checks.index_formula import FORMULAS
 from terraproof.checks.stack_reduction import REDUCTIONS as STACK_REDUCTIONS
 from terraproof.checks.vertical_units import OPERATIONS as VERTICAL_OPERATIONS
 from terraproof.checks.rs_processing import UNIT_CONVERSIONS
 from terraproof.checks.base import FAIL, result
-from terraproof.evidence import EXIT_CODES, build_report, input_record, render_markdown, to_json
+from terraproof.evidence import EXIT_CODES, build_report, input_record, render_html, render_markdown, to_json
 from terraproof.evidence.contract import profile_contract
 from terraproof.evidence.report import report_exit_code
 from terraproof.inspect import inspect_dataset
@@ -38,6 +40,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     inspect_parser = subparsers.add_parser("inspect", help="inspect one dataset and print JSON")
     inspect_parser.add_argument("path", metavar="PATH", help="vector, raster, or local STAC Item file")
+    inspect_parser.add_argument("--layer", metavar="NAME",
+                                help="layer of a multi-layer vector file such as a GeoPackage (default: the first)")
 
     # The bindings check takes; propose takes the same, so whatever the caller knows is declared once.
     bindings = _Parser(add_help=False)
@@ -147,6 +151,8 @@ def build_parser() -> argparse.ArgumentParser:
     bindings.add_argument("--summary-feature", metavar="FIELD=VALUE", help="vector features the summary covers")
     bindings.add_argument("--summary-mask", metavar="PATH",
                           help="validity mask (1 = include) on the raster source's grid")
+    bindings.add_argument("--bathymetry", metavar="FILE",
+                          help="JSON audit for one depth raster and held-out reference points")
     bindings.add_argument("--summary", action="append", default=[],
                           metavar="key=K,statistic=S,source=PATH[,unit=U][,codes=C;C][,mask=PATH,...]",
                           help="one declared report number; repeat for each number a report holds")
@@ -155,6 +161,23 @@ def build_parser() -> argparse.ArgumentParser:
     bindings.add_argument("--sar-filter-size", type=int, metavar="N", help="odd window size of --sar-filter")
     bindings.add_argument("--sar-filter-source", metavar="PATH",
                           help="unfiltered backscatter, in the --sar-expect domain, on the output's grid")
+    bindings.add_argument("--check-area-of-use", action="store_true",
+                          help="check that bounds lie inside the CRS area of use, not at Null Island or beyond degree ranges")
+    bindings.add_argument("--aoi", metavar="PATH", help="area of interest every dataset's bounds must touch (crs.area_of_use)")
+    bindings.add_argument("--topology", action="store_true",
+                          help="check vector layers for topologically duplicate features and overlapping polygons")
+    bindings.add_argument("--mass-source", metavar="PATH",
+                          help="extensive raster (counts, mass) the output was regridded from; its total must be kept")
+    bindings.add_argument("--mass-rtol", type=float, metavar="RTOL",
+                          help="relative tolerance of the --mass-source total (default 0.01)")
+    bindings.add_argument("--check-orbit", action="store_true",
+                          help="check that SAR STAC items share one orbit direction and relative orbit")
+    bindings.add_argument("--check-baseline", action="store_true",
+                          help="check that Sentinel-2 STAC items do not mix processing baselines across 04.00")
+    bindings.add_argument("--train-split", metavar="PATH", help="training-split vector for geoai.spatial_leakage")
+    bindings.add_argument("--test-split", metavar="PATH", help="test-split vector for geoai.spatial_leakage")
+    bindings.add_argument("--leakage-buffer-m", type=float, metavar="METRES",
+                          help="minimum train/test separation in metres for geoai.spatial_leakage (default 0)")
     bindings.add_argument(
         "--accuracy-samples", metavar="JSON", help="JSON file of reference samples (map_class, ref_class, optional stratum_weight)"
     )
@@ -176,8 +199,9 @@ def build_parser() -> argparse.ArgumentParser:
               "3 advisory; decision-grade needs a verification contract)"),
     )
     check_parser.add_argument("paths", nargs="+", metavar="PATH", help="input datasets")
-    check_parser.add_argument("--format", choices=["json", "md"], default="json", help="report format")
-    check_parser.add_argument("--lang", choices=["en", "ar"], default="en", help="language of the Markdown report")
+    check_parser.add_argument("--format", choices=["json", "md", "html"], default="json",
+                              help="report format (html: one self-contained offline file)")
+    check_parser.add_argument("--lang", choices=["en", "ar"], default="en", help="language of the Markdown or HTML report")
     check_parser.add_argument("--out", metavar="FILE", help="write the report to FILE instead of stdout")
     check_parser.add_argument("--contract", metavar="FILE", help="explicit required checks, output paths and source/parameter bindings")
     check_parser.add_argument("--profile", action="append", default=[], metavar="NAME",
@@ -204,8 +228,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     preflight_parser.add_argument("paths", nargs="+", metavar="PATH", help="input datasets the plan will use")
     preflight_parser.add_argument("--plan", required=True, metavar="FILE", help="JSON plan file")
-    preflight_parser.add_argument("--format", choices=["json", "md"], default="json", help="report format")
-    preflight_parser.add_argument("--lang", choices=["en", "ar"], default="en", help="language of the Markdown report")
+    preflight_parser.add_argument("--format", choices=["json", "md", "html"], default="json", help="report format")
+    preflight_parser.add_argument("--lang", choices=["en", "ar"], default="en",
+                                  help="language of the Markdown or HTML report")
     preflight_parser.add_argument("--out", metavar="FILE", help="write the report to FILE instead of stdout")
 
     route_parser = subparsers.add_parser("route", help="retrieve skill sections using task and dataset metadata")
@@ -243,6 +268,39 @@ def build_parser() -> argparse.ArgumentParser:
     verify_parser.add_argument("--format", choices=["text", "json"], default="text", help="summary format")
     verify_parser.add_argument("--reports", metavar="DIR", help="also write each deliverable's full JSON report to DIR")
 
+    audit_parser = subparsers.add_parser(
+        "audit",
+        help=("discover the datasets and Python scripts under PATHs and run the checks that need no declaration "
+              "(exit 0 checks passed, 2 review, 3 advisory)"),
+    )
+    audit_parser.add_argument("paths", nargs="*", default=["."], metavar="PATH",
+                              help="files or folders to audit (default: the current folder)")
+    audit_parser.add_argument("--operation", choices=["buffer", "distance", "area", "length"],
+                              help="metric operation the datasets will be used for")
+    audit_parser.add_argument("--aoi", metavar="PATH", help="area of interest every dataset's bounds must touch")
+    audit_parser.add_argument("--topology", action="store_true", help="also check vector topology")
+    audit_parser.add_argument("--leakage-buffer-m", type=float, metavar="METRES",
+                              help="minimum separation for train/test vector pairs found by name (default 0)")
+    audit_parser.add_argument("--no-lint", action="store_true", help="do not lint the Python scripts found")
+    audit_parser.add_argument("--max-files", type=int, default=200, metavar="N",
+                              help="most files to take (default 200); the report says when more were found")
+    audit_parser.add_argument("--format", choices=["json", "md", "html"], default="json", help="report format")
+    audit_parser.add_argument("--lang", choices=["en", "ar"], default="en", help="language of the Markdown or HTML report")
+    audit_parser.add_argument("--out", metavar="FILE", help="write the report to FILE instead of stdout")
+
+    lint_parser = subparsers.add_parser(
+        "lint", help=("statically scan Python scripts for silent geospatial mistakes; they are parsed, never run "
+                      "(exit 0 clean, 2 warnings, 3 errors)"))
+    lint_parser.add_argument("paths", nargs="+", metavar="PATH", help="Python files or folders")
+    lint_parser.add_argument("--format", choices=["json", "md"], default="json", help="report format")
+    lint_parser.add_argument("--lang", choices=["en", "ar"], default="en", help="language of the Markdown report")
+    lint_parser.add_argument("--out", metavar="FILE", help="write the report to FILE instead of stdout")
+
+    demo_parser = subparsers.add_parser(
+        "demo", help="write a small workspace of deliberate geospatial mistakes, audit it, and save the reports")
+    demo_parser.add_argument("--out-dir", default="terraproof-demo", metavar="DIR",
+                             help="folder for the demo data and reports (default: terraproof-demo)")
+
     return parser
 
 
@@ -264,7 +322,7 @@ def _record_input(inputs: list, path: str | None, role: str, kind: str) -> None:
 
 
 def _cmd_inspect(args: argparse.Namespace) -> int:
-    description = inspect_dataset(args.path)
+    description = inspect_dataset(args.path, layer=args.layer)
     sys.stdout.write(json.dumps(jsonable(description), sort_keys=True, indent=2, ensure_ascii=False) + "\n")
     return 0
 
@@ -382,6 +440,17 @@ def _binding_parameters(args: argparse.Namespace) -> dict:
         "summary_feature": args.summary_feature,
         "summary_mask": args.summary_mask,
         "summaries": _summary_entries(args.summary) or None,
+        "bathymetry": args.bathymetry,
+        "check_area_of_use": args.check_area_of_use,
+        "aoi": args.aoi,
+        "topology": args.topology,
+        "mass_source": args.mass_source,
+        "mass_rtol": args.mass_rtol,
+        "check_orbit": args.check_orbit,
+        "check_baseline": args.check_baseline,
+        "train_split": args.train_split,
+        "test_split": args.test_split,
+        "leakage_buffer_m": args.leakage_buffer_m,
     }
 
 
@@ -402,6 +471,10 @@ def check_report(args: argparse.Namespace) -> dict:
     buffer_source = _inspect_if_exists(args.buffer_source)
     categorical_source = _inspect_if_exists(args.categorical_source)
     sar_filter_source = _inspect_if_exists(args.sar_filter_source)
+    aoi = _inspect_if_exists(args.aoi)
+    mass_source = _inspect_if_exists(args.mass_source)
+    train_split = _inspect_if_exists(args.train_split)
+    test_split = _inspect_if_exists(args.test_split)
     summary_source = _inspect_if_exists(args.summary_source)
     summary_mask = _inspect_if_exists(args.summary_mask)
     summary_entries = _summary_entries(args.summary)
@@ -431,6 +504,10 @@ def check_report(args: argparse.Namespace) -> dict:
                   categorical_source["kind"] if categorical_source else "unknown")
     _record_input(inputs, args.sar_filter_source, "sar-filter-source",
                   sar_filter_source["kind"] if sar_filter_source else "unknown")
+    _record_input(inputs, args.aoi, "aoi", aoi["kind"] if aoi else "unknown")
+    _record_input(inputs, args.mass_source, "mass-source", mass_source["kind"] if mass_source else "unknown")
+    _record_input(inputs, args.train_split, "train-split", train_split["kind"] if train_split else "unknown")
+    _record_input(inputs, args.test_split, "test-split", test_split["kind"] if test_split else "unknown")
     _record_input(inputs, args.summary_source, "summary-source", summary_source["kind"] if summary_source else "unknown")
     _record_input(inputs, args.summary_mask, "summary-mask", summary_mask["kind"] if summary_mask else "unknown")
     for declared, entry in zip(summary_entries, summaries):
@@ -444,6 +521,12 @@ def check_report(args: argparse.Namespace) -> dict:
     accuracy_samples = load_accuracy_samples(args.accuracy_samples) if args.accuracy_samples else None
     class_areas = load_class_areas(args.class_areas) if args.class_areas else None
     time_range = tuple(args.time_range) if args.time_range else None
+    bathymetry = load_bathymetry(args.bathymetry) if args.bathymetry else None
+    bathymetry_files = bathymetry_inputs(bathymetry) if bathymetry else []
+    if bathymetry is not None:
+        inputs.append(input_record(args.bathymetry, "bathymetry-config", "config"))
+    for path, role, kind in bathymetry_files:
+        inputs.append(input_record(path, role, kind))
 
     results = run_checks(
         inspections,
@@ -480,6 +563,7 @@ def check_report(args: argparse.Namespace) -> dict:
         nir=nir,
         red=red,
         processing_full_scan=args.processing_full_scan,
+        bathymetry=bathymetry,
         vertical_operation=args.vertical_operation,
         vertical_sources=vertical_sources or None,
         vertical_source_units=args.vertical_source_unit or None,
@@ -509,12 +593,25 @@ def check_report(args: argparse.Namespace) -> dict:
         summary_feature=args.summary_feature,
         summary_mask=summary_mask,
         summaries=summaries or None,
+        check_area_of_use=args.check_area_of_use,
+        aoi=aoi,
+        topology=args.topology,
+        mass_source=mass_source,
+        mass_rtol=args.mass_rtol,
+        check_orbit=args.check_orbit,
+        check_baseline=args.check_baseline,
+        train_split=train_split,
+        test_split=test_split,
+        leakage_buffer_m=args.leakage_buffer_m,
     )
 
     checked_paths = list(args.paths) + [e[f] for e in summary_entries for f in ("source", "mask") if e.get(f)]
+    if bathymetry is not None:
+        checked_paths.extend([args.bathymetry, *(path for path, _, _ in bathymetry_files)])
     for path in (args.compare_to, args.reference_input, args.dem, args.nir, args.red, *band_paths.values(), *args.stack,
                  *args.vertical_source, *args.support_source, args.qa_source, args.buffer_source,
                  args.categorical_source, args.sar_filter_source, args.summary_source, args.summary_mask,
+                 args.aoi, args.mass_source, args.train_split, args.test_split,
                  args.qa_path, args.accuracy_samples, args.class_areas):
         if path:
             checked_paths.append(path)
@@ -539,9 +636,22 @@ def check_report(args: argparse.Namespace) -> dict:
     return build_report(inputs=inputs, results=results, parameters=parameters, contract=contract)
 
 
+def _render(report: dict, fmt: str, lang: str) -> str:
+    if fmt == "json":
+        return to_json(report)
+    return render_html(report, lang=lang) if fmt == "html" else render_markdown(report, lang=lang)
+
+
+def _write(text: str, out: str | None) -> None:
+    if out:
+        Path(out).write_text(text, encoding="utf-8", newline="\n")
+    else:
+        sys.stdout.write(text)
+
+
 def _cmd_check(args: argparse.Namespace) -> int:
     report = check_report(args)
-    text = to_json(report) if args.format == "json" else render_markdown(report, lang=args.lang)
+    text = _render(report, args.format, args.lang)
 
     if args.out:
         Path(args.out).write_text(text, encoding="utf-8", newline="\n")
@@ -586,13 +696,30 @@ def _cmd_preflight(args: argparse.Namespace) -> int:
     results = run_preflight(inspections, plan)
     parameters = {"plan": args.plan, "plan_content": plan}
     report = build_report(inputs=inputs, results=results, parameters=parameters)
-    text = to_json(report) if args.format == "json" else render_markdown(report, lang=args.lang)
+    text = _render(report, args.format, args.lang)
 
     if args.out:
         Path(args.out).write_text(text, encoding="utf-8", newline="\n")
     else:
         sys.stdout.write(text)
     return EXIT_CODES[report["grade"]]
+
+
+def _cmd_audit(args: argparse.Namespace) -> int:
+    from terraproof.audit import audit_paths
+
+    report = audit_paths(args.paths, operation=args.operation, aoi=args.aoi, topology=args.topology,
+                         leakage_buffer_m=args.leakage_buffer_m, lint=not args.no_lint, max_files=args.max_files)
+    _write(_render(report, args.format, args.lang), args.out)
+    return report_exit_code(report)
+
+
+def _cmd_lint(args: argparse.Namespace) -> int:
+    from terraproof.lint import lint_paths, render_lint_markdown, to_lint_json
+
+    report = lint_paths(args.paths)
+    _write(to_lint_json(report) if args.format == "json" else render_lint_markdown(report, lang=args.lang), args.out)
+    return report["exit_code"]
 
 
 def _cmd_route(args: argparse.Namespace) -> int:
@@ -633,6 +760,13 @@ def main(argv: list[str] | None = None) -> int:
             return evidence_main(args.args)
         if args.command == "verify":
             return _cmd_verify(args)
+        if args.command == "audit":
+            return _cmd_audit(args)
+        if args.command == "lint":
+            return _cmd_lint(args)
+        if args.command == "demo":
+            from terraproof.demo import main as demo_main
+            return demo_main(["--out-dir", args.out_dir])
         return _cmd_check(args)
     except Exception as exc:  # CLI boundary: unreadable or unsupported input is a usage-level failure
         print(f"terraproof: error: {exc}", file=sys.stderr)

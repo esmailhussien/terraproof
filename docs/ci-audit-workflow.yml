@@ -1,0 +1,42 @@
+# Copy to `.github/workflows/terraproof-audit.yml` in a geospatial repository.
+# `audit` exits 0 when every check passed, 2 when one needs review, 3 when one failed or could not run.
+name: Terraproof audit
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  terraproof-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Terraproof
+        run: python -m pip install terraproof
+
+      - name: Audit data and scripts
+        id: audit
+        run: |
+          set +e
+          python -m terraproof audit . --operation area --format html --out terraproof-audit.html
+          echo "exit_code=$?" >> "$GITHUB_OUTPUT"
+
+      - name: Upload the HTML report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: terraproof-audit
+          path: terraproof-audit.html
+
+      - name: Fail on failed or unrun checks
+        run: |
+          code="${{ steps.audit.outputs.exit_code }}"
+          if [ "$code" != "0" ] && [ "$code" != "2" ]; then
+            echo "Terraproof audit exit $code: a check failed or could not run. See the terraproof-audit artifact."
+            exit 1
+          fi
