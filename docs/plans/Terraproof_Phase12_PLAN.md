@@ -132,7 +132,7 @@ What each miss shows (read after scoring; T1 is now spent):
 ## 11. T2, registered 2026-11-30 before any case exists
 
 - **Same design as T0 and T1:** the same families, counts, bars and reading (§5), from an independent author who reads no `src/`, `evals/` (T0 and T1 included), `docs/plans/` or `skills/` and runs no Terraproof; every T0 and T1 place and product is excluded.
-- **Product before sealing:** the drying-sounding fix (`e99112d`) and one more, written by an implementation agent and reviewed before T2 is sealed: `raster.mass_conservation` takes several source rasters whose totals add up (a monthly total from daily rasters). The product is then frozen until T2 is scored.
+- **Product before sealing:** the drying-sounding fix (`e99112d`) and one more, written by an implementation agent and reviewed before T2 is sealed: `raster.mass_conservation` takes several source rasters whose totals add up (a monthly total from daily rasters), done in `375ada8` and reviewed. The product is then frozen until T2 is scored.
 - **Mapping:** written from the T2 README's fact keys and committed before the run. It declares every fact that has a binding, including `report.summary_value` for numbers delivered only in a JSON report, whose source and statistic the facts state.
 
 ## 12. Order
