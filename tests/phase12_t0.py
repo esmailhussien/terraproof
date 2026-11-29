@@ -101,7 +101,8 @@ def _bathymetry_args(case, facts, cache, out, work):
 def _stack_items(case, outputs, cache, out):
     """The STAC item files a delivered stack lists, matched on their item IDs."""
     stack = next(p for role, p in outputs if role == "stack")
-    listed = {item["id"] for item in json.loads(stack.read_text(encoding="utf-8"))["items"]}
+    listed = {item["id"] if isinstance(item, dict) else item
+              for item in json.loads(stack.read_text(encoding="utf-8"))["items"]}
     items = []
     for source in case["sources"]:
         if source["role"] == "stac item":
