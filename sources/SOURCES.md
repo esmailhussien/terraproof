@@ -553,3 +553,63 @@ SHA-256 of every fetched file is recorded in the bundle's cache manifest.
   FGDC sidecar; public domain (sidecar statement).
 - **Natural Earth 110m admin-0 countries** - GeoJSON at tag v5.1.2; public
   domain.
+
+## Phase 12 T0 (verification-heldout-t0) data sources
+
+The bundle `evals/verification-heldout-t0/` fetches the following public
+sources with fixed URLs (no account, API key, requester-pays bucket or
+expiring signed URL) into a local cache outside the repository; binaries are
+never committed. The SHA-256 of every fetched file is pinned in `fetch.py` and
+recorded in the cache manifest.
+
+- **NOAA NOS hydrographic surveys (NCEI)** - GEODAS digital soundings of
+  surveys H12100 (Virginia inner shelf), H12047 (approaches to Honolulu),
+  H11952 (Point Conception, California) and H10950 (northern Clarence Strait,
+  Alaska), plus the HYD93 header page of H10950, from
+  `data.ngdc.noaa.gov/platforms/ocean/nos/coast/`. Licence: US Government work,
+  public domain. Attribution (requested citation): *"NOAA National Centers for
+  Environmental Information, NOS Hydrographic Survey Data."*
+- **NOAA CO-OPS tidal datums** - datums and station records of stations
+  8632200 (Kiptopeke, VA) and 9412110 (Port San Luis, CA) from the CO-OPS
+  metadata API (`api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/`). Licence:
+  US Government work, public domain; attribution *"NOAA/NOS/CO-OPS"*.
+- **US Census Bureau cartographic boundary file** - `cb_2023_us_county_5m.zip`
+  (counties, 1:5,000,000) with its ISO metadata, from `www2.census.gov`.
+  Licence: US Government work, public domain; attribution *"Source: U.S.
+  Census Bureau, 2023 Cartographic Boundary Files"*.
+- **Natural Earth 10m populated places (simple) and 10m rivers and lake
+  centerlines** - GeoJSON pinned at tag v5.1.2 of
+  `https://github.com/nvkelso/natural-earth-vector`. Licence: public domain (no
+  attribution required; *"Made with Natural Earth"* given as courtesy).
+- **WorldPop 2020 1 km unconstrained population counts** - Rwanda, Burundi and
+  Eswatini (`*_ppp_2020_1km_Aggregated.tif`) from `data.worldpop.org`.
+  Licence: CC BY 4.0. Required attribution: *"WorldPop (www.worldpop.org -
+  School of Geography and Environmental Science, University of Southampton;
+  Department of Geography and Geosciences, University of Louisville; Departement
+  de Geographie, Universite de Namur) and Center for International Earth Science
+  Information Network (CIESIN), Columbia University (2018). Global
+  High Resolution Population Denominators Project - Funded by The Bill and
+  Melinda Gates Foundation (OPP1134076). https://dx.doi.org/10.5258/SOTON/WP00671"*.
+- **Copernicus DEM GLO-30** - 300 x 300 pixel windows of tiles N64 W022
+  (Reykjavik), N55 E012 (Copenhagen), N42 E001 (Andorra) and N61 E008
+  (Jotunheimen) from the AWS Open Data bucket `copernicus-dem-30m`. Licence:
+  Copernicus DEM licence (free use with attribution). Required attribution:
+  *"(c) DLR e.V. 2010-2014 and (c) Airbus Defence and Space GmbH 2014-2018
+  provided under COPERNICUS by the European Union and ESA; all rights
+  reserved."*
+- **Sentinel-1 GRD STAC items (Earth Search)** - 36 items over Lake Balaton
+  (June-July 2025) and Dhaka (March-May 2025) from element84's Earth Search
+  STAC API v1, collection `sentinel-1-grd` (item JSON only; the pixel assets are
+  requester-pays and are not fetched). Licence: Copernicus Sentinel data terms
+  (Sentinel Data Legal Notice), free of charge. Required attribution:
+  *"Contains modified Copernicus Sentinel data 2025."*
+- **Sentinel-2 L2A (Earth Search)** - 20 STAC items and 100 x 100 pixel B04
+  windows (plus one B08 window) over the Donana marshes (MGRS 29SQB, 2021-2023)
+  and Lake Naivasha (MGRS 36MZE, 2021-2024), from collections `sentinel-2-l2a`
+  and `sentinel-2-c1-l2a` (public `sentinel-cogs` and
+  `e84-earth-search-sentinel-data` buckets). Licence: Copernicus Sentinel data
+  terms, free of charge. Required attribution: *"Contains modified Copernicus
+  Sentinel data 2021-2024."*
+- **Not used:** WorldPop Malawi (its server refuses HTTP range requests and
+  the whole file exceeds the window limit) and NCEI's ISO survey metadata
+  records (HTTP 403 for automated clients).
