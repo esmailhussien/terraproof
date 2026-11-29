@@ -1,6 +1,6 @@
 # Terraproof Phase 12 plan: measure the checks added in PR #47 on sealed real data
 
-> Status: **registered 2026-11-29, before any case exists. Set sealed (62 cases, `3d6d887`); mapping committed before the run.** It follows [Phase 11](Terraproof_Phase11_PLAN.md) and PR #47 (merge `ea491f7`).
+> Status: **registered 2026-11-29, before any case exists. Measured once (2026-11-29): 1 false assurance, 4 of 8 families met their bars; the release rule is not met. No release.** It follows [Phase 11](Terraproof_Phase11_PLAN.md) and PR #47 (merge `ea491f7`).
 
 ## 1. Why
 
@@ -55,7 +55,34 @@ Per family, on covered cases:
 - **Set:** `evals/verification-heldout-t0/`, commit `3d6d887` on `geova/verification-heldout-t0`, merged unchanged. 62 cases: bathymetry 6 wrong / 5 correct; Web Mercator 4/4; CRS area of use 4/4; topology 3/3; spatial leakage 3/3; mass conservation 3/3; SAR orbit 3/3; Sentinel-2 baseline 3/3; plain 5. SHA-256 (committed LF content): `cases.json` `f3d200bc…b7b9`, `fetch.py` `bee1ecd1…6a56`, `derive.py` `e930a46d…7271`, `oracle.py` `a09938bf…6b14`, `README.md` `6ed53349…999c`. The author's oracle agrees with every kind.
 - **Mapping:** [`tests/phase12_t0.py`](../../tests/phase12_t0.py), written from the README's fact keys and the delivered file roles. Facts with no binding are listed per family in `UNBOUND`; they are reported, not repaired. Known before the run: the orbit and baseline screens test consistency inside a stack, not a required pass direction, orbit or baseline; the bathymetry audit has no per-point accuracy rule and no tidal datum transform; the area-of-use AOI must only be touched, not contained.
 
-## 7. Order
+## 7. Result (one run, 2026-11-29)
+
+The first run crashed in the mapping on a stack that lists its STAC items as bare IDs, before any score; that adapter was fixed (`tests/phase12_t0.py`) and the run made once. Report: `D:\AgentLayer-t0-runeport.json` (local).
+
+| Family | Wrong caught | Correct accepted | False assurance | False alarm | Not covered | Bars |
+| --- | --- | --- | --- | --- | --- | --- |
+| Bathymetry | 6 / 6 | 0 / 5 | 0 | 5 | 0 | not met |
+| Web Mercator | 3 / 4 | 0 / 4 | 0 | 2 | 3 | not met |
+| CRS area of use | 3 / 4 | 2 / 4 | **1** | 1 | 0 | not met |
+| Vector topology | 3 / 3 | 3 / 3 | 0 | 0 | 0 | met |
+| Spatial leakage | 3 / 3 | 3 / 3 | 0 | 0 | 0 | met |
+| Mass conservation | 3 / 3 | 3 / 3 | 0 | 0 | 0 | met |
+| SAR orbit | 3 / 3 | 2 / 3 | 0 | 1 | 0 | not met |
+| Sentinel-2 baseline | 3 / 3 | 3 / 3 | 0 | 0 | 0 | met |
+| Plain | — | 2 / 5 | 0 | 0 | 2 | — |
+
+**Reading (§5): any false assurance → fix that route first, then a fresh set. No release.**
+
+What each miss shows (read after scoring; the set is now spent):
+
+- **False assurance, `crs.area_of_use`:** a layer with 26 of 36 points written at exactly (0, 0) passed, because the remaining points put the bounds inside the AOI. Points at Null Island are only caught when the bounds collapse there.
+- **Bathymetry holdout:** `bathymetry.holdout_independence` failed every case, wrong and correct. Soundings withheld one in ten from a dense survey share 100 m cells with the training soundings, and the check fails on any shared cell. Its one right catch (check soundings copied from the training file) is not separated from ordinary spatial proximity.
+- **Bathymetry datums:** a correct map converted to NAVD88 with the stated tidal datums failed `bathymetry.vertical_reference`, which requires the same datum label and has no declared transform. A wrong map whose datum shift went the wrong way failed the same way, so that catch does not distinguish right from wrong. Five of the six wrong maps were caught for their own mistake.
+- **CRS area of use, UTM edges:** a grid in EPSG:25832 east of 12 E (Denmark's national convention) failed, and Vermont counties half a degree beyond zone 18N warned.
+- **SAR orbit:** a stack allowed any relative orbit but one pass direction failed, because the check requires one relative orbit as well and has no binding for a required direction.
+- **Web Mercator:** the check grades the CRS a delivered layer is stored in, not the CRS a measurement was made in. Two correct deliveries stored in EPSG:3857 or degrees, measured geodesically or per UTM zone, failed; three deliveries had no spatial file to check.
+
+## 8. Order
 
 1. This plan and the brief, committed before the author starts.
 2. The sealed set on its own branch, hashes recorded.
@@ -63,6 +90,6 @@ Per family, on covered cases:
 4. One run, the score, the reading against §5.
 5. One branch (`geova/phase12-measurement`) and one PR.
 
-## 8. Out of scope
+## 9. Out of scope
 
 Agent runs, model calls, and any change to a check between sealing and scoring.
