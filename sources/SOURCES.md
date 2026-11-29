@@ -553,3 +553,118 @@ SHA-256 of every fetched file is recorded in the bundle's cache manifest.
   FGDC sidecar; public domain (sidecar statement).
 - **Natural Earth 110m admin-0 countries** - GeoJSON at tag v5.1.2; public
   domain.
+
+## Phase 12 T0 (verification-heldout-t0) data sources
+
+The bundle `evals/verification-heldout-t0/` fetches the following public
+sources with fixed URLs (no account, API key, requester-pays bucket or
+expiring signed URL) into a local cache outside the repository; binaries are
+never committed. The SHA-256 of every fetched file is pinned in `fetch.py` and
+recorded in the cache manifest.
+
+- **NOAA NOS hydrographic surveys (NCEI)** - GEODAS digital soundings of
+  surveys H12100 (Virginia inner shelf), H12047 (approaches to Honolulu),
+  H11952 (Point Conception, California) and H10950 (northern Clarence Strait,
+  Alaska), plus the HYD93 header page of H10950, from
+  `data.ngdc.noaa.gov/platforms/ocean/nos/coast/`. Licence: US Government work,
+  public domain. Attribution (requested citation): *"NOAA National Centers for
+  Environmental Information, NOS Hydrographic Survey Data."*
+- **NOAA CO-OPS tidal datums** - datums and station records of stations
+  8632200 (Kiptopeke, VA) and 9412110 (Port San Luis, CA) from the CO-OPS
+  metadata API (`api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/`). Licence:
+  US Government work, public domain; attribution *"NOAA/NOS/CO-OPS"*.
+- **US Census Bureau cartographic boundary file** - `cb_2023_us_county_5m.zip`
+  (counties, 1:5,000,000) with its ISO metadata, from `www2.census.gov`.
+  Licence: US Government work, public domain; attribution *"Source: U.S.
+  Census Bureau, 2023 Cartographic Boundary Files"*.
+- **Natural Earth 10m populated places (simple) and 10m rivers and lake
+  centerlines** - GeoJSON pinned at tag v5.1.2 of
+  `https://github.com/nvkelso/natural-earth-vector`. Licence: public domain (no
+  attribution required; *"Made with Natural Earth"* given as courtesy).
+- **WorldPop 2020 1 km unconstrained population counts** - Rwanda, Burundi and
+  Eswatini (`*_ppp_2020_1km_Aggregated.tif`) from `data.worldpop.org`.
+  Licence: CC BY 4.0. Required attribution: *"WorldPop (www.worldpop.org -
+  School of Geography and Environmental Science, University of Southampton;
+  Department of Geography and Geosciences, University of Louisville; Departement
+  de Geographie, Universite de Namur) and Center for International Earth Science
+  Information Network (CIESIN), Columbia University (2018). Global
+  High Resolution Population Denominators Project - Funded by The Bill and
+  Melinda Gates Foundation (OPP1134076). https://dx.doi.org/10.5258/SOTON/WP00671"*.
+- **Copernicus DEM GLO-30** - 300 x 300 pixel windows of tiles N64 W022
+  (Reykjavik), N55 E012 (Copenhagen), N42 E001 (Andorra) and N61 E008
+  (Jotunheimen) from the AWS Open Data bucket `copernicus-dem-30m`. Licence:
+  Copernicus DEM licence (free use with attribution). Required attribution:
+  *"(c) DLR e.V. 2010-2014 and (c) Airbus Defence and Space GmbH 2014-2018
+  provided under COPERNICUS by the European Union and ESA; all rights
+  reserved."*
+- **Sentinel-1 GRD STAC items (Earth Search)** - 36 items over Lake Balaton
+  (June-July 2025) and Dhaka (March-May 2025) from element84's Earth Search
+  STAC API v1, collection `sentinel-1-grd` (item JSON only; the pixel assets are
+  requester-pays and are not fetched). Licence: Copernicus Sentinel data terms
+  (Sentinel Data Legal Notice), free of charge. Required attribution:
+  *"Contains modified Copernicus Sentinel data 2025."*
+- **Sentinel-2 L2A (Earth Search)** - 20 STAC items and 100 x 100 pixel B04
+  windows (plus one B08 window) over the Donana marshes (MGRS 29SQB, 2021-2023)
+  and Lake Naivasha (MGRS 36MZE, 2021-2024), from collections `sentinel-2-l2a`
+  and `sentinel-2-c1-l2a` (public `sentinel-cogs` and
+  `e84-earth-search-sentinel-data` buckets). Licence: Copernicus Sentinel data
+  terms, free of charge. Required attribution: *"Contains modified Copernicus
+  Sentinel data 2021-2024."*
+- **Not used:** WorldPop Malawi (its server refuses HTTP range requests and
+  the whole file exceeds the window limit) and NCEI's ISO survey metadata
+  records (HTTP 403 for automated clients).
+
+## Phase 12 T1 (verification-heldout-t1) data sources
+
+All fetched by `evals/verification-heldout-t1/fetch.py` from fixed public URLs (no account,
+key, requester-pays bucket or signed URL); no raster binary is committed.
+
+- **NOAA NCEI NOS hydrographic surveys** - GEODAS CSV soundings and HYD93 headers for surveys
+  H10420, H10450, H10520, H10580, H10610, H10640, H10670, H10700, H10760, H10790, H10870 and
+  H10880 (`data.ngdc.noaa.gov/platforms/ocean/nos/coast/`), plus the GEODAS HYD93 format
+  specification (`www.ngdc.noaa.gov/mgg/dat/geodas/docs/hyd93.htm`). Licence: U.S. Government
+  work, public domain. Attribution (requested): *"NOAA National Centers for Environmental
+  Information, NOS Hydrographic Survey Data."*
+- **NOAA CO-OPS tidal datums** - station 9455760 Nikiski, AK, datums and station record from
+  the CO-OPS Metadata API (`api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/`).
+  Licence: U.S. Government work, public domain. Attribution (requested): *"NOAA Center for
+  Operational Oceanographic Products and Services."*
+- **Copernicus DEM GLO-30** - windows of tiles N47 E013 (Dachstein), N43 E041 and N43 E042
+  (western Caucasus, across 42 E), S33 W070 (Aconcagua), N35 E138 (Mount Fuji) and N61 W150
+  (Chugach Mountains) from the public AWS Open Data bucket
+  (`copernicus-dem-30m.s3.amazonaws.com`). Licence: free use with attribution under the
+  Copernicus DEM licence; *"© DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018
+  provided under COPERNICUS by the European Union and ESA; all rights reserved."*
+  Attribution: *"Contains Copernicus DEM data"*.
+- **Sentinel-2 L2A** - Earth Search v1 (`earth-search.aws.element84.com/v1`) STAC items and B04/B08
+  COG windows of MGRS tiles 50HLK (Perth, Dec 2021 - Feb 2022, collections `sentinel-2-l2a` and
+  `sentinel-2-c1-l2a`), 19HCC (Santiago, Dec 2021 - Feb 2022) and 34TFS (Cluj-Napoca, Jan 2022),
+  COGs from the public `sentinel-cogs` and `e84-earth-search-sentinel-data` buckets. Licence:
+  Copernicus Sentinel data terms (free, full and open); attribution *"Contains modified
+  Copernicus Sentinel data 2021-2022."* STAC metadata by Element 84 (Earth Search).
+- **Sentinel-1 GRD** - Earth Search v1 `sentinel-1-grd` STAC items only (the GRD assets are
+  requester-pays and were not fetched) over the Dead Sea (June-July 2025), the Po delta
+  (April 2025) and the Mekong delta at Can Tho (September 2021 and April 2025). Licence:
+  Copernicus Sentinel data terms; attribution *"Contains modified Copernicus Sentinel data
+  2021-2025."*
+- **WorldPop 2020 population counts** - unconstrained 100 m `ppp` rasters for São Tomé and
+  Príncipe (STP) and Comoros (COM) (`data.worldpop.org/GIS/Population/Global_2000_2020/2020/`),
+  downloaded whole and cut to island windows, with the WorldPop REST metadata
+  (`hub.worldpop.org/rest/data/pop/wpgp?iso3=...`) and licence text
+  (`hub.worldpop.org/data/licence.txt`). Licence: Creative Commons Attribution 4.0
+  International. Attribution: *"WorldPop (www.worldpop.org - School of Geography and
+  Environmental Science, University of Southampton; Department of Geography and Geosciences,
+  University of Louisville; Departement de Geographie, Universite de Namur) and Center for
+  International Earth Science Information Network (CIESIN), Columbia University (2018). Global
+  High Resolution Population Denominators Project - Funded by The Bill and Melinda Gates
+  Foundation (OPP1134076)."* DOI 10.5258/SOTON/WP00645 (STP and COM entries as served).
+- **CHIRPS v2.0** - daily and monthly COG windows for southern Malawi (March 2023) and central
+  Kerala (July 2023), and the README (`data.chc.ucsb.edu/products/CHIRPS/v2.0/`). Licence:
+  public domain - the CHC data page states that copyright and related rights have been waived
+  and *"CHIRPS data is in the public domain as registered with Creative Commons."* Citation
+  (requested): Funk, C. et al. (2015), *The climate hazards infrared precipitation with
+  stations*, Scientific Data 2, 150066.
+- **Natural Earth v5.1.2** - `ne_50m_admin_1_states_provinces`, `ne_10m_lakes`,
+  `ne_10m_airports` and `ne_10m_ports` GeoJSON pinned at tag v5.1.2 of
+  `https://github.com/nvkelso/natural-earth-vector`. Licence: public domain (no attribution
+  required); *"Made with Natural Earth."*

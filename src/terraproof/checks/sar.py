@@ -275,35 +275,67 @@ def check_geocoded(rasters: list[dict]) -> list:
     return results
 
 
-def check_orbit_consistency(stac_items: list[dict]) -> list:
+ORBIT_DIRECTIONS = ("ascending", "descending")
+
+
+def check_orbit_consistency(stac_items: list[dict], orbit_direction: str | None = None,
+                            relative_orbit: int | str | None = None) -> list:
     """Opt-in: multi-date SAR STAC items share one relative orbit and one orbit direction.
 
     Differencing ascending against descending passes, or different relative orbits, maps the change in
     viewing geometry (foreshortening, layover, shadow) as surface change. Both `sat:orbit_state` and
-    `sat:relative_orbit` must be stated on every item; a mismatch among the stated values fails."""
+    `sat:relative_orbit` must be stated on every item; a mismatch among the stated values fails.
+
+    A declared `orbit_direction` (ascending or descending) requires every item to have that `sat:orbit_state`; a
+    declared `relative_orbit` requires every item to have that relative orbit, or allows any with "any". Neither
+    declared keeps the default rule: all items share one direction and one relative orbit."""
     evidence: dict = {"inputs": [item["path"] for item in stac_items]}
-    if len(stac_items) < 2:
-        return [result("sar.orbit_consistency", NOT_RUN, "Supply at least two SAR STAC items to compare their orbits.",
+    if orbit_direction is not None:
+        evidence["orbit_direction"] = orbit_direction
+    if relative_orbit is not None:
+        evidence["relative_orbit"] = relative_orbit
+    if orbit_direction is not None and orbit_direction not in ORBIT_DIRECTIONS:
+        return [result("sar.orbit_consistency", NOT_RUN, "orbit_direction must be ascending or descending, not "
+                       f"{orbit_direction!r}.", **evidence)]
+    if relative_orbit is not None and relative_orbit != "any" and (type(relative_orbit) is not int or relative_orbit < 1):
+        return [result("sar.orbit_consistency", NOT_RUN, "relative_orbit must be a positive integer or 'any', not "
+                       f"{relative_orbit!r}.", **evidence)]
+    fixed = orbit_direction is not None or type(relative_orbit) is int  # a declared value can judge a single item
+    if len(stac_items) < (1 if fixed else 2):
+        return [result("sar.orbit_consistency", NOT_RUN, "Supply at least one SAR STAC item to check against the "
+                       "declared orbit." if fixed else "Supply at least two SAR STAC items to compare their orbits.",
                        **evidence)]
+    any_orbit = relative_orbit == "any"
     records = [{"item": item["path"], "id": item.get("id"), "sat:orbit_state": item.get("sat_orbit_state"),
                 "sat:relative_orbit": item.get("sat_relative_orbit")} for item in stac_items]
     states = sorted({str(r["sat:orbit_state"]).strip().lower() for r in records if r["sat:orbit_state"] is not None})
     orbits = sorted({r["sat:relative_orbit"] for r in records if r["sat:relative_orbit"] is not None}, key=str)
-    missing = [r["item"] for r in records if r["sat:orbit_state"] is None or r["sat:relative_orbit"] is None]
+    missing = [r["item"] for r in records
+               if r["sat:orbit_state"] is None or (r["sat:relative_orbit"] is None and not any_orbit)]
     evidence.update(items=records, orbit_states=states, relative_orbits=orbits, missing_orbit_metadata=missing)
+    geometry = "one" if orbit_direction is None and relative_orbit is None else "the declared"
     problems = []
-    if len(states) > 1:
+    if orbit_direction is not None and set(states) - {orbit_direction}:
+        problems.append(f"orbit directions {', '.join(states)} where {orbit_direction} is required")
+    elif len(states) > 1:
         problems.append(f"mixed orbit directions ({', '.join(states)})")
-    if len(orbits) > 1:
+    if type(relative_orbit) is int and {str(o).strip() for o in orbits} - {str(relative_orbit)}:
+        problems.append(f"relative orbits {', '.join(map(str, orbits))} where {relative_orbit} is required")
+    elif relative_orbit is None and len(orbits) > 1:
         problems.append(f"mixed relative orbits ({', '.join(map(str, orbits))})")
     if problems:
         return [result("sar.orbit_consistency", FAIL,
-                       f"The SAR STAC items do not share one viewing geometry: {'; '.join(problems)}. Differencing "
-                       "them maps viewing-geometry change as surface change.", **evidence)]
+                       f"The SAR STAC items do not share {geometry} viewing geometry: {'; '.join(problems)}. "
+                       "Differencing them maps viewing-geometry change as surface change.", **evidence)]
     if missing:
+        needed = "sat:orbit_state" if any_orbit else "both sat:orbit_state and sat:relative_orbit"
         return [result("sar.orbit_consistency", NOT_RUN,
-                       f"Cannot confirm one viewing geometry: {len(missing)} item(s) do not state both "
-                       "sat:orbit_state and sat:relative_orbit.", **evidence)]
+                       f"Cannot confirm {geometry} viewing geometry: {len(missing)} item(s) do not state {needed}.",
+                       **evidence)]
+    direction = (f"the required orbit direction {orbit_direction}" if orbit_direction is not None
+                 else f"orbit direction {states[0]}")
+    orbit = ("any relative orbit, as declared (" + ", ".join(map(str, orbits)) + ")" if any_orbit
+             else f"the required relative orbit {relative_orbit}" if type(relative_orbit) is int
+             else f"relative orbit {orbits[0]}")
     return [result("sar.orbit_consistency", PASS,
-                   f"All {len(stac_items)} SAR STAC items share orbit direction {states[0]} and relative orbit "
-                   f"{orbits[0]}.", **evidence)]
+                   f"All {len(stac_items)} SAR STAC items share {direction} and {orbit}.", **evidence)]

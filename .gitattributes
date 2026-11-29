@@ -27,3 +27,10 @@ tests/python/test_verification_heldout_s0.py text eol=lf
 # Phase 10 second-set held-out verification cases S0b (preserve exact LF hashes across platforms)
 evals/verification-heldout-s0b/* text eol=lf
 tests/python/test_verification_heldout_s0b.py text eol=lf
+
+# Phase 12 held-out verification cases T0 (preserve exact LF hashes across platforms)
+evals/verification-heldout-t0/* text eol=lf
+tests/python/test_verification_heldout_t0.py text eol=lf
+# Phase 12 T1 held-out verification cases from real data (preserve exact LF hashes across platforms)
+evals/verification-heldout-t1/* text eol=lf
+tests/python/test_verification_heldout_t1.py text eol=lf

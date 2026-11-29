@@ -497,6 +497,10 @@ AR_CHECK_SUMMARIES: dict[str, dict[str, str]] = {
 }
 
 
+# A geodesic measurement does not depend on the storage CRS, so its pass says something else.
+AR_GEODESIC_PASS = "نظام الإحداثيات يعرّف إهليلجاً، فهو مناسب للقياس الجيوديسي عليه؛ هذا الفحص لا يتحقق من القيم المقيسة نفسها."
+
+
 def _arabic_details(check: dict) -> list[str]:
     evidence = check.get("evidence") or {}
     details = []
@@ -509,9 +513,13 @@ def _arabic_details(check: dict) -> list[str]:
     for key, label in (("invalid_count", "غير صالح"), ("null_count", "مفقود"), ("empty_count", "فارغ"),
                        ("duplicate_pair_count", "أزواج مكررة"), ("overlap_pair_count", "أزواج متداخلة"),
                        ("unmasked_flagged_pixels", "بكسلات مستبعدة غير محجوبة"),
-                       ("mismatched_cells", "خلايا غير متطابقة"), ("leaked_test_count", "عينات اختبار متسرّبة")):
+                       ("mismatched_cells", "خلايا غير متطابقة"), ("leaked_test_count", "عينات اختبار متسرّبة"),
+                       ("null_island_coordinates", "إحداثيات عند Null Island (0,0)")):
         if evidence.get(key):
             details.append(f"{label}: {evidence[key]}")
+    if evidence.get("longitude_overflow_deg") is not None:
+        details.append(f"تمتد {evidence['longitude_overflow_deg']} درجة طول خارج نطاق الصلاحية، ضمن هامش "
+                       f"{evidence['transverse_mercator_margin_deg']:g} درجات المقبول لإسقاط ميركاتور المستعرض")
     for key, label in (("null_island_suspected", "يُشتبه في Null Island (0,0)"),
                        ("swapped_axes_suspected", "تبديل خط العرض بخط الطول يضعها داخل النطاق"),
                        ("outside_aoi", "لا تلامس منطقة الاهتمام"),
@@ -527,6 +535,9 @@ def _arabic_details(check: dict) -> list[str]:
 def arabic_message(check: dict) -> str:
     """The Arabic summary of a check outcome with its numbers, or its English message when none is written."""
     summary = AR_CHECK_SUMMARIES.get(check["id"], {}).get(check["status"])
+    geodesic = (check.get("evidence") or {}).get("metric_basis") == "geodesic"
+    if check["id"] == "crs.metric_operation" and check["status"] == "pass" and geodesic:
+        summary = AR_GEODESIC_PASS
     if summary is None:
         return check["message"]
     details = _arabic_details(check)

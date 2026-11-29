@@ -23,6 +23,12 @@ HOLDOUT = "bathymetry.holdout_independence"
 REPEAT = "bathymetry.repeatability"
 UNIT_METRES = {"m": 1.0, "ft": 0.3048, "us-ft": 1200 / 3937}
 UNIT_NAMES = {"metre": "m", "meter": "m", "foot": "ft", "feet": "ft", "us survey foot": "us-ft"}
+# A reference point within this horizontal distance of a training point holding the same value is the same
+# measurement: the reference was used to build the map.
+DUPLICATE_TOLERANCE_M = 0.01
+# Two stored depth values this close (in their own unit) are the same value, allowing for float rounding.
+DUPLICATE_VALUE_TOLERANCE = 0.001
+DATUM_OFFSET = "output_datum_above_reference_m"
 
 
 def _fields(spec, label, required, optional=()):
@@ -42,8 +48,8 @@ def _number(value, label, maximum=math.inf):
     return float(value)
 
 
-def _vertical_spec(spec, label):
-    _fields(spec, label, ("datum", "unit", "positive"))
+def _vertical_spec(spec, label, optional=()):
+    _fields(spec, label, ("datum", "unit", "positive"), optional)
     datum = _string(spec["datum"], f"{label}.datum")
     unit = _string(spec["unit"], f"{label}.unit")
     positive = _string(spec["positive"], f"{label}.positive")
@@ -53,7 +59,13 @@ def _vertical_spec(spec, label):
         if not CRS.from_user_input(datum).is_vertical:
             raise InputError(f"{label}.datum must identify a vertical EPSG CRS")
         datum = datum.upper()
-    return {"datum": datum, "unit": unit, "positive": positive}
+    vertical = {"datum": datum, "unit": unit, "positive": positive}
+    if DATUM_OFFSET in spec:
+        offset = spec[DATUM_OFFSET]
+        if type(offset) not in (int, float) or not math.isfinite(offset):
+            raise InputError(f"{label}.{DATUM_OFFSET} must be a finite number of metres")
+        vertical[DATUM_OFFSET] = float(offset)
+    return vertical
 
 
 def load_config(path: str) -> dict:
@@ -73,7 +85,7 @@ def load_config(path: str) -> dict:
 
     reference = config["reference"]
     _fields(reference, "reference", ("path", "field", "vertical"), ("layer", "group_field"))
-    reference["vertical"] = _vertical_spec(reference["vertical"], "reference.vertical")
+    reference["vertical"] = _vertical_spec(reference["vertical"], "reference.vertical", (DATUM_OFFSET,))
     reference["path"] = local_file(reference["path"], "reference.path")
     for key in ("field", "layer", "group_field"):
         if key in reference:
@@ -83,9 +95,9 @@ def load_config(path: str) -> dict:
         config["mask"] = local_file(config["mask"], "mask")
     if "training" in config:
         training = config["training"]
-        _fields(training, "training", ("path",), ("layer", "group_field"))
+        _fields(training, "training", ("path",), ("layer", "field", "group_field"))
         training["path"] = local_file(training["path"], "training.path")
-        for key in ("layer", "group_field"):
+        for key in ("layer", "field", "group_field"):
             if key in training:
                 training[key] = _string(training[key], f"training.{key}")
         if ("group_field" in reference) != ("group_field" in training):
@@ -108,10 +120,13 @@ def load_config(path: str) -> dict:
 
     limits = config.setdefault("limits", {})
     limit_maxima = {"max_rmse_m": math.inf, "max_abs_bias_m": math.inf,
-                    "min_coverage": 1.0, "min_band_coverage": 1.0}
+                    "min_coverage": 1.0, "min_band_coverage": 1.0,
+                    "max_abs_error_m": math.inf, "max_error_depth_fraction": 1.0, "min_within_fraction": 1.0}
     _fields(limits, "limits", (), limit_maxima)
     for key, value in limits.items():
         limits[key] = _number(value, f"limits.{key}", limit_maxima[key])
+    if "min_within_fraction" in limits and not {"max_abs_error_m", "max_error_depth_fraction"} & limits.keys():
+        raise InputError("limits.min_within_fraction needs max_abs_error_m or max_error_depth_fraction")
     return config
 
 
@@ -155,6 +170,7 @@ def _raster_vertical_conflicts(raster, convention):
 
 
 def _point_cells(spec, raster):
+    """Each point's raster cell (None without a usable point), its attributes, and its x and y in the raster CRS."""
     fields = list(dict.fromkeys(spec[key] for key in ("field", "group_field") if key in spec))
     if "layer" not in spec and len(pyogrio.list_layers(spec["path"])) != 1:
         raise InputError("Specify a layer for a point file with multiple layers")
@@ -177,7 +193,7 @@ def _point_cells(spec, raster):
     rows = inverse.d * x + inverse.e * y + inverse.f
     valid = point & np.isfinite(rows) & np.isfinite(cols)
     cells = [None if not ok else (math.floor(row), math.floor(col)) for row, col, ok in zip(rows, cols, valid)]
-    return cells, attributes
+    return cells, attributes, (np.asarray(x, dtype="float64"), np.asarray(y, dtype="float64"))
 
 
 def _read_values(raster, cells):
@@ -209,14 +225,24 @@ def _metrics(residual):
             "bias_m": float(residual.mean()), "p90_absolute_error_m": float(np.percentile(absolute, 90))}
 
 
+def _within(residual, depths, limits):
+    """Whether each error agrees with the per-point vertical accuracy rule |error| <= a + b x depth.
+
+    A drying sounding above the datum (negative depth) gets the depth-independent part only."""
+    tolerance = (limits.get("max_abs_error_m", 0.0)
+                 + limits.get("max_error_depth_fraction", 0.0) * np.maximum(depths, 0.0))
+    return np.abs(residual) <= tolerance
+
+
 def _reference_results(raster, config, reference_cells, values, invalid, evidence):
     limits = config["limits"]
     by_cell = {}
     for cell, depth in zip(reference_cells, values):
-        if cell is not None and np.isfinite(depth) and depth >= 0:
+        # A negative depth is a drying sounding above the datum: a measurement, not a malformed record.
+        if cell is not None and np.isfinite(depth):
             by_cell.setdefault(cell, []).append(depth)
     if not by_cell:
-        return [result(AGREEMENT, NOT_RUN, "No eligible nonnegative reference depths with usable coordinates.", **evidence),
+        return [result(AGREEMENT, NOT_RUN, "No eligible reference depths with usable coordinates.", **evidence),
                 result(COVERAGE, NOT_RUN, "No eligible reference cells to measure coverage.", **evidence)]
 
     locations = sorted(by_cell)
@@ -230,7 +256,8 @@ def _reference_results(raster, config, reference_cells, values, invalid, evidenc
     bands = []
     breaks = config["depth_breaks_m"]
     membership = np.searchsorted(breaks, depths, side="right")
-    for index, (lower, upper) in enumerate(zip([0.0, *breaks], [*breaks, None])):
+    # The first band also holds drying soundings, so it starts at the shallowest reference depth when below 0.
+    for index, (lower, upper) in enumerate(zip([min(0.0, float(depths.min())), *breaks], [*breaks, None])):
         group = membership == index
         usable = matched & group
         eligible = int(group.sum())
@@ -288,25 +315,91 @@ def _reference_results(raster, config, reference_cells, values, invalid, evidenc
     if not matched.any():
         return output + [result(AGREEMENT, NOT_RUN, "No matched reference cells to estimate depth errors.", **evidence)]
     stats = _metrics(residual[matched])
-    error_limits = {key: limits[key] for key in ("max_rmse_m", "max_abs_bias_m") if key in limits}
+    error_limits = {key: limits[key] for key in ("max_rmse_m", "max_abs_bias_m", "max_abs_error_m",
+                                                  "max_error_depth_fraction", "min_within_fraction") if key in limits}
     failed = (stats["rmse_m"] > limits.get("max_rmse_m", math.inf)
               or abs(stats["bias_m"]) > limits.get("max_abs_bias_m", math.inf))
-    status = FAIL if failed else PASS if error_limits else WARN
     message = (f"Matched-cell MAE {stats['mae_m']:.3f} m, RMSE {stats['rmse_m']:.3f} m and "
                f"bias {stats['bias_m']:+.3f} m (prediction minus reference).")
+    accuracy = {}
+    if {"max_abs_error_m", "max_error_depth_fraction"} & limits.keys():
+        a, b = limits.get("max_abs_error_m", 0.0), limits.get("max_error_depth_fraction", 0.0)
+        within = matched & _within(residual, depths, limits)
+        share = float(within.sum() / matched.sum())
+        per_band = []
+        for index, band in enumerate(bands):
+            in_band = matched & (membership == index)
+            per_band.append({"min_m": band["min_m"], "max_m_exclusive": band["max_m_exclusive"],
+                             "matched_cells": int(in_band.sum()), "within_cells": int((within & in_band).sum()),
+                             "within_fraction": float((within & in_band).sum() / in_band.sum()) if in_band.any()
+                             else None})
+        accuracy = {"vertical_accuracy": {
+            "rule": "|prediction - reference| <= max_abs_error_m + max_error_depth_fraction x reference depth",
+            "max_abs_error_m": a, "max_error_depth_fraction": b,
+            "min_within_fraction": limits.get("min_within_fraction"), "matched_cells": int(matched.sum()),
+            "within_cells": int(within.sum()), "within_fraction": share, "depth_bands": per_band}}
+        message += (f" {int(within.sum())}/{int(matched.sum())} matched cells ({share:.1%}) agree within "
+                    f"{a:g} m + {b:g} x depth.")
+        if share < limits.get("min_within_fraction", 0.0):
+            failed = True
+            message += f" That is below the declared minimum share of {limits['min_within_fraction']:.1%}."
+    # The a and b of the accuracy rule are reported, but only min_within_fraction judges their share.
+    judged = {"max_rmse_m", "max_abs_bias_m", "min_within_fraction"} & limits.keys()
+    status = FAIL if failed else PASS if judged else WARN
     if failed:
         message += " At least one declared depth error limit was exceeded."
-    elif not error_limits:
+    elif not judged:
         message += " No depth error limits were supplied."
     return output + [result(AGREEMENT, status, message, **evidence, matched_cells=int(matched.sum()),
                             predictions_above_datum=int((matched & (predicted < 0)).sum()),
-                            limits=error_limits, **stats)]
+                            limits=error_limits, **stats, **accuracy)]
 
 
-def _holdout_result(raster, config, reference_cells, attributes, evidence):
-    training = config["training"]
+def _metres_per_unit(raster):
+    """Metres per horizontal unit of the raster CRS: its linear unit, or about one degree of latitude."""
+    horizontal = _horizontal_component(CRS.from_user_input(raster.crs))
+    axis = horizontal.axis_info[0] if horizontal is not None and horizontal.axis_info else None
+    if horizontal is not None and horizontal.is_geographic:
+        return 111_320.0
+    return float(axis.unit_conversion_factor) if axis is not None and axis.unit_conversion_factor else 1.0
+
+
+def _duplicates(raster, reference_xy, reference_values, train_xy, train_values):
+    """Reference points with a training point within DUPLICATE_TOLERANCE_M and, when both values are known,
+    the same value: the same measurement in both sets."""
+    tolerance = DUPLICATE_TOLERANCE_M / _metres_per_unit(raster)
+    reference_points = shapely.points(*reference_xy)
+    train_points = shapely.points(*train_xy)
+    usable = np.isfinite(train_xy[0]) & np.isfinite(train_xy[1])
+    tree = shapely.STRtree(np.where(usable, train_points, None))
+    pairs = tree.query(np.where(np.isfinite(reference_xy[0]) & np.isfinite(reference_xy[1]), reference_points, None),
+                       predicate="dwithin", distance=tolerance)
+    duplicated = set()
+    for ref_index, train_index in zip(*pairs):
+        if train_values is None or abs(reference_values[ref_index] - train_values[train_index]) <= DUPLICATE_VALUE_TOLERANCE:
+            duplicated.add(int(ref_index))
+    return len(duplicated)
+
+
+def _numbers(values):
+    return np.asarray([float(v) if isinstance(v, (int, float, np.number)) and not isinstance(v, bool) else np.nan
+                       for v in values], dtype="float64")
+
+
+def _holdout_result(raster, config, reference_cells, attributes, reference_xy, evidence):
+    training = dict(config["training"])
+    value_field = training.get("field")
+    if value_field is None:
+        # Compare values in the reference's depth field when the training points carry one of that name.
+        try:
+            names = pyogrio.read_info(training["path"], layer=training.get("layer"))["fields"]
+        except (pyogrio.errors.DataSourceError, pyogrio.errors.DataLayerError, ValueError) as exc:
+            return result(HOLDOUT, NOT_RUN, f"Cannot read training points ({exc}).", **evidence,
+                          training=training["path"])
+        if config["reference"]["field"] in list(names):
+            value_field = training["field"] = config["reference"]["field"]
     try:
-        train_cells, train_attributes = _point_cells(training, raster)
+        train_cells, train_attributes, train_xy = _point_cells(training, raster)
     except (InputError, pyogrio.errors.DataSourceError, pyogrio.errors.DataLayerError, ValueError) as exc:
         return result(HOLDOUT, NOT_RUN, f"Cannot read training points ({exc}).", **evidence, training=training["path"])
     reference_set = {cell for cell in reference_cells if cell is not None}
@@ -314,6 +407,15 @@ def _holdout_result(raster, config, reference_cells, attributes, evidence):
     if not reference_set or not train_set:
         return result(HOLDOUT, NOT_RUN, "Both point sets must contain usable locations.", **evidence, training=training["path"])
     shared = reference_set & train_set
+    located = [cell is not None for cell in reference_cells]
+    reference_values = _numbers(attributes[config["reference"]["field"]])
+    train_values = _numbers(train_attributes[value_field]) if value_field is not None else None
+    keep = np.asarray(located)
+    duplicates = _duplicates(raster, (reference_xy[0][keep], reference_xy[1][keep]), reference_values[keep],
+                             train_xy, train_values)
+    duplicate_rule = (f"same location within {DUPLICATE_TOLERANCE_M:g} m and same value"
+                      if value_field is not None else
+                      f"same location within {DUPLICATE_TOLERANCE_M:g} m (no training value field to compare)")
     shared_groups = []
     missing_groups = 0
     if "group_field" in training:
@@ -333,13 +435,19 @@ def _holdout_result(raster, config, reference_cells, attributes, evidence):
         shared_groups = sorted((set(reference_groups) & set(train_groups)) - {""})
         missing_groups = reference_groups.count("") + train_groups.count("")
     invalid_locations = reference_cells.count(None) + train_cells.count(None)
-    status = FAIL if shared or shared_groups else WARN if missing_groups or invalid_locations else PASS
-    message = f"Found {len(shared)} shared raster cells."
+    status = FAIL if duplicates or shared_groups else WARN if missing_groups or invalid_locations else PASS
+    message = (f"Found {duplicates} reference point(s) duplicating a training point ({duplicate_rule}): "
+               + ("the reference was used to build the map." if duplicates else "none."))
     if "group_field" in training:
         message += f" Found {len(shared_groups)} shared declared groups."
+    message += (f" {len(shared)} of {len(reference_set)} reference cells also hold training points; shared cells alone "
+                "do not show the reference was used.")
     if invalid_locations or missing_groups:
         message += " Some point records lacked a usable location or declared group."
-    return result(HOLDOUT, status, message, **evidence, training=training["path"], shared_cells=len(shared),
+    return result(HOLDOUT, status, message, **evidence, training=training["path"],
+                  duplicate_points=duplicates, duplicate_share=duplicates / int(keep.sum()),
+                  duplicate_rule=duplicate_rule, duplicate_tolerance_m=DUPLICATE_TOLERANCE_M,
+                  shared_cells=len(shared), shared_cell_share=len(shared) / len(reference_set),
                   groups_checked="group_field" in training, shared_groups=shared_groups, missing_groups=missing_groups,
                   invalid_locations=invalid_locations)
 
@@ -414,25 +522,42 @@ def check_bathymetry(dataset, config):
             return [result(VERTICAL, NOT_RUN, "Bathymetry requires finite scale and offset.", **evidence)]
         output, reference = config["output_vertical"], config["reference"]["vertical"]
         conflicts = _raster_vertical_conflicts(raster, output)
-        if output["datum"].casefold() != reference["datum"].casefold():
-            conflicts.append("Declared datums differ. Supply depths transformed to a common vertical datum")
+        offset = reference.get(DATUM_OFFSET)
+        same_datum = output["datum"].casefold() == reference["datum"].casefold()
+        if not same_datum and offset is None:
+            conflicts.append("Declared datums differ. Supply depths transformed to a common vertical datum, or "
+                             f"declare reference.vertical.{DATUM_OFFSET}")
+        if same_datum and offset:
+            conflicts.append(f"reference.vertical.{DATUM_OFFSET} is {offset:g} m, but both datums are the same")
         conventions = {"output_vertical": output, "reference_vertical": reference}
         if conflicts:
             return [result(VERTICAL, FAIL, ". ".join(conflicts) + ".", **evidence, **conventions),
                     result(AGREEMENT, NOT_RUN, "Resolve the vertical reference conflict before grading depths.", **evidence),
                     result(COVERAGE, NOT_RUN, "Depth-band coverage requires a valid vertical comparison.", **evidence)]
-        results = [result(VERTICAL, PASS, "Declared datum matches. Units and direction are normalized to metres positive down.",
-                          **evidence, **conventions)]
+        if same_datum:
+            results = [result(VERTICAL, PASS, "Declared datum matches. Units and direction are normalized to metres "
+                              "positive down.", **evidence, **conventions)]
+        else:
+            # The output datum lies `offset` metres above the reference datum, so a point `d` metres below the
+            # reference datum is `d + offset` metres below the output datum.
+            transform = {"from": reference["datum"], "to": output["datum"], DATUM_OFFSET: offset,
+                         "rule": f"depth below {output['datum']} = depth below {reference['datum']} + {offset:g} m "
+                                 "(metres, positive down)"}
+            results = [result(VERTICAL, PASS, f"Declared datums differ; reference depths are converted to "
+                              f"{output['datum']} with the declared offset ({output['datum']} lies {offset:g} m above "
+                              f"{reference['datum']}: depth below {output['datum']} = depth below {reference['datum']} "
+                              f"+ {offset:g} m). Units and direction are normalized to metres positive down.",
+                              **evidence, **conventions, vertical_transform=transform)]
         try:
-            cells, attributes = _point_cells(config["reference"], raster)
-            values = _to_depth(attributes[config["reference"]["field"]], reference)
+            cells, attributes, reference_xy = _point_cells(config["reference"], raster)
+            values = _to_depth(attributes[config["reference"]["field"]], reference) + (offset or 0.0)
         except (InputError, pyogrio.errors.DataSourceError, pyogrio.errors.DataLayerError, ValueError, TypeError) as exc:
             return results + [result(AGREEMENT, NOT_RUN, f"Cannot compare reference points ({exc}).", **evidence),
                               result(COVERAGE, NOT_RUN, "Readable reference points and numeric depths are required.", **evidence)]
-        invalid = sum(cell is None or not np.isfinite(depth) or depth < 0 for cell, depth in zip(cells, values))
+        invalid = sum(cell is None or not np.isfinite(depth) for cell, depth in zip(cells, values))
         results.extend(_reference_results(raster, config, cells, values, invalid, evidence))
         if "training" in config:
-            results.append(_holdout_result(raster, config, cells, attributes, evidence))
+            results.append(_holdout_result(raster, config, cells, attributes, reference_xy, evidence))
         if "repeat" in config:
             results.append(_repeat_result(raster, config, evidence))
         return results

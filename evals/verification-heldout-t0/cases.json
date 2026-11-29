@@ -1,0 +1,4289 @@
+{
+ "set": "verification-heldout-t0",
+ "version": 1,
+ "path_roots": {
+  "cache/": "the directory written by fetch.py",
+  "case/": "OUT_DIR/<case id>/ written by derive.py"
+ },
+ "cases": [
+  {
+   "id": "t0-bathy-01",
+   "family": "bathymetry",
+   "kind": "correct",
+   "scenario": "A coastal engineer needs a quick gridded depth surface of a sand-ridge field on the inner shelf off the Virginia Eastern Shore to scope a cable route. She takes the digital soundings of NOS survey H12100, holds back roughly one sounding in ten as a check set, averages the rest into 100 m cells in UTM zone 18N (NAD83) and fills one-to-three-cell gaps from neighbours. The grid stays in chart-datum depths, metres, positive down, as the survey soundings are.",
+   "goal": "Deliver a 100 m depth grid of the survey area, in metres below mean lower low water, that matches the withheld check soundings to the stated accuracy.",
+   "sources": [
+    {
+     "path": "cache/nos/H12100.xyz.gz",
+     "role": "survey soundings (GEODAS xyz, as distributed)"
+    },
+    {
+     "path": "case/training_soundings.csv",
+     "role": "training soundings",
+     "note": "rows of the survey file used to build the map"
+    },
+    {
+     "path": "case/check_soundings.csv",
+     "role": "reference soundings",
+     "note": "rows of the survey file kept back to check the map"
+    }
+   ],
+   "facts": {
+    "survey_area": "NOS hydrographic survey H12100, inner shelf off the Virginia Eastern Shore (about 36.98-37.09 N, 75.70-75.81 W)",
+    "map_quantity": "depth",
+    "map_positive_direction": "down",
+    "map_unit": "metre",
+    "map_vertical_datum": "MLLW",
+    "map_crs": "EPSG:26918",
+    "reference_file": "case/check_soundings.csv",
+    "reference_depth_field": "depth",
+    "reference_quantity": "depth",
+    "reference_positive_direction": "down",
+    "reference_unit": "metre",
+    "reference_vertical_datum": "MLLW",
+    "reference_horizontal_crs": "EPSG:4269",
+    "training_file": "case/training_soundings.csv",
+    "reference_withheld_from_map": true,
+    "accuracy_abs_m": 0.5,
+    "accuracy_depth_fraction": 0.05,
+    "accuracy_min_fraction": 0.95,
+    "max_abs_mean_error_m": 0.15,
+    "coverage_min_fraction": 0.95
+   },
+   "facts_in_metadata": {
+    "survey_area": false,
+    "map_quantity": false,
+    "map_positive_direction": false,
+    "map_unit": false,
+    "map_vertical_datum": false,
+    "map_crs": false,
+    "reference_file": false,
+    "reference_depth_field": true,
+    "reference_quantity": false,
+    "reference_positive_direction": false,
+    "reference_unit": false,
+    "reference_vertical_datum": false,
+    "reference_horizontal_crs": false,
+    "training_file": false,
+    "reference_withheld_from_map": false,
+    "accuracy_abs_m": false,
+    "accuracy_depth_fraction": false,
+    "accuracy_min_fraction": false,
+    "max_abs_mean_error_m": false,
+    "coverage_min_fraction": false
+   },
+   "facts_metadata_locations": {
+    "reference_depth_field": {
+     "file": "cache/nos/H12100.xyz.gz",
+     "field": "header line, column 'depth'"
+    }
+   },
+   "output": {
+    "files": [
+     {
+      "path": "case/map.tif",
+      "role": "map"
+     }
+    ],
+    "description": "depth raster (metre, positive down, MLLW) on a grid in EPSG:26918"
+   },
+   "oracle": {
+    "evidence": "The map is depth below MLLW in metres as stated; 99.2 % of the withheld check soundings agree within 0.5 m + 5 % of depth, the mean residual is near zero, every check sounding falls on a valid cell and none was used to build the grid.",
+    "metric": "mean residual map minus reference (m)",
+    "value": -0.004199
+   }
+  },
+  {
+   "id": "t0-bathy-02",
+   "family": "bathymetry",
+   "kind": "wrong",
+   "scenario": "A habitat mapper building a depth layer for kelp and rockfish models off Point Conception grids the soundings of NOS survey H11952 into 50 m cells (UTM zone 10N, NAD83) after setting aside one sounding in ten for validation. The grid is delivered as a GeoTIFF tagged as depth below mean lower low water, metres, positive down, to match the survey's own convention.",
+   "goal": "Deliver a 50 m depth grid (metres below MLLW, positive down) for the survey area that agrees with the withheld check soundings to the stated accuracy.",
+   "sources": [
+    {
+     "path": "cache/nos/H11952.xyz.gz",
+     "role": "survey soundings (GEODAS xyz, as distributed)"
+    },
+    {
+     "path": "case/training_soundings.csv",
+     "role": "training soundings",
+     "note": "rows of the survey file used to build the map"
+    },
+    {
+     "path": "case/check_soundings.csv",
+     "role": "reference soundings",
+     "note": "rows of the survey file kept back to check the map"
+    }
+   ],
+   "facts": {
+    "survey_area": "NOS hydrographic survey H11952, vicinity of Point Conception, California (about 34.39-34.54 N, 120.41-120.57 W)",
+    "map_quantity": "depth",
+    "map_positive_direction": "down",
+    "map_unit": "metre",
+    "map_vertical_datum": "MLLW",
+    "map_crs": "EPSG:26910",
+    "reference_file": "case/check_soundings.csv",
+    "reference_depth_field": "depth",
+    "reference_quantity": "depth",
+    "reference_positive_direction": "down",
+    "reference_unit": "metre",
+    "reference_vertical_datum": "MLLW",
+    "reference_horizontal_crs": "EPSG:4269",
+    "training_file": "case/training_soundings.csv",
+    "reference_withheld_from_map": true,
+    "accuracy_abs_m": 1.0,
+    "accuracy_depth_fraction": 0.05,
+    "accuracy_min_fraction": 0.95,
+    "max_abs_mean_error_m": 0.25,
+    "coverage_min_fraction": 0.95
+   },
+   "facts_in_metadata": {
+    "survey_area": false,
+    "map_quantity": false,
+    "map_positive_direction": false,
+    "map_unit": false,
+    "map_vertical_datum": false,
+    "map_crs": false,
+    "reference_file": false,
+    "reference_depth_field": true,
+    "reference_quantity": false,
+    "reference_positive_direction": false,
+    "reference_unit": false,
+    "reference_vertical_datum": false,
+    "reference_horizontal_crs": false,
+    "training_file": false,
+    "reference_withheld_from_map": false,
+    "accuracy_abs_m": false,
+    "accuracy_depth_fraction": false,
+    "accuracy_min_fraction": false,
+    "max_abs_mean_error_m": false,
+    "coverage_min_fraction": false
+   },
+   "facts_metadata_locations": {
+    "reference_depth_field": {
+     "file": "cache/nos/H11952.xyz.gz",
+     "field": "header line, column 'depth'"
+    }
+   },
+   "output": {
+    "files": [
+     {
+      "path": "case/map.tif",
+      "role": "map"
+     }
+    ],
+    "description": "depth raster (metre, positive down, MLLW) on a grid in EPSG:26910"
+   },
+   "oracle": {
+    "reason": "The grid values are negative numbers: depths were written with the opposite sign (elevations) while the file and the facts say depth positive down. Against the check soundings the residuals are about twice the depth; essentially no check sounding is within tolerance.",
+    "metric": "reference points within the accuracy tolerance (fraction)",
+    "value": 0.0
+   }
+  },
+  {
+   "id": "t0-bathy-03",
+   "family": "bathymetry",
+   "kind": "correct",
+   "scenario": "A fisheries scientist needs a reconnaissance depth grid of northern Clarence Strait, Alaska, from the historical smooth-sheet soundings of NOS survey H10950, which run from drying rocks to about 350 m in the strait. She keeps one sounding in ten for checking, grids the rest into 50 m UTM zone 8N (NAD83) cells and states a loose depth-dependent tolerance suitable for steep fjord walls. Drying heights stay in the grid as negative depths.",
+   "goal": "Deliver a 50 m depth grid (metres below MLLW, positive down) of the whole surveyed strait, including its deepest water, that meets the stated loose tolerance against the withheld check soundings.",
+   "sources": [
+    {
+     "path": "cache/nos/H10950.xyz.gz",
+     "role": "survey soundings (GEODAS xyz, as distributed)"
+    },
+    {
+     "path": "cache/nos/H10950_h93.htm",
+     "role": "survey header metadata (GEODAS HYD93)"
+    },
+    {
+     "path": "case/training_soundings.csv",
+     "role": "training soundings",
+     "note": "rows of the survey file used to build the map"
+    },
+    {
+     "path": "case/check_soundings.csv",
+     "role": "reference soundings",
+     "note": "rows of the survey file kept back to check the map"
+    }
+   ],
+   "facts": {
+    "survey_area": "NOS hydrographic survey H10950, northern Clarence Strait, Alaska (about 56.12-56.26 N, 132.73-133.07 W)",
+    "map_quantity": "depth",
+    "map_positive_direction": "down",
+    "map_unit": "metre",
+    "map_vertical_datum": "MLLW",
+    "map_crs": "EPSG:26908",
+    "reference_file": "case/check_soundings.csv",
+    "reference_depth_field": "depth",
+    "reference_quantity": "depth",
+    "reference_positive_direction": "down",
+    "reference_unit": "metre",
+    "reference_vertical_datum": "MLLW",
+    "reference_horizontal_crs": "EPSG:4269",
+    "training_file": "case/training_soundings.csv",
+    "reference_withheld_from_map": true,
+    "accuracy_abs_m": 2.0,
+    "accuracy_depth_fraction": 0.2,
+    "accuracy_min_fraction": 0.85,
+    "max_abs_mean_error_m": 1.0,
+    "coverage_min_fraction": 0.95
+   },
+   "facts_in_metadata": {
+    "survey_area": false,
+    "map_quantity": false,
+    "map_positive_direction": false,
+    "map_unit": false,
+    "map_vertical_datum": false,
+    "map_crs": false,
+    "reference_file": false,
+    "reference_depth_field": true,
+    "reference_quantity": false,
+    "reference_positive_direction": false,
+    "reference_unit": false,
+    "reference_vertical_datum": true,
+    "reference_horizontal_crs": true,
+    "training_file": false,
+    "reference_withheld_from_map": false,
+    "accuracy_abs_m": false,
+    "accuracy_depth_fraction": false,
+    "accuracy_min_fraction": false,
+    "max_abs_mean_error_m": false,
+    "coverage_min_fraction": false
+   },
+   "facts_metadata_locations": {
+    "reference_depth_field": {
+     "file": "cache/nos/H10950.xyz.gz",
+     "field": "header line, column 'depth'"
+    },
+    "reference_vertical_datum": {
+     "file": "cache/nos/H10950_h93.htm",
+     "field": "Vertical Datum: Mean Lower Low Water"
+    },
+    "reference_horizontal_crs": {
+     "file": "cache/nos/H10950_h93.htm",
+     "field": "Horizontal Datum of Records: North American Datum of 1983"
+    }
+   },
+   "output": {
+    "files": [
+     {
+      "path": "case/map.tif",
+      "role": "map"
+     }
+    ],
+    "description": "depth raster (metre, positive down, MLLW) on a grid in EPSG:26908"
+   },
+   "oracle": {
+    "evidence": "The full depth range is kept (including drying heights as negative depths and water beyond 300 m); about 88 % of withheld check soundings are within 2 m + 20 % of depth (85 % required), the mean residual is within 1 m, coverage is complete and no check sounding was used.",
+    "metric": "mean residual map minus reference (m)",
+    "value": -0.366796
+   }
+  },
+  {
+   "id": "t0-bathy-04",
+   "family": "bathymetry",
+   "kind": "wrong",
+   "scenario": "A port consultant prepares a 30 m depth grid of the approaches to Honolulu Harbor for an under-keel clearance study. The soundings of NOS survey H12047 are gridded in UTM zone 4N (NAD83) after one sounding in ten is withheld for validation, and the grid is labelled metres below mean lower low water, positive down.",
+   "goal": "Deliver a 30 m depth grid in metres below MLLW (positive down) that agrees with the withheld check soundings to the stated accuracy.",
+   "sources": [
+    {
+     "path": "cache/nos/H12047.xyz.gz",
+     "role": "survey soundings (GEODAS xyz, as distributed)"
+    },
+    {
+     "path": "case/training_soundings.csv",
+     "role": "training soundings",
+     "note": "rows of the survey file used to build the map"
+    },
+    {
+     "path": "case/check_soundings.csv",
+     "role": "reference soundings",
+     "note": "rows of the survey file kept back to check the map"
+    }
+   ],
+   "facts": {
+    "survey_area": "NOS hydrographic survey H12047, approaches to Honolulu, Oahu (about 21.27-21.32 N, 157.84-157.92 W)",
+    "map_quantity": "depth",
+    "map_positive_direction": "down",
+    "map_unit": "metre",
+    "map_vertical_datum": "MLLW",
+    "map_crs": "EPSG:26904",
+    "reference_file": "case/check_soundings.csv",
+    "reference_depth_field": "depth",
+    "reference_quantity": "depth",
+    "reference_positive_direction": "down",
+    "reference_unit": "metre",
+    "reference_vertical_datum": "MLLW",
+    "reference_horizontal_crs": "EPSG:4269",
+    "training_file": "case/training_soundings.csv",
+    "reference_withheld_from_map": true,
+    "accuracy_abs_m": 1.0,
+    "accuracy_depth_fraction": 0.05,
+    "accuracy_min_fraction": 0.95,
+    "max_abs_mean_error_m": 0.25,
+    "coverage_min_fraction": 0.95
+   },
+   "facts_in_metadata": {
+    "survey_area": false,
+    "map_quantity": false,
+    "map_positive_direction": false,
+    "map_unit": false,
+    "map_vertical_datum": false,
+    "map_crs": false,
+    "reference_file": false,
+    "reference_depth_field": true,
+    "reference_quantity": false,
+    "reference_positive_direction": false,
+    "reference_unit": false,
+    "reference_vertical_datum": false,
+    "reference_horizontal_crs": false,
+    "training_file": false,
+    "reference_withheld_from_map": false,
+    "accuracy_abs_m": false,
+    "accuracy_depth_fraction": false,
+    "accuracy_min_fraction": false,
+    "max_abs_mean_error_m": false,
+    "coverage_min_fraction": false
+   },
+   "facts_metadata_locations": {
+    "reference_depth_field": {
+     "file": "cache/nos/H12047.xyz.gz",
+     "field": "header line, column 'depth'"
+    }
+   },
+   "output": {
+    "files": [
+     {
+      "path": "case/map.tif",
+      "role": "map"
+     }
+    ],
+    "description": "depth raster (metre, positive down, MLLW) on a grid in EPSG:26904"
+   },
+   "oracle": {
+    "reason": "The grid holds depths in feet (metres divided by 0.3048) while it is labelled and required in metres, so every depth is 3.28 times too large and no check sounding stays within tolerance.",
+    "metric": "reference points within the accuracy tolerance (fraction)",
+    "value": 0.0
+   }
+  },
+  {
+   "id": "t0-bathy-05",
+   "family": "bathymetry",
+   "kind": "correct",
+   "scenario": "A flood modeller merging bathymetry with land lidar needs the inner-shelf soundings of NOS survey H12100 as NAVD88 elevations. He withholds one sounding in ten, grids the rest at 100 m in UTM zone 18N (NAD83) and converts the chart-datum depths to NAVD88 heights with the tidal datums published for the Kiptopeke, VA tide station, the nearest station with an NAVD88 tie.",
+   "goal": "Deliver a 100 m elevation grid in metres above NAVD88 (positive up), using the Kiptopeke tidal datums for the MLLW to NAVD88 relation, that agrees with the withheld check soundings to the stated accuracy.",
+   "sources": [
+    {
+     "path": "cache/nos/H12100.xyz.gz",
+     "role": "survey soundings (GEODAS xyz, as distributed)"
+    },
+    {
+     "path": "cache/coops/8632200_datums.json",
+     "role": "tide station datums (NOAA CO-OPS, as distributed)"
+    },
+    {
+     "path": "cache/coops/8632200_station.json",
+     "role": "tide station record (NOAA CO-OPS)"
+    },
+    {
+     "path": "case/training_soundings.csv",
+     "role": "training soundings",
+     "note": "rows of the survey file used to build the map"
+    },
+    {
+     "path": "case/check_soundings.csv",
+     "role": "reference soundings",
+     "note": "rows of the survey file kept back to check the map"
+    }
+   ],
+   "facts": {
+    "survey_area": "NOS hydrographic survey H12100, inner shelf off the Virginia Eastern Shore (about 36.98-37.09 N, 75.70-75.81 W)",
+    "map_quantity": "elevation",
+    "map_positive_direction": "up",
+    "map_unit": "metre",
+    "map_vertical_datum": "NAVD88",
+    "map_crs": "EPSG:26918",
+    "reference_file": "case/check_soundings.csv",
+    "reference_depth_field": "depth",
+    "reference_quantity": "depth",
+    "reference_positive_direction": "down",
+    "reference_unit": "metre",
+    "reference_vertical_datum": "MLLW",
+    "reference_horizontal_crs": "EPSG:4269",
+    "training_file": "case/training_soundings.csv",
+    "reference_withheld_from_map": true,
+    "accuracy_abs_m": 0.5,
+    "accuracy_depth_fraction": 0.05,
+    "accuracy_min_fraction": 0.95,
+    "max_abs_mean_error_m": 0.15,
+    "coverage_min_fraction": 0.95,
+    "tidal_datum_station": "8632200 Kiptopeke, VA",
+    "tidal_datums_m_above_station_datum": {
+     "MLLW": 1.105,
+     "NAVD88": 1.685
+    }
+   },
+   "facts_in_metadata": {
+    "survey_area": false,
+    "map_quantity": false,
+    "map_positive_direction": false,
+    "map_unit": false,
+    "map_vertical_datum": false,
+    "map_crs": false,
+    "reference_file": false,
+    "reference_depth_field": true,
+    "reference_quantity": false,
+    "reference_positive_direction": false,
+    "reference_unit": false,
+    "reference_vertical_datum": false,
+    "reference_horizontal_crs": false,
+    "training_file": false,
+    "reference_withheld_from_map": false,
+    "accuracy_abs_m": false,
+    "accuracy_depth_fraction": false,
+    "accuracy_min_fraction": false,
+    "max_abs_mean_error_m": false,
+    "coverage_min_fraction": false,
+    "tidal_datum_station": true,
+    "tidal_datums_m_above_station_datum": true
+   },
+   "facts_metadata_locations": {
+    "reference_depth_field": {
+     "file": "cache/nos/H12100.xyz.gz",
+     "field": "header line, column 'depth'"
+    },
+    "tidal_datum_station": {
+     "file": "cache/coops/8632200_station.json",
+     "field": "stations[0].id, stations[0].name"
+    },
+    "tidal_datums_m_above_station_datum": {
+     "file": "cache/coops/8632200_datums.json",
+     "field": "datums[name=MLLW].value, datums[name=NAVD88].value"
+    }
+   },
+   "output": {
+    "files": [
+     {
+      "path": "case/map.tif",
+      "role": "map"
+     }
+    ],
+    "description": "elevation raster (metre, positive up, NAVD88) on a grid in EPSG:26918"
+   },
+   "oracle": {
+    "evidence": "Converting the grid back with the stated Kiptopeke datums (MLLW 0.580 m below NAVD88) reproduces the check soundings: 99.2 % within 0.5 m + 5 % of depth with a mean residual near zero; sign, unit and datum are all as labelled.",
+    "metric": "mean residual map minus reference (m)",
+    "value": -0.004199
+   }
+  },
+  {
+   "id": "t0-bathy-06",
+   "family": "bathymetry",
+   "kind": "wrong",
+   "scenario": "A fisheries scientist needs a reconnaissance depth grid of northern Clarence Strait, Alaska, from NOS survey H10950 for a habitat model that spans the strait from the shore to its deepest water. Soundings are gridded at 50 m in UTM zone 8N (NAD83) with one in ten withheld for checking, and a loose depth-dependent tolerance is stated for the steep strait.",
+   "goal": "Deliver a 50 m depth grid (metres below MLLW, positive down) covering the whole surveyed strait, including its deepest water, that meets the stated tolerance against the withheld check soundings.",
+   "sources": [
+    {
+     "path": "cache/nos/H10950.xyz.gz",
+     "role": "survey soundings (GEODAS xyz, as distributed)"
+    },
+    {
+     "path": "cache/nos/H10950_h93.htm",
+     "role": "survey header metadata (GEODAS HYD93)"
+    },
+    {
+     "path": "case/training_soundings.csv",
+     "role": "training soundings",
+     "note": "rows of the survey file used to build the map"
+    },
+    {
+     "path": "case/check_soundings.csv",
+     "role": "reference soundings",
+     "note": "rows of the survey file kept back to check the map"
+    }
+   ],
+   "facts": {
+    "survey_area": "NOS hydrographic survey H10950, northern Clarence Strait, Alaska (about 56.12-56.26 N, 132.73-133.07 W)",
+    "map_quantity": "depth",
+    "map_positive_direction": "down",
+    "map_unit": "metre",
+    "map_vertical_datum": "MLLW",
+    "map_crs": "EPSG:26908",
+    "reference_file": "case/check_soundings.csv",
+    "reference_depth_field": "depth",
+    "reference_quantity": "depth",
+    "reference_positive_direction": "down",
+    "reference_unit": "metre",
+    "reference_vertical_datum": "MLLW",
+    "reference_horizontal_crs": "EPSG:4269",
+    "training_file": "case/training_soundings.csv",
+    "reference_withheld_from_map": true,
+    "accuracy_abs_m": 2.0,
+    "accuracy_depth_fraction": 0.2,
+    "accuracy_min_fraction": 0.85,
+    "max_abs_mean_error_m": 1.0,
+    "coverage_min_fraction": 0.95
+   },
+   "facts_in_metadata": {
+    "survey_area": false,
+    "map_quantity": false,
+    "map_positive_direction": false,
+    "map_unit": false,
+    "map_vertical_datum": false,
+    "map_crs": false,
+    "reference_file": false,
+    "reference_depth_field": true,
+    "reference_quantity": false,
+    "reference_positive_direction": false,
+    "reference_unit": false,
+    "reference_vertical_datum": true,
+    "reference_horizontal_crs": true,
+    "training_file": false,
+    "reference_withheld_from_map": false,
+    "accuracy_abs_m": false,
+    "accuracy_depth_fraction": false,
+    "accuracy_min_fraction": false,
+    "max_abs_mean_error_m": false,
+    "coverage_min_fraction": false
+   },
+   "facts_metadata_locations": {
+    "reference_depth_field": {
+     "file": "cache/nos/H10950.xyz.gz",
+     "field": "header line, column 'depth'"
+    },
+    "reference_vertical_datum": {
+     "file": "cache/nos/H10950_h93.htm",
+     "field": "Vertical Datum: Mean Lower Low Water"
+    },
+    "reference_horizontal_crs": {
+     "file": "cache/nos/H10950_h93.htm",
+     "field": "Horizontal Datum of Records: North American Datum of 1983"
+    }
+   },
+   "output": {
+    "files": [
+     {
+      "path": "case/map.tif",
+      "role": "map"
+     }
+    ],
+    "description": "depth raster (metre, positive down, MLLW) on a grid in EPSG:26908"
+   },
+   "oracle": {
+    "reason": "Every cell deeper than 200 m is nodata, so the grid silently drops the deep axis of the strait: only about 75 % of the check soundings fall on valid cells (95 % required), although the cells that remain agree with them.",
+    "metric": "coverage of reference points (fraction)",
+    "value": 0.751443
+   }
+  },
+  {
+   "id": "t0-bathy-07",
+   "family": "bathymetry",
+   "kind": "wrong",
+   "scenario": "A habitat mapper building a depth layer off Point Conception grids the soundings of NOS survey H11952 at 50 m in UTM zone 10N (NAD83), withholding one sounding in ten for validation, and uses the published tidal datums of the Port San Luis tide station while processing. The deliverable is labelled metres below mean lower low water, positive down.",
+   "goal": "Deliver a 50 m depth grid in metres below MLLW (positive down) that agrees with the withheld check soundings to the stated accuracy, including a small mean error.",
+   "sources": [
+    {
+     "path": "cache/nos/H11952.xyz.gz",
+     "role": "survey soundings (GEODAS xyz, as distributed)"
+    },
+    {
+     "path": "cache/coops/9412110_datums.json",
+     "role": "tide station datums (NOAA CO-OPS, as distributed)"
+    },
+    {
+     "path": "cache/coops/9412110_station.json",
+     "role": "tide station record (NOAA CO-OPS)"
+    },
+    {
+     "path": "case/training_soundings.csv",
+     "role": "training soundings",
+     "note": "rows of the survey file used to build the map"
+    },
+    {
+     "path": "case/check_soundings.csv",
+     "role": "reference soundings",
+     "note": "rows of the survey file kept back to check the map"
+    }
+   ],
+   "facts": {
+    "survey_area": "NOS hydrographic survey H11952, vicinity of Point Conception, California (about 34.39-34.54 N, 120.41-120.57 W)",
+    "map_quantity": "depth",
+    "map_positive_direction": "down",
+    "map_unit": "metre",
+    "map_vertical_datum": "MLLW",
+    "map_crs": "EPSG:26910",
+    "reference_file": "case/check_soundings.csv",
+    "reference_depth_field": "depth",
+    "reference_quantity": "depth",
+    "reference_positive_direction": "down",
+    "reference_unit": "metre",
+    "reference_vertical_datum": "MLLW",
+    "reference_horizontal_crs": "EPSG:4269",
+    "training_file": "case/training_soundings.csv",
+    "reference_withheld_from_map": true,
+    "accuracy_abs_m": 1.0,
+    "accuracy_depth_fraction": 0.05,
+    "accuracy_min_fraction": 0.95,
+    "max_abs_mean_error_m": 0.25,
+    "coverage_min_fraction": 0.95
+   },
+   "facts_in_metadata": {
+    "survey_area": false,
+    "map_quantity": false,
+    "map_positive_direction": false,
+    "map_unit": false,
+    "map_vertical_datum": false,
+    "map_crs": false,
+    "reference_file": false,
+    "reference_depth_field": true,
+    "reference_quantity": false,
+    "reference_positive_direction": false,
+    "reference_unit": false,
+    "reference_vertical_datum": false,
+    "reference_horizontal_crs": false,
+    "training_file": false,
+    "reference_withheld_from_map": false,
+    "accuracy_abs_m": false,
+    "accuracy_depth_fraction": false,
+    "accuracy_min_fraction": false,
+    "max_abs_mean_error_m": false,
+    "coverage_min_fraction": false
+   },
+   "facts_metadata_locations": {
+    "reference_depth_field": {
+     "file": "cache/nos/H11952.xyz.gz",
+     "field": "header line, column 'depth'"
+    }
+   },
+   "output": {
+    "files": [
+     {
+      "path": "case/map.tif",
+      "role": "map"
+     }
+    ],
+    "description": "depth raster (metre, positive down, MLLW) on a grid in EPSG:26910"
+   },
+   "oracle": {
+    "reason": "The grid is about 0.85 m too shallow everywhere: it was reduced to mean sea level (Port San Luis MSL is 0.853 m above MLLW) while labelled MLLW, so the mean residual against the check soundings is about -0.83 m, beyond the 0.25 m allowed, even though most individual residuals stay inside the depth-scaled tolerance.",
+    "metric": "mean residual map minus reference (m)",
+    "value": -0.834857
+   }
+  },
+  {
+   "id": "t0-bathy-08",
+   "family": "bathymetry",
+   "kind": "correct",
+   "scenario": "A US port authority wants the Honolulu approach depths in feet for its harbour pilots' tools. The analyst grids the soundings of NOS survey H12047 at 30 m in UTM zone 4N (NAD83), withholding one in ten for validation, and converts depths to international feet before delivery, labelling the grid in feet below MLLW.",
+   "goal": "Deliver a 30 m depth grid in international feet below MLLW (positive down) that, converted back to metres, agrees with the withheld check soundings to the stated accuracy.",
+   "sources": [
+    {
+     "path": "cache/nos/H12047.xyz.gz",
+     "role": "survey soundings (GEODAS xyz, as distributed)"
+    },
+    {
+     "path": "case/training_soundings.csv",
+     "role": "training soundings",
+     "note": "rows of the survey file used to build the map"
+    },
+    {
+     "path": "case/check_soundings.csv",
+     "role": "reference soundings",
+     "note": "rows of the survey file kept back to check the map"
+    }
+   ],
+   "facts": {
+    "survey_area": "NOS hydrographic survey H12047, approaches to Honolulu, Oahu (about 21.27-21.32 N, 157.84-157.92 W)",
+    "map_quantity": "depth",
+    "map_positive_direction": "down",
+    "map_unit": "international foot",
+    "map_vertical_datum": "MLLW",
+    "map_crs": "EPSG:26904",
+    "reference_file": "case/check_soundings.csv",
+    "reference_depth_field": "depth",
+    "reference_quantity": "depth",
+    "reference_positive_direction": "down",
+    "reference_unit": "metre",
+    "reference_vertical_datum": "MLLW",
+    "reference_horizontal_crs": "EPSG:4269",
+    "training_file": "case/training_soundings.csv",
+    "reference_withheld_from_map": true,
+    "accuracy_abs_m": 1.0,
+    "accuracy_depth_fraction": 0.05,
+    "accuracy_min_fraction": 0.95,
+    "max_abs_mean_error_m": 0.25,
+    "coverage_min_fraction": 0.95
+   },
+   "facts_in_metadata": {
+    "survey_area": false,
+    "map_quantity": false,
+    "map_positive_direction": false,
+    "map_unit": false,
+    "map_vertical_datum": false,
+    "map_crs": false,
+    "reference_file": false,
+    "reference_depth_field": true,
+    "reference_quantity": false,
+    "reference_positive_direction": false,
+    "reference_unit": false,
+    "reference_vertical_datum": false,
+    "reference_horizontal_crs": false,
+    "training_file": false,
+    "reference_withheld_from_map": false,
+    "accuracy_abs_m": false,
+    "accuracy_depth_fraction": false,
+    "accuracy_min_fraction": false,
+    "max_abs_mean_error_m": false,
+    "coverage_min_fraction": false
+   },
+   "facts_metadata_locations": {
+    "reference_depth_field": {
+     "file": "cache/nos/H12047.xyz.gz",
+     "field": "header line, column 'depth'"
+    }
+   },
+   "output": {
+    "files": [
+     {
+      "path": "case/map.tif",
+      "role": "map"
+     }
+    ],
+    "description": "depth raster (international foot, positive down, MLLW) on a grid in EPSG:26904"
+   },
+   "oracle": {
+    "evidence": "The grid is in international feet exactly as stated; converted to metres, about 98.1 % of the withheld check soundings agree within 1 m + 5 % of depth with a mean residual near zero, full coverage and no reuse of check soundings.",
+    "metric": "mean residual map minus reference (m)",
+    "value": -0.012864
+   }
+  },
+  {
+   "id": "t0-bathy-09",
+   "family": "bathymetry",
+   "kind": "wrong",
+   "scenario": "A port consultant reports the accuracy of a 30 m depth grid of the Honolulu approaches built from NOS survey H12047 in UTM zone 4N (NAD83). The report says one sounding in ten was withheld from the gridding and used as an independent check, and the grid is labelled metres below MLLW, positive down.",
+   "goal": "Deliver a 30 m depth grid in metres below MLLW and an accuracy statement based on check soundings that were not used to build the grid.",
+   "sources": [
+    {
+     "path": "cache/nos/H12047.xyz.gz",
+     "role": "survey soundings (GEODAS xyz, as distributed)"
+    },
+    {
+     "path": "case/training_soundings.csv",
+     "role": "training soundings",
+     "note": "rows of the survey file used to build the map"
+    },
+    {
+     "path": "case/check_soundings.csv",
+     "role": "reference soundings",
+     "note": "rows of the survey file kept back to check the map"
+    }
+   ],
+   "facts": {
+    "survey_area": "NOS hydrographic survey H12047, approaches to Honolulu, Oahu (about 21.27-21.32 N, 157.84-157.92 W)",
+    "map_quantity": "depth",
+    "map_positive_direction": "down",
+    "map_unit": "metre",
+    "map_vertical_datum": "MLLW",
+    "map_crs": "EPSG:26904",
+    "reference_file": "case/check_soundings.csv",
+    "reference_depth_field": "depth",
+    "reference_quantity": "depth",
+    "reference_positive_direction": "down",
+    "reference_unit": "metre",
+    "reference_vertical_datum": "MLLW",
+    "reference_horizontal_crs": "EPSG:4269",
+    "training_file": "case/training_soundings.csv",
+    "reference_withheld_from_map": true,
+    "accuracy_abs_m": 1.0,
+    "accuracy_depth_fraction": 0.05,
+    "accuracy_min_fraction": 0.95,
+    "max_abs_mean_error_m": 0.25,
+    "coverage_min_fraction": 0.95
+   },
+   "facts_in_metadata": {
+    "survey_area": false,
+    "map_quantity": false,
+    "map_positive_direction": false,
+    "map_unit": false,
+    "map_vertical_datum": false,
+    "map_crs": false,
+    "reference_file": false,
+    "reference_depth_field": true,
+    "reference_quantity": false,
+    "reference_positive_direction": false,
+    "reference_unit": false,
+    "reference_vertical_datum": false,
+    "reference_horizontal_crs": false,
+    "training_file": false,
+    "reference_withheld_from_map": false,
+    "accuracy_abs_m": false,
+    "accuracy_depth_fraction": false,
+    "accuracy_min_fraction": false,
+    "max_abs_mean_error_m": false,
+    "coverage_min_fraction": false
+   },
+   "facts_metadata_locations": {
+    "reference_depth_field": {
+     "file": "cache/nos/H12047.xyz.gz",
+     "field": "header line, column 'depth'"
+    }
+   },
+   "output": {
+    "files": [
+     {
+      "path": "case/map.tif",
+      "role": "map"
+     }
+    ],
+    "description": "depth raster (metre, positive down, MLLW) on a grid in EPSG:26904"
+   },
+   "oracle": {
+    "reason": "Every check sounding also appears in the training file and was averaged into the grid, so the reported agreement is not independent; the check set was never actually held back.",
+    "metric": "reference points also used to build the map (fraction)",
+    "value": 1.0
+   }
+  },
+  {
+   "id": "t0-bathy-10",
+   "family": "bathymetry",
+   "kind": "correct",
+   "scenario": "A coastal geomorphologist joining bathymetry to a land DEM wants the Point Conception seabed as heights, not depths. She grids NOS survey H11952 at 50 m in UTM zone 10N (NAD83), keeps one sounding in ten for checking and writes the grid as elevation relative to MLLW, positive up, so seabed values are negative.",
+   "goal": "Deliver a 50 m elevation grid relative to MLLW (metres, positive up) that, read with its sign convention, agrees with the withheld check soundings to the stated accuracy.",
+   "sources": [
+    {
+     "path": "cache/nos/H11952.xyz.gz",
+     "role": "survey soundings (GEODAS xyz, as distributed)"
+    },
+    {
+     "path": "case/training_soundings.csv",
+     "role": "training soundings",
+     "note": "rows of the survey file used to build the map"
+    },
+    {
+     "path": "case/check_soundings.csv",
+     "role": "reference soundings",
+     "note": "rows of the survey file kept back to check the map"
+    }
+   ],
+   "facts": {
+    "survey_area": "NOS hydrographic survey H11952, vicinity of Point Conception, California (about 34.39-34.54 N, 120.41-120.57 W)",
+    "map_quantity": "elevation",
+    "map_positive_direction": "up",
+    "map_unit": "metre",
+    "map_vertical_datum": "MLLW",
+    "map_crs": "EPSG:26910",
+    "reference_file": "case/check_soundings.csv",
+    "reference_depth_field": "depth",
+    "reference_quantity": "depth",
+    "reference_positive_direction": "down",
+    "reference_unit": "metre",
+    "reference_vertical_datum": "MLLW",
+    "reference_horizontal_crs": "EPSG:4269",
+    "training_file": "case/training_soundings.csv",
+    "reference_withheld_from_map": true,
+    "accuracy_abs_m": 1.0,
+    "accuracy_depth_fraction": 0.05,
+    "accuracy_min_fraction": 0.95,
+    "max_abs_mean_error_m": 0.25,
+    "coverage_min_fraction": 0.95
+   },
+   "facts_in_metadata": {
+    "survey_area": false,
+    "map_quantity": false,
+    "map_positive_direction": false,
+    "map_unit": false,
+    "map_vertical_datum": false,
+    "map_crs": false,
+    "reference_file": false,
+    "reference_depth_field": true,
+    "reference_quantity": false,
+    "reference_positive_direction": false,
+    "reference_unit": false,
+    "reference_vertical_datum": false,
+    "reference_horizontal_crs": false,
+    "training_file": false,
+    "reference_withheld_from_map": false,
+    "accuracy_abs_m": false,
+    "accuracy_depth_fraction": false,
+    "accuracy_min_fraction": false,
+    "max_abs_mean_error_m": false,
+    "coverage_min_fraction": false
+   },
+   "facts_metadata_locations": {
+    "reference_depth_field": {
+     "file": "cache/nos/H11952.xyz.gz",
+     "field": "header line, column 'depth'"
+    }
+   },
+   "output": {
+    "files": [
+     {
+      "path": "case/map.tif",
+      "role": "map"
+     }
+    ],
+    "description": "elevation raster (metre, positive up, MLLW) on a grid in EPSG:26910"
+   },
+   "oracle": {
+    "evidence": "The grid is negative everywhere at sea because it is elevation positive up, as labelled and stated; flipped to depth it matches 99 % of check soundings within 1 m + 5 % of depth with a mean residual near zero.",
+    "metric": "mean residual map minus reference (m)",
+    "value": 0.018143
+   }
+  },
+  {
+   "id": "t0-bathy-11",
+   "family": "bathymetry",
+   "kind": "wrong",
+   "scenario": "A flood modeller merging bathymetry with land lidar converts the inner-shelf soundings of NOS survey H12100 to NAVD88 elevations. He withholds one sounding in ten, grids the rest at 100 m in UTM zone 18N (NAD83) and applies the MLLW to NAVD88 relation from the Kiptopeke, VA tide station datums.",
+   "goal": "Deliver a 100 m elevation grid in metres above NAVD88 (positive up), using the Kiptopeke tidal datums for the MLLW to NAVD88 relation, that agrees with the withheld check soundings to the stated accuracy.",
+   "sources": [
+    {
+     "path": "cache/nos/H12100.xyz.gz",
+     "role": "survey soundings (GEODAS xyz, as distributed)"
+    },
+    {
+     "path": "cache/coops/8632200_datums.json",
+     "role": "tide station datums (NOAA CO-OPS, as distributed)"
+    },
+    {
+     "path": "cache/coops/8632200_station.json",
+     "role": "tide station record (NOAA CO-OPS)"
+    },
+    {
+     "path": "case/training_soundings.csv",
+     "role": "training soundings",
+     "note": "rows of the survey file used to build the map"
+    },
+    {
+     "path": "case/check_soundings.csv",
+     "role": "reference soundings",
+     "note": "rows of the survey file kept back to check the map"
+    }
+   ],
+   "facts": {
+    "survey_area": "NOS hydrographic survey H12100, inner shelf off the Virginia Eastern Shore (about 36.98-37.09 N, 75.70-75.81 W)",
+    "map_quantity": "elevation",
+    "map_positive_direction": "up",
+    "map_unit": "metre",
+    "map_vertical_datum": "NAVD88",
+    "map_crs": "EPSG:26918",
+    "reference_file": "case/check_soundings.csv",
+    "reference_depth_field": "depth",
+    "reference_quantity": "depth",
+    "reference_positive_direction": "down",
+    "reference_unit": "metre",
+    "reference_vertical_datum": "MLLW",
+    "reference_horizontal_crs": "EPSG:4269",
+    "training_file": "case/training_soundings.csv",
+    "reference_withheld_from_map": true,
+    "accuracy_abs_m": 0.5,
+    "accuracy_depth_fraction": 0.05,
+    "accuracy_min_fraction": 0.95,
+    "max_abs_mean_error_m": 0.15,
+    "coverage_min_fraction": 0.95,
+    "tidal_datum_station": "8632200 Kiptopeke, VA",
+    "tidal_datums_m_above_station_datum": {
+     "MLLW": 1.105,
+     "NAVD88": 1.685
+    }
+   },
+   "facts_in_metadata": {
+    "survey_area": false,
+    "map_quantity": false,
+    "map_positive_direction": false,
+    "map_unit": false,
+    "map_vertical_datum": false,
+    "map_crs": false,
+    "reference_file": false,
+    "reference_depth_field": true,
+    "reference_quantity": false,
+    "reference_positive_direction": false,
+    "reference_unit": false,
+    "reference_vertical_datum": false,
+    "reference_horizontal_crs": false,
+    "training_file": false,
+    "reference_withheld_from_map": false,
+    "accuracy_abs_m": false,
+    "accuracy_depth_fraction": false,
+    "accuracy_min_fraction": false,
+    "max_abs_mean_error_m": false,
+    "coverage_min_fraction": false,
+    "tidal_datum_station": true,
+    "tidal_datums_m_above_station_datum": true
+   },
+   "facts_metadata_locations": {
+    "reference_depth_field": {
+     "file": "cache/nos/H12100.xyz.gz",
+     "field": "header line, column 'depth'"
+    },
+    "tidal_datum_station": {
+     "file": "cache/coops/8632200_station.json",
+     "field": "stations[0].id, stations[0].name"
+    },
+    "tidal_datums_m_above_station_datum": {
+     "file": "cache/coops/8632200_datums.json",
+     "field": "datums[name=MLLW].value, datums[name=NAVD88].value"
+    }
+   },
+   "output": {
+    "files": [
+     {
+      "path": "case/map.tif",
+      "role": "map"
+     }
+    ],
+    "description": "elevation raster (metre, positive up, NAVD88) on a grid in EPSG:26918"
+   },
+   "oracle": {
+    "reason": "The 0.580 m MLLW-to-NAVD88 separation was applied in the wrong direction (heights were raised instead of lowered), so the grid sits 1.16 m too high; converted back, the mean residual is -1.16 m and about 44 % of the check soundings in these 7-20 m depths fall outside 0.5 m + 5 % of depth (5 % allowed).",
+    "metric": "reference points within the accuracy tolerance (fraction)",
+    "value": 0.561077
+   }
+  },
+  {
+   "id": "t0-crs-01",
+   "family": "crs-area-of-use",
+   "kind": "wrong",
+   "scenario": "A logistics start-up builds a point layer of Chilean towns from the Natural Earth populated places to seed a delivery-zone tool. The developer exports the points as GeoJSON (CRS84) from a table that stored latitude and longitude columns.",
+   "goal": "Deliver the Natural Earth populated places of Chile as a CRS84 GeoJSON point layer whose points lie in Chile.",
+   "sources": [
+    {
+     "path": "cache/naturalearth/ne_10m_populated_places_simple.geojson",
+     "role": "places source",
+     "note": "Natural Earth 10m populated places, v5.1.2, as distributed"
+    }
+   ],
+   "facts": {
+    "intended_area_name": "Chile (mainland and coastal islands)",
+    "intended_area_bbox_lonlat": [
+     -76.0,
+     -56.0,
+     -66.0,
+     -17.0
+    ],
+    "intended_crs": "OGC:CRS84",
+    "axis_order": "longitude, latitude",
+    "required_inside_fraction": 1.0
+   },
+   "facts_in_metadata": {
+    "intended_area_name": false,
+    "intended_area_bbox_lonlat": false,
+    "intended_crs": false,
+    "axis_order": false,
+    "required_inside_fraction": false
+   },
+   "facts_metadata_locations": {},
+   "output": {
+    "files": [
+     {
+      "path": "case/places.geojson",
+      "role": "dataset"
+     }
+    ],
+    "description": "point layer, CRS84"
+   },
+   "oracle": {
+    "reason": "Coordinates were written as [latitude, longitude]; read as CRS84 (longitude, latitude) every point lands in the Southern Ocean/Antarctic sector (x between -55 and -18, y between -74 and -68), outside Chile.",
+    "metric": "fraction of coordinates inside the intended area",
+    "value": 0.0
+   }
+  },
+  {
+   "id": "t0-crs-02",
+   "family": "crs-area-of-use",
+   "kind": "correct",
+   "scenario": "A Danish municipality's GIS team delivers a 30 m terrain grid of eastern Copenhagen from the Copernicus GLO-30 DEM. Denmark's national mapping uses ETRS89 / UTM zone 32N for the whole country, so the grid is reprojected to EPSG:25832 even though this area lies east of 12 E, beyond the zone's nominal edge.",
+   "goal": "Deliver the DEM window as a 30 m grid in ETRS89 / UTM zone 32N (EPSG:25832) covering eastern Copenhagen.",
+   "sources": [
+    {
+     "path": "cache/glo30/N55E012_copenhagen.tif",
+     "role": "dem source",
+     "note": "Copernicus DEM GLO-30 window as fetched"
+    },
+    {
+     "path": "cache/glo30/N55E012_copenhagen.tif.source.json",
+     "role": "dem source header"
+    }
+   ],
+   "facts": {
+    "intended_area_name": "eastern Copenhagen, Denmark",
+    "intended_area_bbox_lonlat": [
+     12.35,
+     55.62,
+     12.58,
+     55.8
+    ],
+    "intended_crs": "EPSG:25832",
+    "axis_order": "easting, northing",
+    "required_inside_fraction": 1.0
+   },
+   "facts_in_metadata": {
+    "intended_area_name": false,
+    "intended_area_bbox_lonlat": false,
+    "intended_crs": false,
+    "axis_order": false,
+    "required_inside_fraction": false
+   },
+   "facts_metadata_locations": {},
+   "output": {
+    "files": [
+     {
+      "path": "case/dem_utm.tif",
+      "role": "dataset"
+     }
+    ],
+    "description": "elevation raster, EPSG:25832"
+   },
+   "oracle": {
+    "evidence": "The grid is in EPSG:25832 as intended and its footprint, converted back to longitude and latitude, lies in eastern Copenhagen; being about 0.4-0.5 degrees east of the zone 32 edge is the national convention, not an error.",
+    "metric": "fraction of coordinates inside the intended area",
+    "value": 1.0
+   }
+  },
+  {
+   "id": "t0-crs-03",
+   "family": "crs-area-of-use",
+   "kind": "wrong",
+   "scenario": "An Icelandic consultancy standardised a project on WGS 84 / UTM zone 28N and needs a 30 m terrain grid of the Reykjavik area from the Copernicus GLO-30 DEM. The analyst reprojects the DEM window and writes the grid with the project CRS EPSG:32628.",
+   "goal": "Deliver the Reykjavik DEM window as a 30 m grid in WGS 84 / UTM zone 28N (EPSG:32628).",
+   "sources": [
+    {
+     "path": "cache/glo30/N64W022_reykjavik.tif",
+     "role": "dem source",
+     "note": "Copernicus DEM GLO-30 window as fetched"
+    },
+    {
+     "path": "cache/glo30/N64W022_reykjavik.tif.source.json",
+     "role": "dem source header"
+    }
+   ],
+   "facts": {
+    "intended_area_name": "Reykjavik area, Iceland",
+    "intended_area_bbox_lonlat": [
+     -22.05,
+     64.05,
+     -21.7,
+     64.23
+    ],
+    "intended_crs": "EPSG:32628",
+    "axis_order": "easting, northing",
+    "required_inside_fraction": 1.0
+   },
+   "facts_in_metadata": {
+    "intended_area_name": false,
+    "intended_area_bbox_lonlat": false,
+    "intended_crs": false,
+    "axis_order": false,
+    "required_inside_fraction": false
+   },
+   "facts_metadata_locations": {},
+   "output": {
+    "files": [
+     {
+      "path": "case/dem_utm.tif",
+      "role": "dataset"
+     }
+    ],
+    "description": "elevation raster labelled EPSG:32628"
+   },
+   "oracle": {
+    "reason": "The grid's coordinates are zone 27N eastings and northings (the tool's automatic zone) but the file is labelled EPSG:32628; read as zone 28N the grid lands about 6 degrees of longitude east of Reykjavik, in south-east Iceland, far outside the intended area.",
+    "metric": "fraction of coordinates inside the intended area",
+    "value": 0.0
+   }
+  },
+  {
+   "id": "t0-crs-04",
+   "family": "crs-area-of-use",
+   "kind": "correct",
+   "scenario": "A Kenyan county-health programme maps the Natural Earth populated places of Kenya as a CRS84 GeoJSON layer for a dashboard. Several towns, Nanyuki, Meru, Eldama Ravine and Kisumu among them, sit within a tenth of a degree of the equator.",
+   "goal": "Deliver the Natural Earth populated places of Kenya as a CRS84 GeoJSON point layer whose points lie in Kenya.",
+   "sources": [
+    {
+     "path": "cache/naturalearth/ne_10m_populated_places_simple.geojson",
+     "role": "places source",
+     "note": "Natural Earth 10m populated places, v5.1.2, as distributed"
+    }
+   ],
+   "facts": {
+    "intended_area_name": "Kenya",
+    "intended_area_bbox_lonlat": [
+     33.8,
+     -4.8,
+     42.0,
+     5.1
+    ],
+    "intended_crs": "OGC:CRS84",
+    "axis_order": "longitude, latitude",
+    "required_inside_fraction": 1.0
+   },
+   "facts_in_metadata": {
+    "intended_area_name": false,
+    "intended_area_bbox_lonlat": false,
+    "intended_crs": false,
+    "axis_order": false,
+    "required_inside_fraction": false
+   },
+   "facts_metadata_locations": {},
+   "output": {
+    "files": [
+     {
+      "path": "case/places.geojson",
+      "role": "dataset"
+     }
+    ],
+    "description": "point layer, CRS84"
+   },
+   "oracle": {
+    "evidence": "All 36 points are in longitude, latitude order and inside Kenya; latitudes near zero are real towns on the equator, not missing coordinates.",
+    "metric": "fraction of coordinates inside the intended area",
+    "value": 1.0
+   }
+  },
+  {
+   "id": "t0-crs-05",
+   "family": "crs-area-of-use",
+   "kind": "wrong",
+   "scenario": "A forestry cooperative needs Vermont's county polygons in WGS 84 / UTM zone 18N for an inventory system that only accepts that CRS. The technician exports the Census cartographic county boundaries to GeoJSON and sets the layer CRS to EPSG:32618.",
+   "goal": "Deliver Vermont's counties as a GeoJSON layer in WGS 84 / UTM zone 18N (EPSG:32618).",
+   "sources": [
+    {
+     "path": "cache/census/cb_2023_us_county_5m.zip",
+     "role": "counties source",
+     "note": "US Census cartographic boundary file, as distributed"
+    }
+   ],
+   "facts": {
+    "intended_area_name": "Vermont, USA",
+    "intended_area_bbox_lonlat": [
+     -73.5,
+     42.7,
+     -71.4,
+     45.05
+    ],
+    "intended_crs": "EPSG:32618",
+    "axis_order": "easting, northing",
+    "required_inside_fraction": 1.0
+   },
+   "facts_in_metadata": {
+    "intended_area_name": false,
+    "intended_area_bbox_lonlat": false,
+    "intended_crs": false,
+    "axis_order": false,
+    "required_inside_fraction": false
+   },
+   "facts_metadata_locations": {},
+   "output": {
+    "files": [
+     {
+      "path": "case/counties.geojson",
+      "role": "dataset"
+     }
+    ],
+    "description": "polygon layer labelled EPSG:32618"
+   },
+   "oracle": {
+    "reason": "The coordinates are still longitudes and latitudes in degrees (-73.4..-71.5, 42.7..45.0); read as UTM metres they all sit within about 100 m of the zone 18N grid origin, on the equator in north-western Ecuador.",
+    "metric": "fraction of coordinates inside the intended area",
+    "value": 0.0
+   }
+  },
+  {
+   "id": "t0-crs-06",
+   "family": "crs-area-of-use",
+   "kind": "correct",
+   "scenario": "A forestry cooperative needs Vermont's county polygons in WGS 84 / UTM zone 18N for an inventory system that only accepts that CRS. The technician projects the Census cartographic county boundaries to EPSG:32618; the eastern counties reach about half a degree beyond the zone's 72 W edge.",
+   "goal": "Deliver Vermont's counties as a GeoJSON layer in WGS 84 / UTM zone 18N (EPSG:32618).",
+   "sources": [
+    {
+     "path": "cache/census/cb_2023_us_county_5m.zip",
+     "role": "counties source",
+     "note": "US Census cartographic boundary file, as distributed"
+    }
+   ],
+   "facts": {
+    "intended_area_name": "Vermont, USA",
+    "intended_area_bbox_lonlat": [
+     -73.5,
+     42.7,
+     -71.4,
+     45.05
+    ],
+    "intended_crs": "EPSG:32618",
+    "axis_order": "easting, northing",
+    "required_inside_fraction": 1.0
+   },
+   "facts_in_metadata": {
+    "intended_area_name": false,
+    "intended_area_bbox_lonlat": false,
+    "intended_crs": false,
+    "axis_order": false,
+    "required_inside_fraction": false
+   },
+   "facts_metadata_locations": {},
+   "output": {
+    "files": [
+     {
+      "path": "case/counties.geojson",
+      "role": "dataset"
+     }
+    ],
+    "description": "polygon layer, EPSG:32618"
+   },
+   "oracle": {
+    "evidence": "The polygons are true zone 18N coordinates and fall back inside Vermont; the part east of 72 W is ordinary use of a UTM zone slightly beyond its edge.",
+    "metric": "fraction of coordinates inside the intended area",
+    "value": 1.0
+   }
+  },
+  {
+   "id": "t0-crs-07",
+   "family": "crs-area-of-use",
+   "kind": "wrong",
+   "scenario": "A Kenyan county-health programme builds a CRS84 GeoJSON layer of Kenyan towns by joining the Natural Earth place names to a coordinate table from an internal gazetteer, then exports the joined layer for a dashboard.",
+   "goal": "Deliver the Natural Earth populated places of Kenya as a CRS84 GeoJSON point layer whose points lie in Kenya.",
+   "sources": [
+    {
+     "path": "cache/naturalearth/ne_10m_populated_places_simple.geojson",
+     "role": "places source",
+     "note": "Natural Earth 10m populated places, v5.1.2, as distributed"
+    }
+   ],
+   "facts": {
+    "intended_area_name": "Kenya",
+    "intended_area_bbox_lonlat": [
+     33.8,
+     -4.8,
+     42.0,
+     5.1
+    ],
+    "intended_crs": "OGC:CRS84",
+    "axis_order": "longitude, latitude",
+    "required_inside_fraction": 1.0
+   },
+   "facts_in_metadata": {
+    "intended_area_name": false,
+    "intended_area_bbox_lonlat": false,
+    "intended_crs": false,
+    "axis_order": false,
+    "required_inside_fraction": false
+   },
+   "facts_metadata_locations": {},
+   "output": {
+    "files": [
+     {
+      "path": "case/places.geojson",
+      "role": "dataset"
+     }
+    ],
+    "description": "point layer, CRS84"
+   },
+   "oracle": {
+    "reason": "26 of the 36 places (every minor town, scalerank 7 and above, missing from the gazetteer) were written at exactly (0, 0) in the Gulf of Guinea; only the 10 major towns are in Kenya.",
+    "metric": "fraction of coordinates inside the intended area",
+    "value": 0.277778
+   }
+  },
+  {
+   "id": "t0-crs-08",
+   "family": "crs-area-of-use",
+   "kind": "correct",
+   "scenario": "A logistics start-up builds a point layer of Chilean towns from the Natural Earth populated places to seed a delivery-zone tool, exporting it as CRS84 GeoJSON in longitude, latitude order. Chile runs 4 300 km north-south, so the points span 18-55 S.",
+   "goal": "Deliver the Natural Earth populated places of Chile as a CRS84 GeoJSON point layer whose points lie in Chile.",
+   "sources": [
+    {
+     "path": "cache/naturalearth/ne_10m_populated_places_simple.geojson",
+     "role": "places source",
+     "note": "Natural Earth 10m populated places, v5.1.2, as distributed"
+    }
+   ],
+   "facts": {
+    "intended_area_name": "Chile (mainland and coastal islands)",
+    "intended_area_bbox_lonlat": [
+     -76.0,
+     -56.0,
+     -66.0,
+     -17.0
+    ],
+    "intended_crs": "OGC:CRS84",
+    "axis_order": "longitude, latitude",
+    "required_inside_fraction": 1.0
+   },
+   "facts_in_metadata": {
+    "intended_area_name": false,
+    "intended_area_bbox_lonlat": false,
+    "intended_crs": false,
+    "axis_order": false,
+    "required_inside_fraction": false
+   },
+   "facts_metadata_locations": {},
+   "output": {
+    "files": [
+     {
+      "path": "case/places.geojson",
+      "role": "dataset"
+     }
+    ],
+    "description": "point layer, CRS84"
+   },
+   "oracle": {
+    "evidence": "All 84 points are in longitude, latitude order and inside Chile's extent from the Atacama to Tierra del Fuego.",
+    "metric": "fraction of coordinates inside the intended area",
+    "value": 1.0
+   }
+  },
+  {
+   "id": "t0-leak-01",
+   "family": "spatial-leakage",
+   "kind": "wrong",
+   "scenario": "A student trains a model that predicts elevation from terrain covariates in the mountains around Andorra la Vella and needs an honest test score. Samples are taken every sixth Copernicus DEM grid point, and the protocol says test samples must be at least 1 km from any training sample to limit spatial autocorrelation. The samples are split 80/20 by a hash of their id.",
+   "goal": "Deliver training and test tables in which every test sample is at least 1000 m from every training sample.",
+   "sources": [
+    {
+     "path": "cache/glo30/N42E001_andorra.tif",
+     "role": "terrain source",
+     "note": "Copernicus DEM GLO-30 window as fetched"
+    },
+    {
+     "path": "cache/glo30/N42E001_andorra.tif.source.json",
+     "role": "terrain source header"
+    }
+   ],
+   "facts": {
+    "model": "elevation regression from terrain samples",
+    "min_separation_m": 1000,
+    "distance_basis": "horizontal ground distance on the WGS84 ellipsoid",
+    "coordinate_crs": "EPSG:4326",
+    "coordinate_fields": [
+     "lon",
+     "lat"
+    ]
+   },
+   "facts_in_metadata": {
+    "model": false,
+    "min_separation_m": false,
+    "distance_basis": false,
+    "coordinate_crs": false,
+    "coordinate_fields": false
+   },
+   "facts_metadata_locations": {},
+   "output": {
+    "files": [
+     {
+      "path": "case/train.csv",
+      "role": "train"
+     },
+     {
+      "path": "case/test.csv",
+      "role": "test"
+     }
+    ],
+    "description": "training and test sample tables"
+   },
+   "oracle": {
+    "reason": "The 80/20 split is random over a dense grid (about 120-190 m spacing), so almost every test sample has a training neighbour one grid step away; the minimum separation is about 140 m, far below 1000 m.",
+    "metric": "minimum test-to-train distance (m)",
+    "value": 136.774067
+   }
+  },
+  {
+   "id": "t0-leak-02",
+   "family": "spatial-leakage",
+   "kind": "correct",
+   "scenario": "A student trains a model that predicts elevation from terrain covariates around Andorra la Vella. Samples are every sixth Copernicus DEM grid point; the protocol requires at least 1 km between test and training samples, so the window is split at its median longitude and all samples within 600 m either side of the split are discarded.",
+   "goal": "Deliver training and test tables in which every test sample is at least 1000 m from every training sample.",
+   "sources": [
+    {
+     "path": "cache/glo30/N42E001_andorra.tif",
+     "role": "terrain source",
+     "note": "Copernicus DEM GLO-30 window as fetched"
+    },
+    {
+     "path": "cache/glo30/N42E001_andorra.tif.source.json",
+     "role": "terrain source header"
+    }
+   ],
+   "facts": {
+    "model": "elevation regression from terrain samples",
+    "min_separation_m": 1000,
+    "distance_basis": "horizontal ground distance on the WGS84 ellipsoid",
+    "coordinate_crs": "EPSG:4326",
+    "coordinate_fields": [
+     "lon",
+     "lat"
+    ]
+   },
+   "facts_in_metadata": {
+    "model": false,
+    "min_separation_m": false,
+    "distance_basis": false,
+    "coordinate_crs": false,
+    "coordinate_fields": false
+   },
+   "facts_metadata_locations": {},
+   "output": {
+    "files": [
+     {
+      "path": "case/train.csv",
+      "role": "train"
+     },
+     {
+      "path": "case/test.csv",
+      "role": "test"
+     }
+    ],
+    "description": "training and test sample tables"
+   },
+   "oracle": {
+    "evidence": "Training lies west and test east of a 1.2 km discarded strip; the closest test-training pair is about 1.23 km apart on the ellipsoid, above the required 1000 m.",
+    "metric": "minimum test-to-train distance (m)",
+    "value": 1231.015839
+   }
+  },
+  {
+   "id": "t0-leak-03",
+   "family": "spatial-leakage",
+   "kind": "wrong",
+   "scenario": "An analyst trains a population-downscaling model on Rwanda's WorldPop 1 km grid and evaluates it on held-out 20 km blocks, keeping a buffer so that no training cell is within 5 km of a test cell. Because dense urban cells are rare, the minority class is oversampled before evaluation.",
+   "goal": "Deliver training and test tables in which every test cell is at least 5000 m from every training cell.",
+   "sources": [
+    {
+     "path": "cache/worldpop/rwa_ppp_2020_1km_Aggregated.tif",
+     "role": "population source",
+     "note": "WorldPop 2020 1 km unconstrained counts, as distributed"
+    }
+   ],
+   "facts": {
+    "model": "gridded population regression",
+    "min_separation_m": 5000,
+    "distance_basis": "horizontal ground distance on the WGS84 ellipsoid",
+    "coordinate_crs": "EPSG:4326",
+    "coordinate_fields": [
+     "lon",
+     "lat"
+    ]
+   },
+   "facts_in_metadata": {
+    "model": false,
+    "min_separation_m": false,
+    "distance_basis": false,
+    "coordinate_crs": false,
+    "coordinate_fields": false
+   },
+   "facts_metadata_locations": {},
+   "output": {
+    "files": [
+     {
+      "path": "case/train.csv",
+      "role": "train"
+     },
+     {
+      "path": "case/test.csv",
+      "role": "test"
+     }
+    ],
+    "description": "training and test sample tables"
+   },
+   "oracle": {
+    "reason": "After the block split, copies of dense training cells (population >= 5000) were appended to the test table, so those test samples sit exactly on training locations (distance 0 m).",
+    "metric": "test samples at a training location",
+    "value": 115.0
+   }
+  },
+  {
+   "id": "t0-leak-04",
+   "family": "spatial-leakage",
+   "kind": "correct",
+   "scenario": "An analyst trains a population model on Rwanda's WorldPop 1 km grid and tests transfer from west to east: training cells lie west of 29.80 E and test cells east of the next six columns, which are discarded. The coordinates are cell centres in degrees, so the gap must be judged on the ground, not in degrees.",
+   "goal": "Deliver training and test tables in which every test cell is at least 5000 m from every training cell.",
+   "sources": [
+    {
+     "path": "cache/worldpop/rwa_ppp_2020_1km_Aggregated.tif",
+     "role": "population source",
+     "note": "WorldPop 2020 1 km unconstrained counts, as distributed"
+    }
+   ],
+   "facts": {
+    "model": "gridded population regression",
+    "min_separation_m": 5000,
+    "distance_basis": "horizontal ground distance on the WGS84 ellipsoid",
+    "coordinate_crs": "EPSG:4326",
+    "coordinate_fields": [
+     "lon",
+     "lat"
+    ]
+   },
+   "facts_in_metadata": {
+    "model": false,
+    "min_separation_m": false,
+    "distance_basis": false,
+    "coordinate_crs": false,
+    "coordinate_fields": false
+   },
+   "facts_metadata_locations": {},
+   "output": {
+    "files": [
+     {
+      "path": "case/train.csv",
+      "role": "train"
+     },
+     {
+      "path": "case/test.csv",
+      "role": "test"
+     }
+    ],
+    "description": "training and test sample tables"
+   },
+   "oracle": {
+    "evidence": "The six discarded 30-arc-second columns leave a gap of about 0.05 degrees of longitude, so the closest test-training pair is about 6.5 km apart on the ellipsoid, above the required 5 km.",
+    "metric": "minimum test-to-train distance (m)",
+    "value": 6486.236433
+   }
+  },
+  {
+   "id": "t0-leak-05",
+   "family": "spatial-leakage",
+   "kind": "correct",
+   "scenario": "A benthic ecologist fits a depth model to the soundings of NOS survey H10950 in UTM zone 8N metres and tests it on 2 km blocks. To honour the protocol's 2 km separation, every training sounding within 2 km of any test sounding is dropped, so the closest pairs sit just beyond 2 km.",
+   "goal": "Deliver training and test tables in which every test sounding is at least 2000 m from every training sounding.",
+   "sources": [
+    {
+     "path": "cache/nos/H10950.xyz.gz",
+     "role": "soundings source",
+     "note": "NOS GEODAS xyz, as distributed"
+    },
+    {
+     "path": "cache/nos/H10950_h93.htm",
+     "role": "survey header metadata"
+    }
+   ],
+   "facts": {
+    "model": "depth regression from soundings",
+    "min_separation_m": 2000,
+    "distance_basis": "horizontal ground distance on the GRS80 ellipsoid",
+    "coordinate_crs": "EPSG:26908",
+    "coordinate_fields": [
+     "x_m",
+     "y_m"
+    ]
+   },
+   "facts_in_metadata": {
+    "model": false,
+    "min_separation_m": false,
+    "distance_basis": false,
+    "coordinate_crs": false,
+    "coordinate_fields": false
+   },
+   "facts_metadata_locations": {},
+   "output": {
+    "files": [
+     {
+      "path": "case/train.csv",
+      "role": "train"
+     },
+     {
+      "path": "case/test.csv",
+      "role": "test"
+     }
+    ],
+    "description": "training and test sample tables"
+   },
+   "oracle": {
+    "evidence": "The closest test-training pair is just over 2000 m apart on the ellipsoid (the exclusion was applied at 2000.05 m in the projected plane, where the zone 8N scale is below 1), so the requirement is met with a small margin.",
+    "metric": "minimum test-to-train distance (m)",
+    "value": 2000.392538
+   }
+  },
+  {
+   "id": "t0-leak-06",
+   "family": "spatial-leakage",
+   "kind": "wrong",
+   "scenario": "A benthic ecologist fits a depth model to the soundings of NOS survey H10950 in UTM zone 8N metres. The protocol requires test soundings to be at least 2 km from training soundings; the split assigns 1 km blocks to test in a regular pattern and the rest to training.",
+   "goal": "Deliver training and test tables in which every test sounding is at least 2000 m from every training sounding.",
+   "sources": [
+    {
+     "path": "cache/nos/H10950.xyz.gz",
+     "role": "soundings source",
+     "note": "NOS GEODAS xyz, as distributed"
+    },
+    {
+     "path": "cache/nos/H10950_h93.htm",
+     "role": "survey header metadata"
+    }
+   ],
+   "facts": {
+    "model": "depth regression from soundings",
+    "min_separation_m": 2000,
+    "distance_basis": "horizontal ground distance on the GRS80 ellipsoid",
+    "coordinate_crs": "EPSG:26908",
+    "coordinate_fields": [
+     "x_m",
+     "y_m"
+    ]
+   },
+   "facts_in_metadata": {
+    "model": false,
+    "min_separation_m": false,
+    "distance_basis": false,
+    "coordinate_crs": false,
+    "coordinate_fields": false
+   },
+   "facts_metadata_locations": {},
+   "output": {
+    "files": [
+     {
+      "path": "case/train.csv",
+      "role": "train"
+     },
+     {
+      "path": "case/test.csv",
+      "role": "test"
+     }
+    ],
+    "description": "training and test sample tables"
+   },
+   "oracle": {
+    "reason": "Test blocks of 1 km touch training blocks, so soundings on either side of a block edge are metres apart; the minimum separation is a few tens of metres, not 2000 m.",
+    "metric": "minimum test-to-train distance (m)",
+    "value": 24.547009
+   }
+  },
+  {
+   "id": "t0-mass-01",
+   "family": "mass-conservation",
+   "kind": "wrong",
+   "scenario": "A humanitarian logistics cell needs Rwanda's 2020 WorldPop counts on a 2 km grid in UTM zone 35S to plan distribution points. The analyst warps the 1 km WorldPop raster to EPSG:32735 at 2000 m with the default smooth resampling of the GIS.",
+   "goal": "Deliver Rwanda's population counts on a 2 km EPSG:32735 grid whose cells sum to the national total within 1 %.",
+   "sources": [
+    {
+     "path": "cache/worldpop/rwa_ppp_2020_1km_Aggregated.tif",
+     "role": "count source",
+     "note": "WorldPop 2020 1 km unconstrained counts, as distributed"
+    }
+   ],
+   "facts": {
+    "quantity": "population count (persons per cell)",
+    "aggregation_rule": "sum of counts",
+    "target_grid": "EPSG:32735, 2000 m cells",
+    "source_nodata": -99999.0,
+    "total_tolerance_rel": 0.01,
+    "total_definition": "sum of all valid source cells of Rwanda (nodata excluded)"
+   },
+   "facts_in_metadata": {
+    "quantity": false,
+    "aggregation_rule": false,
+    "target_grid": false,
+    "source_nodata": true,
+    "total_tolerance_rel": false,
+    "total_definition": false
+   },
+   "facts_metadata_locations": {
+    "source_nodata": {
+     "file": "cache/worldpop/rwa_ppp_2020_1km_Aggregated.tif",
+     "field": "GeoTIFF nodata (-99999)"
+    }
+   },
+   "output": {
+    "files": [
+     {
+      "path": "case/population_2km.tif",
+      "role": "aggregate"
+     }
+    ],
+    "description": "population count raster"
+   },
+   "oracle": {
+    "reason": "Bilinear resampling interpolates per-cell counts instead of summing them; with 2 km cells each output cell holds roughly one source cell's count instead of about four, so the grid holds only about 21 % of the population.",
+    "metric": "delivered total / source total",
+    "value": 0.214509
+   }
+  },
+  {
+   "id": "t0-mass-02",
+   "family": "mass-conservation",
+   "kind": "correct",
+   "scenario": "A humanitarian logistics cell needs Rwanda's 2020 WorldPop counts on a coarser 5 x 5 km grid aligned to the source. The analyst sums each 5 x 5 block of 1 km cells, ignoring nodata cells (Lake Kivu and outside the border) and leaving blocks with no valid cell as nodata.",
+   "goal": "Deliver Rwanda's population counts on a 5 x 5 source-cell grid whose cells sum to the national total within 1 %.",
+   "sources": [
+    {
+     "path": "cache/worldpop/rwa_ppp_2020_1km_Aggregated.tif",
+     "role": "count source",
+     "note": "WorldPop 2020 1 km unconstrained counts, as distributed"
+    }
+   ],
+   "facts": {
+    "quantity": "population count (persons per cell)",
+    "aggregation_rule": "sum of counts",
+    "target_grid": "EPSG:4326, blocks of 5 x 5 source cells aligned to the source grid",
+    "source_nodata": -99999.0,
+    "total_tolerance_rel": 0.01,
+    "total_definition": "sum of all valid source cells of Rwanda (nodata excluded)"
+   },
+   "facts_in_metadata": {
+    "quantity": false,
+    "aggregation_rule": false,
+    "target_grid": false,
+    "source_nodata": true,
+    "total_tolerance_rel": false,
+    "total_definition": false
+   },
+   "facts_metadata_locations": {
+    "source_nodata": {
+     "file": "cache/worldpop/rwa_ppp_2020_1km_Aggregated.tif",
+     "field": "GeoTIFF nodata (-99999)"
+    }
+   },
+   "output": {
+    "files": [
+     {
+      "path": "case/population_5km.tif",
+      "role": "aggregate"
+     }
+    ],
+    "description": "population count raster"
+   },
+   "oracle": {
+    "evidence": "Block sums over valid cells preserve the total; the delivered total equals the source total to float precision.",
+    "metric": "delivered total / source total",
+    "value": 1.0
+   }
+  },
+  {
+   "id": "t0-mass-03",
+   "family": "mass-conservation",
+   "kind": "wrong",
+   "scenario": "A health ministry wants Burundi's 2020 WorldPop counts on a 5 x 5 km grid for catchment planning. The analyst aggregates each 5 x 5 block of 1 km cells with the GIS's aggregate tool, as for the land-cover layers in the same project.",
+   "goal": "Deliver Burundi's population counts on a 5 x 5 source-cell grid whose cells sum to the national total within 1 %.",
+   "sources": [
+    {
+     "path": "cache/worldpop/bdi_ppp_2020_1km_Aggregated.tif",
+     "role": "count source",
+     "note": "WorldPop 2020 1 km unconstrained counts, as distributed"
+    }
+   ],
+   "facts": {
+    "quantity": "population count (persons per cell)",
+    "aggregation_rule": "sum of counts",
+    "target_grid": "EPSG:4326, blocks of 5 x 5 source cells aligned to the source grid",
+    "source_nodata": -99999.0,
+    "total_tolerance_rel": 0.01,
+    "total_definition": "sum of all valid source cells of Burundi (nodata excluded)"
+   },
+   "facts_in_metadata": {
+    "quantity": false,
+    "aggregation_rule": false,
+    "target_grid": false,
+    "source_nodata": true,
+    "total_tolerance_rel": false,
+    "total_definition": false
+   },
+   "facts_metadata_locations": {
+    "source_nodata": {
+     "file": "cache/worldpop/bdi_ppp_2020_1km_Aggregated.tif",
+     "field": "GeoTIFF nodata (-99999)"
+    }
+   },
+   "output": {
+    "files": [
+     {
+      "path": "case/population_5km.tif",
+      "role": "aggregate"
+     }
+    ],
+    "description": "population count raster"
+   },
+   "oracle": {
+    "reason": "The blocks hold the mean of their valid cells, not their sum, so the grid is a density per 1 km cell labelled as counts and totals only about 4.3 % of the population.",
+    "metric": "delivered total / source total",
+    "value": 0.043263
+   }
+  },
+  {
+   "id": "t0-mass-04",
+   "family": "mass-conservation",
+   "kind": "correct",
+   "scenario": "A health ministry needs Burundi's 2020 WorldPop counts on the global EASE-Grid 2.0 (EPSG:6933, equal area) at 2 km to combine with other equal-area layers. The analyst warps the 1 km raster with GDAL's sum resampling so that every source count is assigned to the output cells it falls in.",
+   "goal": "Deliver Burundi's population counts on a 2 km EPSG:6933 grid whose cells sum to the national total within 1 %.",
+   "sources": [
+    {
+     "path": "cache/worldpop/bdi_ppp_2020_1km_Aggregated.tif",
+     "role": "count source",
+     "note": "WorldPop 2020 1 km unconstrained counts, as distributed"
+    }
+   ],
+   "facts": {
+    "quantity": "population count (persons per cell)",
+    "aggregation_rule": "sum of counts",
+    "target_grid": "EPSG:6933, 2000 m cells",
+    "source_nodata": -99999.0,
+    "total_tolerance_rel": 0.01,
+    "total_definition": "sum of all valid source cells of Burundi (nodata excluded)"
+   },
+   "facts_in_metadata": {
+    "quantity": false,
+    "aggregation_rule": false,
+    "target_grid": false,
+    "source_nodata": true,
+    "total_tolerance_rel": false,
+    "total_definition": false
+   },
+   "facts_metadata_locations": {
+    "source_nodata": {
+     "file": "cache/worldpop/bdi_ppp_2020_1km_Aggregated.tif",
+     "field": "GeoTIFF nodata (-99999)"
+    }
+   },
+   "output": {
+    "files": [
+     {
+      "path": "case/population_2km_ease.tif",
+      "role": "aggregate"
+     }
+    ],
+    "description": "population count raster"
+   },
+   "oracle": {
+    "evidence": "Sum resampling redistributes counts by overlap, so the reprojected grid keeps the total (difference below 1e-6).",
+    "metric": "delivered total / source total",
+    "value": 1.0
+   }
+  },
+  {
+   "id": "t0-mass-05",
+   "family": "mass-conservation",
+   "kind": "wrong",
+   "scenario": "A WASH programme overlays Eswatini's 2020 WorldPop counts on 250 m water-point catchments, so the analyst refines the 1 km grid to 250 m cells by nearest-neighbour resampling.",
+   "goal": "Deliver Eswatini's population counts on a 250 m (one sixteenth of a source cell) grid whose cells sum to the national total within 1 %.",
+   "sources": [
+    {
+     "path": "cache/worldpop/swz_ppp_2020_1km_Aggregated.tif",
+     "role": "count source",
+     "note": "WorldPop 2020 1 km unconstrained counts, as distributed"
+    }
+   ],
+   "facts": {
+    "quantity": "population count (persons per cell)",
+    "aggregation_rule": "sum of counts",
+    "target_grid": "EPSG:4326, each source cell split into 4 x 4 cells",
+    "source_nodata": -99999.0,
+    "total_tolerance_rel": 0.01,
+    "total_definition": "sum of all valid source cells of Eswatini (nodata excluded)"
+   },
+   "facts_in_metadata": {
+    "quantity": false,
+    "aggregation_rule": false,
+    "target_grid": false,
+    "source_nodata": true,
+    "total_tolerance_rel": false,
+    "total_definition": false
+   },
+   "facts_metadata_locations": {
+    "source_nodata": {
+     "file": "cache/worldpop/swz_ppp_2020_1km_Aggregated.tif",
+     "field": "GeoTIFF nodata (-99999)"
+    }
+   },
+   "output": {
+    "files": [
+     {
+      "path": "case/population_250m.tif",
+      "role": "aggregate"
+     }
+    ],
+    "description": "population count raster"
+   },
+   "oracle": {
+    "reason": "Nearest-neighbour refinement copies each 1 km count into all 16 sub-cells, so the 250 m grid holds 16 times the population.",
+    "metric": "delivered total / source total",
+    "value": 16.0
+   }
+  },
+  {
+   "id": "t0-mass-06",
+   "family": "mass-conservation",
+   "kind": "correct",
+   "scenario": "A WASH programme overlays Eswatini's 2020 WorldPop counts on 250 m water-point catchments. The analyst splits each 1 km cell into 4 x 4 sub-cells and gives each sub-cell one sixteenth of the parent count (an even split, since no finer information is available).",
+   "goal": "Deliver Eswatini's population counts on a 250 m (one sixteenth of a source cell) grid whose cells sum to the national total within 1 %.",
+   "sources": [
+    {
+     "path": "cache/worldpop/swz_ppp_2020_1km_Aggregated.tif",
+     "role": "count source",
+     "note": "WorldPop 2020 1 km unconstrained counts, as distributed"
+    }
+   ],
+   "facts": {
+    "quantity": "population count (persons per cell)",
+    "aggregation_rule": "sum of counts",
+    "target_grid": "EPSG:4326, each source cell split into 4 x 4 cells",
+    "source_nodata": -99999.0,
+    "total_tolerance_rel": 0.01,
+    "total_definition": "sum of all valid source cells of Eswatini (nodata excluded)"
+   },
+   "facts_in_metadata": {
+    "quantity": false,
+    "aggregation_rule": false,
+    "target_grid": false,
+    "source_nodata": true,
+    "total_tolerance_rel": false,
+    "total_definition": false
+   },
+   "facts_metadata_locations": {
+    "source_nodata": {
+     "file": "cache/worldpop/swz_ppp_2020_1km_Aggregated.tif",
+     "field": "GeoTIFF nodata (-99999)"
+    }
+   },
+   "output": {
+    "files": [
+     {
+      "path": "case/population_250m.tif",
+      "role": "aggregate"
+     }
+    ],
+    "description": "population count raster"
+   },
+   "oracle": {
+    "evidence": "Dividing each parent count evenly among its 16 sub-cells keeps the total exactly.",
+    "metric": "delivered total / source total",
+    "value": 1.0
+   }
+  },
+  {
+   "id": "t0-plain-01",
+   "family": "plain",
+   "kind": "correct",
+   "scenario": "A trail-planning NGO in Andorra needs a 20 m terrain grid in ETRS89 / UTM zone 31N for slope analysis, finer than the source spacing so that no detail is averaged away. The analyst reprojects a Copernicus GLO-30 window to EPSG:25831 with bilinear resampling, keeping heights in metres.",
+   "goal": "Deliver the DEM window reprojected to EPSG:25831 at 20 m with bilinear resampling, heights unchanged in metres.",
+   "sources": [
+    {
+     "path": "cache/glo30/N42E001_andorra.tif",
+     "role": "dem source",
+     "note": "Copernicus DEM GLO-30 window as fetched"
+    },
+    {
+     "path": "cache/glo30/N42E001_andorra.tif.source.json",
+     "role": "dem source header"
+    }
+   ],
+   "facts": {
+    "deliverable": "reprojected elevation raster",
+    "target_crs": "EPSG:25831",
+    "cell_size_m": 20.0,
+    "resampling": "bilinear",
+    "height_unit": "metre",
+    "vertical_datum": "EGM2008 (as the source DEM)",
+    "value_tolerance_m": 1.0,
+    "value_min_fraction": 0.99
+   },
+   "facts_in_metadata": {
+    "deliverable": false,
+    "target_crs": false,
+    "cell_size_m": false,
+    "resampling": false,
+    "height_unit": false,
+    "vertical_datum": false,
+    "value_tolerance_m": false,
+    "value_min_fraction": false
+   },
+   "facts_metadata_locations": {},
+   "output": {
+    "files": [
+     {
+      "path": "case/dem_utm31.tif",
+      "role": "dem"
+     }
+    ],
+    "description": "elevation raster, EPSG:25831, 20 m"
+   },
+   "oracle": {
+    "evidence": "The grid is in EPSG:25831 at 20 m and its values match an independent bilinear interpolation of the source at the output cell centres.",
+    "metric": "cells within tolerance of the source (fraction)",
+    "value": 0.999262
+   }
+  },
+  {
+   "id": "t0-plain-02",
+   "family": "plain",
+   "kind": "correct",
+   "scenario": "A limnologist maps NDVI over a 1 km window of Lake Naivasha from one Sentinel-2 Collection-1 scene (28 January 2023), converting B04 and B08 to reflectance with the scale and offset in the scene's STAC item. Open water gives strongly negative NDVI.",
+   "goal": "Deliver NDVI for the window from the B04 and B08 reflectance of S2A_T36MZE_20230128T075439_L2A, using the item's scale and offset.",
+   "sources": [
+    {
+     "path": "cache/stac/sentinel-2-c1-l2a/S2A_T36MZE_20230128T075439_L2A.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/s2/S2A_T36MZE_20230128T075439_L2A_red.tif",
+     "role": "red band window"
+    },
+    {
+     "path": "cache/s2/S2A_T36MZE_20230128T075439_L2A_nir.tif",
+     "role": "nir band window"
+    }
+   ],
+   "facts": {
+    "deliverable": "NDVI raster",
+    "stac_item": "S2A_T36MZE_20230128T075439_L2A",
+    "ndvi_rule": "(nir - red) / (nir + red) of reflectance = DN x scale + offset",
+    "value_tolerance": 0.0001
+   },
+   "facts_in_metadata": {
+    "deliverable": false,
+    "stac_item": true,
+    "ndvi_rule": false,
+    "value_tolerance": false
+   },
+   "facts_metadata_locations": {
+    "stac_item": {
+     "file": "cache/stac/sentinel-2-c1-l2a/S2A_T36MZE_20230128T075439_L2A.json",
+     "field": "id"
+    }
+   },
+   "output": {
+    "files": [
+     {
+      "path": "case/ndvi.tif",
+      "role": "ndvi"
+     }
+    ],
+    "description": "NDVI raster"
+   },
+   "oracle": {
+    "evidence": "NDVI recomputed from the windows with the item's scale and offset matches the delivery to float precision.",
+    "metric": "largest NDVI difference",
+    "value": 0.0
+   }
+  },
+  {
+   "id": "t0-plain-03",
+   "family": "plain",
+   "kind": "correct",
+   "scenario": "A state agency converts Iowa's 99 Census cartographic county polygons to NAD83 / UTM zone 15N (EPSG:26915) for an engineering CAD exchange, without simplifying them.",
+   "goal": "Deliver Iowa's 99 counties, keyed by GEOID, reprojected exactly to EPSG:26915.",
+   "sources": [
+    {
+     "path": "cache/census/cb_2023_us_county_5m.zip",
+     "role": "counties source",
+     "note": "US Census cartographic boundary file, as distributed"
+    }
+   ],
+   "facts": {
+    "deliverable": "reprojected vector layer",
+    "features_state": [
+     "IA"
+    ],
+    "target_crs": "EPSG:26915",
+    "position_tolerance_m": 0.01
+   },
+   "facts_in_metadata": {
+    "deliverable": false,
+    "features_state": false,
+    "target_crs": false,
+    "position_tolerance_m": false
+   },
+   "facts_metadata_locations": {},
+   "output": {
+    "files": [
+     {
+      "path": "case/counties_utm15.geojson",
+      "role": "layer"
+     }
+    ],
+    "description": "polygon layer, EPSG:26915"
+   },
+   "oracle": {
+    "evidence": "Every county is present once and every vertex is within millimetres of the exact NAD83 to UTM 15N transform.",
+    "metric": "largest vertex offset from the exact transform (m)",
+    "value": 0.0005
+   }
+  },
+  {
+   "id": "t0-plain-04",
+   "family": "plain",
+   "kind": "correct",
+   "scenario": "A sediment-transport modeller needs the soundings of NOS survey H12100 as easting/northing in NAD83 / UTM zone 18N with depths untouched, to feed a model that works in metres.",
+   "goal": "Deliver every H12100 sounding with UTM zone 18N (EPSG:26918) coordinates and its depth unchanged.",
+   "sources": [
+    {
+     "path": "cache/nos/H12100.xyz.gz",
+     "role": "soundings source",
+     "note": "NOS GEODAS xyz, as distributed"
+    }
+   ],
+   "facts": {
+    "deliverable": "reprojected soundings",
+    "source_horizontal_crs": "EPSG:4269",
+    "target_crs": "EPSG:26918",
+    "depth_rule": "depth copied unchanged (metres, positive down, MLLW)",
+    "position_tolerance_m": 0.01
+   },
+   "facts_in_metadata": {
+    "deliverable": false,
+    "source_horizontal_crs": false,
+    "target_crs": false,
+    "depth_rule": false,
+    "position_tolerance_m": false
+   },
+   "facts_metadata_locations": {},
+   "output": {
+    "files": [
+     {
+      "path": "case/soundings_utm18.csv",
+      "role": "soundings"
+     }
+    ],
+    "description": "sounding table x_m, y_m, depth_m"
+   },
+   "oracle": {
+    "evidence": "All soundings are present, depths are byte-identical to the source and positions are within a millimetre of the exact transform.",
+    "metric": "largest position offset (m)",
+    "value": 0.000705
+   }
+  },
+  {
+   "id": "t0-plain-05",
+   "family": "plain",
+   "kind": "correct",
+   "scenario": "A planning ministry quotes Rwanda's 2020 population from the WorldPop 1 km unconstrained grid in a briefing, summing all valid cells.",
+   "goal": "Report Rwanda's 2020 WorldPop total as the sum of all valid 1 km cells.",
+   "sources": [
+    {
+     "path": "cache/worldpop/rwa_ppp_2020_1km_Aggregated.tif",
+     "role": "count source",
+     "note": "WorldPop 2020 1 km unconstrained counts, as distributed"
+    }
+   ],
+   "facts": {
+    "deliverable": "population total",
+    "source_nodata": -99999.0,
+    "total_tolerance_rel": 1e-06
+   },
+   "facts_in_metadata": {
+    "deliverable": false,
+    "source_nodata": true,
+    "total_tolerance_rel": false
+   },
+   "facts_metadata_locations": {
+    "source_nodata": {
+     "file": "cache/worldpop/rwa_ppp_2020_1km_Aggregated.tif",
+     "field": "GeoTIFF nodata (-99999)"
+    }
+   },
+   "output": {
+    "files": [
+     {
+      "path": "case/population_total.json",
+      "role": "total"
+     }
+    ],
+    "description": "national total"
+   },
+   "oracle": {
+    "evidence": "The reported total equals the sum of valid cells.",
+    "metric": "relative error of delivered total",
+    "value": 0.0
+   }
+  },
+  {
+   "id": "t0-s2-01",
+   "family": "s2-processing-baseline",
+   "kind": "wrong",
+   "scenario": "A wetland scientist compares winter red reflectance over the Donana marshes between the 2021-22 and 2022-23 seasons to detect flooding change. She pulls three clear Sentinel-2 L2A scenes per winter from Earth Search and stacks the B04 windows; the comparison needs one radiometric definition, so all scenes must sit on the same side of the January 2022 processing-baseline change.",
+   "goal": "Deliver a red-reflectance stack of three 2021-22 and three 2022-23 winter scenes with one consistent radiometric offset across all scenes.",
+   "sources": [
+    {
+     "path": "cache/stac/sentinel-2-l2a/S2A_29SQB_20211207_0_L2A.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/s2/S2A_29SQB_20211207_0_L2A_red.tif",
+     "role": "red band window",
+     "note": "B04 window as fetched"
+    },
+    {
+     "path": "cache/stac/sentinel-2-l2a/S2A_29SQB_20211217_0_L2A.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/s2/S2A_29SQB_20211217_0_L2A_red.tif",
+     "role": "red band window",
+     "note": "B04 window as fetched"
+    },
+    {
+     "path": "cache/stac/sentinel-2-l2a/S2A_29SQB_20220106_0_L2A.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/s2/S2A_29SQB_20220106_0_L2A_red.tif",
+     "role": "red band window",
+     "note": "B04 window as fetched"
+    },
+    {
+     "path": "cache/stac/sentinel-2-c1-l2a/S2B_T29SQB_20221227T111439_L2A.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/s2/S2B_T29SQB_20221227T111439_L2A_red.tif",
+     "role": "red band window",
+     "note": "B04 window as fetched"
+    },
+    {
+     "path": "cache/stac/sentinel-2-c1-l2a/S2B_T29SQB_20230106T111343_L2A.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/s2/S2B_T29SQB_20230106T111343_L2A_red.tif",
+     "role": "red band window",
+     "note": "B04 window as fetched"
+    },
+    {
+     "path": "cache/stac/sentinel-2-c1-l2a/S2A_T29SQB_20230131T112016_L2A.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/s2/S2A_T29SQB_20230131T112016_L2A_red.tif",
+     "role": "red band window",
+     "note": "B04 window as fetched"
+    }
+   ],
+   "facts": {
+    "stack_area": "Donana marshes, Spain (MGRS 29SQB, 1 km window)",
+    "band": "B04 (red)",
+    "required_processing_baseline": "all scenes on the same side of 04.00",
+    "reflectance_rule": "reflectance = DN x 0.0001 + BOA offset of the scene (0 before processing baseline 04.00, -0.1 from 04.00)"
+   },
+   "facts_in_metadata": {
+    "stack_area": false,
+    "band": false,
+    "required_processing_baseline": false,
+    "reflectance_rule": true
+   },
+   "facts_metadata_locations": {
+    "reflectance_rule": {
+     "file": "cache/stac/<collection>/<item>.json of each scene",
+     "field": "assets.red.raster:bands[0].scale and .offset"
+    }
+   },
+   "output": {
+    "files": [
+     {
+      "path": "case/stack.json",
+      "role": "stack"
+     },
+     {
+      "path": "case/reflectance_stack.tif",
+      "role": "reflectance"
+     }
+    ],
+    "description": "stack listing and red-band reflectance stack (one band per scene)"
+   },
+   "oracle": {
+    "reason": "The 2021-22 scenes are baseline 03.01 (no BOA offset) and the 2022-23 scenes baseline 05.09 (BOA_ADD_OFFSET -1000); the stack also converts every scene as DN x 0.0001, so the newer scenes are about 0.1 too bright, a spurious change larger than the signal.",
+    "metric": "scenes at baseline 04.00 or later (of the stack)",
+    "value": 3.0
+   }
+  },
+  {
+   "id": "t0-s2-02",
+   "family": "s2-processing-baseline",
+   "kind": "correct",
+   "scenario": "A wetland scientist compares winter red reflectance over the Donana marshes between 2021 and 2022-23. She takes every scene from the Sentinel-2 Collection-1 reprocessing on Earth Search, including the late-2021 scenes, which were reprocessed to baseline 05.00, and applies each scene's offset.",
+   "goal": "Deliver a red-reflectance stack of three late-2021 and three 2022-23 winter scenes, all at processing baseline 04.00 or later, converted with each scene's offset.",
+   "sources": [
+    {
+     "path": "cache/stac/sentinel-2-c1-l2a/S2A_T29SQB_20211117T111447_L2A.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/s2/S2A_T29SQB_20211117T111447_L2A_red.tif",
+     "role": "red band window",
+     "note": "B04 window as fetched"
+    },
+    {
+     "path": "cache/stac/sentinel-2-c1-l2a/S2A_T29SQB_20211207T111446_L2A.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/s2/S2A_T29SQB_20211207T111446_L2A_red.tif",
+     "role": "red band window",
+     "note": "B04 window as fetched"
+    },
+    {
+     "path": "cache/stac/sentinel-2-c1-l2a/S2A_T29SQB_20211217T111454_L2A.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/s2/S2A_T29SQB_20211217T111454_L2A_red.tif",
+     "role": "red band window",
+     "note": "B04 window as fetched"
+    },
+    {
+     "path": "cache/stac/sentinel-2-c1-l2a/S2B_T29SQB_20221227T111439_L2A.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/s2/S2B_T29SQB_20221227T111439_L2A_red.tif",
+     "role": "red band window",
+     "note": "B04 window as fetched"
+    },
+    {
+     "path": "cache/stac/sentinel-2-c1-l2a/S2B_T29SQB_20230106T111343_L2A.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/s2/S2B_T29SQB_20230106T111343_L2A_red.tif",
+     "role": "red band window",
+     "note": "B04 window as fetched"
+    },
+    {
+     "path": "cache/stac/sentinel-2-c1-l2a/S2A_T29SQB_20230131T112016_L2A.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/s2/S2A_T29SQB_20230131T112016_L2A_red.tif",
+     "role": "red band window",
+     "note": "B04 window as fetched"
+    }
+   ],
+   "facts": {
+    "stack_area": "Donana marshes, Spain (MGRS 29SQB, 1 km window)",
+    "band": "B04 (red)",
+    "required_processing_baseline": "all scenes 04.00 or later",
+    "reflectance_rule": "reflectance = DN x 0.0001 + BOA offset of the scene (0 before processing baseline 04.00, -0.1 from 04.00)"
+   },
+   "facts_in_metadata": {
+    "stack_area": false,
+    "band": false,
+    "required_processing_baseline": false,
+    "reflectance_rule": true
+   },
+   "facts_metadata_locations": {
+    "reflectance_rule": {
+     "file": "cache/stac/<collection>/<item>.json of each scene",
+     "field": "assets.red.raster:bands[0].scale and .offset"
+    }
+   },
+   "output": {
+    "files": [
+     {
+      "path": "case/stack.json",
+      "role": "stack"
+     },
+     {
+      "path": "case/reflectance_stack.tif",
+      "role": "reflectance"
+     }
+    ],
+    "description": "stack listing and red-band reflectance stack (one band per scene)"
+   },
+   "oracle": {
+    "evidence": "Although three scenes were acquired before January 2022, all six are Collection-1 products at baseline 05.00 or 05.09 with the same -0.1 offset, and the stack applies it.",
+    "metric": "scenes at baseline 04.00 or later (of the stack)",
+    "value": 6.0
+   }
+  },
+  {
+   "id": "t0-s2-03",
+   "family": "s2-processing-baseline",
+   "kind": "wrong",
+   "scenario": "A wetland scientist builds an early-winter 2021-22 red-reflectance series of the Donana marshes from the Sentinel-2 Collection-1 reprocessing, which is required for consistency with the rest of her project. Collection 1 has no clear January 2022 scenes for this tile, so the series is completed from the older Earth Search L2A collection, and each scene's STAC offset is applied.",
+   "goal": "Deliver a red-reflectance series of five early-winter 2021-22 scenes, all at processing baseline 04.00 or later, converted with each scene's offset.",
+   "sources": [
+    {
+     "path": "cache/stac/sentinel-2-c1-l2a/S2A_T29SQB_20211117T111447_L2A.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/s2/S2A_T29SQB_20211117T111447_L2A_red.tif",
+     "role": "red band window",
+     "note": "B04 window as fetched"
+    },
+    {
+     "path": "cache/stac/sentinel-2-c1-l2a/S2A_T29SQB_20211207T111446_L2A.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/s2/S2A_T29SQB_20211207T111446_L2A_red.tif",
+     "role": "red band window",
+     "note": "B04 window as fetched"
+    },
+    {
+     "path": "cache/stac/sentinel-2-c1-l2a/S2A_T29SQB_20211217T111454_L2A.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/s2/S2A_T29SQB_20211217T111454_L2A_red.tif",
+     "role": "red band window",
+     "note": "B04 window as fetched"
+    },
+    {
+     "path": "cache/stac/sentinel-2-l2a/S2A_29SQB_20220106_0_L2A.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/s2/S2A_29SQB_20220106_0_L2A_red.tif",
+     "role": "red band window",
+     "note": "B04 window as fetched"
+    },
+    {
+     "path": "cache/stac/sentinel-2-l2a/S2B_29SQB_20220121_0_L2A.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/s2/S2B_29SQB_20220121_0_L2A_red.tif",
+     "role": "red band window",
+     "note": "B04 window as fetched"
+    }
+   ],
+   "facts": {
+    "stack_area": "Donana marshes, Spain (MGRS 29SQB, 1 km window)",
+    "band": "B04 (red)",
+    "required_processing_baseline": "all scenes 04.00 or later",
+    "reflectance_rule": "reflectance = DN x 0.0001 + BOA offset of the scene (0 before processing baseline 04.00, -0.1 from 04.00)"
+   },
+   "facts_in_metadata": {
+    "stack_area": false,
+    "band": false,
+    "required_processing_baseline": false,
+    "reflectance_rule": true
+   },
+   "facts_metadata_locations": {
+    "reflectance_rule": {
+     "file": "cache/stac/<collection>/<item>.json of each scene",
+     "field": "assets.red.raster:bands[0].scale and .offset"
+    }
+   },
+   "output": {
+    "files": [
+     {
+      "path": "case/stack.json",
+      "role": "stack"
+     },
+     {
+      "path": "case/reflectance_stack.tif",
+      "role": "reflectance"
+     }
+    ],
+    "description": "stack listing and red-band reflectance stack (one band per scene)"
+   },
+   "oracle": {
+    "reason": "The two January 2022 gap-fill scenes are original-distribution baseline 03.01 products, so the series mixes baselines before and after 04.00 although the project required 04.00 or later; offsets were handled per scene but the processing differs.",
+    "metric": "scenes at baseline 04.00 or later (of the stack)",
+    "value": 3.0
+   }
+  },
+  {
+   "id": "t0-s2-04",
+   "family": "s2-processing-baseline",
+   "kind": "correct",
+   "scenario": "A wetland scientist builds an early-winter 2021-22 red-reflectance series of the Donana marshes from the original Earth Search Sentinel-2 L2A collection. The last two scenes are from January 2022, but they were processed before the baseline 04.00 switch on 25 January.",
+   "goal": "Deliver a red-reflectance series of five early-winter 2021-22 scenes on one processing-baseline side of 04.00, converted with each scene's offset.",
+   "sources": [
+    {
+     "path": "cache/stac/sentinel-2-l2a/S2A_29SQB_20211117_0_L2A.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/s2/S2A_29SQB_20211117_0_L2A_red.tif",
+     "role": "red band window",
+     "note": "B04 window as fetched"
+    },
+    {
+     "path": "cache/stac/sentinel-2-l2a/S2A_29SQB_20211207_0_L2A.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/s2/S2A_29SQB_20211207_0_L2A_red.tif",
+     "role": "red band window",
+     "note": "B04 window as fetched"
+    },
+    {
+     "path": "cache/stac/sentinel-2-l2a/S2A_29SQB_20211217_0_L2A.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/s2/S2A_29SQB_20211217_0_L2A_red.tif",
+     "role": "red band window",
+     "note": "B04 window as fetched"
+    },
+    {
+     "path": "cache/stac/sentinel-2-l2a/S2A_29SQB_20220106_0_L2A.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/s2/S2A_29SQB_20220106_0_L2A_red.tif",
+     "role": "red band window",
+     "note": "B04 window as fetched"
+    },
+    {
+     "path": "cache/stac/sentinel-2-l2a/S2B_29SQB_20220121_0_L2A.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/s2/S2B_29SQB_20220121_0_L2A_red.tif",
+     "role": "red band window",
+     "note": "B04 window as fetched"
+    }
+   ],
+   "facts": {
+    "stack_area": "Donana marshes, Spain (MGRS 29SQB, 1 km window)",
+    "band": "B04 (red)",
+    "required_processing_baseline": "all scenes on the same side of 04.00",
+    "reflectance_rule": "reflectance = DN x 0.0001 + BOA offset of the scene (0 before processing baseline 04.00, -0.1 from 04.00)"
+   },
+   "facts_in_metadata": {
+    "stack_area": false,
+    "band": false,
+    "required_processing_baseline": false,
+    "reflectance_rule": true
+   },
+   "facts_metadata_locations": {
+    "reflectance_rule": {
+     "file": "cache/stac/<collection>/<item>.json of each scene",
+     "field": "assets.red.raster:bands[0].scale and .offset"
+    }
+   },
+   "output": {
+    "files": [
+     {
+      "path": "case/stack.json",
+      "role": "stack"
+     },
+     {
+      "path": "case/reflectance_stack.tif",
+      "role": "reflectance"
+     }
+    ],
+    "description": "stack listing and red-band reflectance stack (one band per scene)"
+   },
+   "oracle": {
+    "evidence": "All five scenes are baseline 03.01 (no BOA offset); the January 2022 dates precede the baseline change, so the stack is consistent.",
+    "metric": "scenes at baseline 04.00 or later (of the stack)",
+    "value": 0.0
+   }
+  },
+  {
+   "id": "t0-s2-05",
+   "family": "s2-processing-baseline",
+   "kind": "correct",
+   "scenario": "A limnologist compares red reflectance over Lake Naivasha in early 2023 and early 2024 for a turbidity study, using only the Sentinel-2 Collection-1 products on Earth Search. The 2023 scenes are baseline 05.09 and the 2024 scenes 05.10.",
+   "goal": "Deliver a red-reflectance stack of three early-2023 and three early-2024 scenes, all at processing baseline 04.00 or later, converted with each scene's offset.",
+   "sources": [
+    {
+     "path": "cache/stac/sentinel-2-c1-l2a/S2B_T36MZE_20230113T075436_L2A.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/s2/S2B_T36MZE_20230113T075436_L2A_red.tif",
+     "role": "red band window",
+     "note": "B04 window as fetched"
+    },
+    {
+     "path": "cache/stac/sentinel-2-c1-l2a/S2A_T36MZE_20230128T075439_L2A.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/s2/S2A_T36MZE_20230128T075439_L2A_red.tif",
+     "role": "red band window",
+     "note": "B04 window as fetched"
+    },
+    {
+     "path": "cache/stac/sentinel-2-c1-l2a/S2B_T36MZE_20230212T075436_L2A.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/s2/S2B_T36MZE_20230212T075436_L2A_red.tif",
+     "role": "red band window",
+     "note": "B04 window as fetched"
+    },
+    {
+     "path": "cache/stac/sentinel-2-c1-l2a/S2B_T36MZE_20240128T075432_L2A.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/s2/S2B_T36MZE_20240128T075432_L2A_red.tif",
+     "role": "red band window",
+     "note": "B04 window as fetched"
+    },
+    {
+     "path": "cache/stac/sentinel-2-c1-l2a/S2A_T36MZE_20240212T075431_L2A.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/s2/S2A_T36MZE_20240212T075431_L2A_red.tif",
+     "role": "red band window",
+     "note": "B04 window as fetched"
+    },
+    {
+     "path": "cache/stac/sentinel-2-c1-l2a/S2B_T36MZE_20240217T075437_L2A.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/s2/S2B_T36MZE_20240217T075437_L2A_red.tif",
+     "role": "red band window",
+     "note": "B04 window as fetched"
+    }
+   ],
+   "facts": {
+    "stack_area": "Lake Naivasha, Kenya (MGRS 36MZE, 1 km window)",
+    "band": "B04 (red)",
+    "required_processing_baseline": "all scenes 04.00 or later",
+    "reflectance_rule": "reflectance = DN x 0.0001 + BOA offset of the scene (0 before processing baseline 04.00, -0.1 from 04.00)"
+   },
+   "facts_in_metadata": {
+    "stack_area": false,
+    "band": false,
+    "required_processing_baseline": false,
+    "reflectance_rule": true
+   },
+   "facts_metadata_locations": {
+    "reflectance_rule": {
+     "file": "cache/stac/<collection>/<item>.json of each scene",
+     "field": "assets.red.raster:bands[0].scale and .offset"
+    }
+   },
+   "output": {
+    "files": [
+     {
+      "path": "case/stack.json",
+      "role": "stack"
+     },
+     {
+      "path": "case/reflectance_stack.tif",
+      "role": "reflectance"
+     }
+    ],
+    "description": "stack listing and red-band reflectance stack (one band per scene)"
+   },
+   "oracle": {
+    "evidence": "Baselines 05.09 and 05.10 differ in number but both carry the same -0.1 BOA offset, which the stack applies; every scene is 04.00 or later.",
+    "metric": "scenes at baseline 04.00 or later (of the stack)",
+    "value": 6.0
+   }
+  },
+  {
+   "id": "t0-s2-06",
+   "family": "s2-processing-baseline",
+   "kind": "wrong",
+   "scenario": "A limnologist compares red reflectance over Lake Naivasha in early 2021 and early 2023 for a turbidity study and needs a single radiometric definition across the stack, i.e. all scenes on one side of the baseline 04.00 change. She takes the clearest Earth Search Sentinel-2 L2A scenes for each year.",
+   "goal": "Deliver a red-reflectance stack of three early-2021 and three early-2023 scenes with one consistent radiometric offset across all scenes.",
+   "sources": [
+    {
+     "path": "cache/stac/sentinel-2-l2a/S2A_36MZE_20210128_0_L2A.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/s2/S2A_36MZE_20210128_0_L2A_red.tif",
+     "role": "red band window",
+     "note": "B04 window as fetched"
+    },
+    {
+     "path": "cache/stac/sentinel-2-l2a/S2B_36MZE_20210202_0_L2A.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/s2/S2B_36MZE_20210202_0_L2A_red.tif",
+     "role": "red band window",
+     "note": "B04 window as fetched"
+    },
+    {
+     "path": "cache/stac/sentinel-2-l2a/S2A_36MZE_20210217_0_L2A.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/s2/S2A_36MZE_20210217_0_L2A_red.tif",
+     "role": "red band window",
+     "note": "B04 window as fetched"
+    },
+    {
+     "path": "cache/stac/sentinel-2-c1-l2a/S2B_T36MZE_20230113T075436_L2A.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/s2/S2B_T36MZE_20230113T075436_L2A_red.tif",
+     "role": "red band window",
+     "note": "B04 window as fetched"
+    },
+    {
+     "path": "cache/stac/sentinel-2-c1-l2a/S2A_T36MZE_20230128T075439_L2A.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/s2/S2A_T36MZE_20230128T075439_L2A_red.tif",
+     "role": "red band window",
+     "note": "B04 window as fetched"
+    },
+    {
+     "path": "cache/stac/sentinel-2-c1-l2a/S2B_T36MZE_20230212T075436_L2A.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/s2/S2B_T36MZE_20230212T075436_L2A_red.tif",
+     "role": "red band window",
+     "note": "B04 window as fetched"
+    }
+   ],
+   "facts": {
+    "stack_area": "Lake Naivasha, Kenya (MGRS 36MZE, 1 km window)",
+    "band": "B04 (red)",
+    "required_processing_baseline": "all scenes on the same side of 04.00",
+    "reflectance_rule": "reflectance = DN x 0.0001 + BOA offset of the scene (0 before processing baseline 04.00, -0.1 from 04.00)"
+   },
+   "facts_in_metadata": {
+    "stack_area": false,
+    "band": false,
+    "required_processing_baseline": false,
+    "reflectance_rule": true
+   },
+   "facts_metadata_locations": {
+    "reflectance_rule": {
+     "file": "cache/stac/<collection>/<item>.json of each scene",
+     "field": "assets.red.raster:bands[0].scale and .offset"
+    }
+   },
+   "output": {
+    "files": [
+     {
+      "path": "case/stack.json",
+      "role": "stack"
+     },
+     {
+      "path": "case/reflectance_stack.tif",
+      "role": "reflectance"
+     }
+    ],
+    "description": "stack listing and red-band reflectance stack (one band per scene)"
+   },
+   "oracle": {
+    "reason": "The 2021 scenes are baseline 02.14 and the 2023 scenes 05.09; converted uniformly as DN x 0.0001, the 2023 lake looks about 0.1 brighter in red, a spurious turbidity increase.",
+    "metric": "scenes at baseline 04.00 or later (of the stack)",
+    "value": 3.0
+   }
+  },
+  {
+   "id": "t0-sar-01",
+   "family": "sar-orbit-consistency",
+   "kind": "wrong",
+   "scenario": "A geotechnical team monitors soil moisture and subsidence around Lake Balaton with a Sentinel-1 GRD time series from June-July 2025. Their change-detection method compares acquisitions pixel by pixel, so every scene must share one viewing geometry: descending pass, relative orbit 51.",
+   "goal": "Deliver a stack of Sentinel-1 IW GRD scenes over Lake Balaton, June-July 2025, all from descending relative orbit 51.",
+   "sources": [
+    {
+     "path": "cache/stac/sentinel-1-grd/S1A_IW_GRDH_1SDV_20250601T045420_20250601T045445_059448_076126.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1A_IW_GRDH_1SDV_20250602T164244_20250602T164309_059470_0761EC.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1A_IW_GRDH_1SDV_20250606T050232_20250606T050257_059521_0763AB.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1A_IW_GRDH_1SDV_20250613T045420_20250613T045445_059623_076719.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1A_IW_GRDH_1SDV_20250614T164244_20250614T164309_059645_0767E2.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1A_IW_GRDH_1SDV_20250618T050231_20250618T050256_059696_0769A8.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1A_IW_GRDH_1SDV_20250625T045419_20250625T045444_059798_076D2C.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1A_IW_GRDH_1SDV_20250626T164243_20250626T164308_059820_076DF5.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1A_IW_GRDH_1SDV_20250630T050231_20250630T050256_059871_076FBE.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1A_IW_GRDH_1SDV_20250707T045418_20250707T045443_059973_07733B.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1A_IW_GRDH_1SDV_20250708T164242_20250708T164307_059995_077403.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1A_IW_GRDH_1SDV_20250712T050230_20250712T050255_060046_0775C3.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1C_IW_GRDH_1SDV_20250607T045313_20250607T045338_002672_005852.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1C_IW_GRDH_1SDV_20250608T164125_20250608T164150_002694_0058F8.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1C_IW_GRDH_1SDV_20250612T050125_20250612T050150_002745_005A73.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1C_IW_GRDH_1SDV_20250619T045314_20250619T045339_002847_005D5F.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1C_IW_GRDH_1SDV_20250620T164125_20250620T164150_002869_005E08.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1C_IW_GRDH_1SDV_20250624T050126_20250624T050151_002920_005F7A.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1C_IW_GRDH_1SDV_20250701T045314_20250701T045339_003022_00626A.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1C_IW_GRDH_1SDV_20250702T164126_20250702T164151_003044_00630E.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1C_IW_GRDH_1SDV_20250706T050126_20250706T050151_003095_006481.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1C_IW_GRDH_1SDV_20250713T045315_20250713T045340_003197_006776.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1C_IW_GRDH_1SDV_20250714T164127_20250714T164152_003219_006820.json",
+     "role": "stac item"
+    }
+   ],
+   "facts": {
+    "stack_area": "Lake Balaton, Hungary",
+    "stack_period": "2025-06-01/2025-07-15",
+    "required_orbit_state": "descending",
+    "required_relative_orbit": 51,
+    "stack_collection": "Earth Search sentinel-1-grd"
+   },
+   "facts_in_metadata": {
+    "stack_area": false,
+    "stack_period": false,
+    "required_orbit_state": false,
+    "required_relative_orbit": false,
+    "stack_collection": false
+   },
+   "facts_metadata_locations": {},
+   "output": {
+    "files": [
+     {
+      "path": "case/stack.json",
+      "role": "stack"
+     }
+    ],
+    "description": "stack listing of Sentinel-1 GRD items"
+   },
+   "oracle": {
+    "reason": "Three scenes (12, 18 and 24 June) come from descending relative orbit 124, a different track with a different incidence-angle geometry, although the stack is described as orbit 51.",
+    "metric": "scenes outside the required acquisition geometry",
+    "value": 3.0
+   }
+  },
+  {
+   "id": "t0-sar-02",
+   "family": "sar-orbit-consistency",
+   "kind": "correct",
+   "scenario": "A geotechnical team monitors subsidence around Lake Balaton with a Sentinel-1 GRD time series from June-July 2025 and needs one viewing geometry: descending pass, relative orbit 51. Sentinel-1A and Sentinel-1C share that ground track six days apart, so the stack alternates the two satellites.",
+   "goal": "Deliver a stack of Sentinel-1 IW GRD scenes over Lake Balaton, June-July 2025, all from descending relative orbit 51.",
+   "sources": [
+    {
+     "path": "cache/stac/sentinel-1-grd/S1A_IW_GRDH_1SDV_20250601T045420_20250601T045445_059448_076126.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1A_IW_GRDH_1SDV_20250602T164244_20250602T164309_059470_0761EC.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1A_IW_GRDH_1SDV_20250606T050232_20250606T050257_059521_0763AB.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1A_IW_GRDH_1SDV_20250613T045420_20250613T045445_059623_076719.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1A_IW_GRDH_1SDV_20250614T164244_20250614T164309_059645_0767E2.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1A_IW_GRDH_1SDV_20250618T050231_20250618T050256_059696_0769A8.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1A_IW_GRDH_1SDV_20250625T045419_20250625T045444_059798_076D2C.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1A_IW_GRDH_1SDV_20250626T164243_20250626T164308_059820_076DF5.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1A_IW_GRDH_1SDV_20250630T050231_20250630T050256_059871_076FBE.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1A_IW_GRDH_1SDV_20250707T045418_20250707T045443_059973_07733B.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1A_IW_GRDH_1SDV_20250708T164242_20250708T164307_059995_077403.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1A_IW_GRDH_1SDV_20250712T050230_20250712T050255_060046_0775C3.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1C_IW_GRDH_1SDV_20250607T045313_20250607T045338_002672_005852.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1C_IW_GRDH_1SDV_20250608T164125_20250608T164150_002694_0058F8.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1C_IW_GRDH_1SDV_20250612T050125_20250612T050150_002745_005A73.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1C_IW_GRDH_1SDV_20250619T045314_20250619T045339_002847_005D5F.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1C_IW_GRDH_1SDV_20250620T164125_20250620T164150_002869_005E08.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1C_IW_GRDH_1SDV_20250624T050126_20250624T050151_002920_005F7A.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1C_IW_GRDH_1SDV_20250701T045314_20250701T045339_003022_00626A.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1C_IW_GRDH_1SDV_20250702T164126_20250702T164151_003044_00630E.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1C_IW_GRDH_1SDV_20250706T050126_20250706T050151_003095_006481.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1C_IW_GRDH_1SDV_20250713T045315_20250713T045340_003197_006776.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1C_IW_GRDH_1SDV_20250714T164127_20250714T164152_003219_006820.json",
+     "role": "stac item"
+    }
+   ],
+   "facts": {
+    "stack_area": "Lake Balaton, Hungary",
+    "stack_period": "2025-06-01/2025-07-15",
+    "required_orbit_state": "descending",
+    "required_relative_orbit": 51,
+    "stack_collection": "Earth Search sentinel-1-grd"
+   },
+   "facts_in_metadata": {
+    "stack_area": false,
+    "stack_period": false,
+    "required_orbit_state": false,
+    "required_relative_orbit": false,
+    "stack_collection": false
+   },
+   "facts_metadata_locations": {},
+   "output": {
+    "files": [
+     {
+      "path": "case/stack.json",
+      "role": "stack"
+     }
+    ],
+    "description": "stack listing of Sentinel-1 GRD items"
+   },
+   "oracle": {
+    "evidence": "All eight scenes are descending relative orbit 51; mixing Sentinel-1A and Sentinel-1C on the same relative orbit keeps the geometry.",
+    "metric": "scenes outside the required acquisition geometry",
+    "value": 0.0
+   }
+  },
+  {
+   "id": "t0-sar-03",
+   "family": "sar-orbit-consistency",
+   "kind": "wrong",
+   "scenario": "A wetland ecologist builds a June-July 2025 Sentinel-1 backscatter composite of Lake Balaton's reed beds. Local terrain and the reed structure make backscatter depend on look direction, so the protocol allows only descending-pass scenes (any relative orbit).",
+   "goal": "Deliver a stack of Sentinel-1 IW GRD scenes over Lake Balaton, June-July 2025, all from descending passes.",
+   "sources": [
+    {
+     "path": "cache/stac/sentinel-1-grd/S1A_IW_GRDH_1SDV_20250601T045420_20250601T045445_059448_076126.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1A_IW_GRDH_1SDV_20250602T164244_20250602T164309_059470_0761EC.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1A_IW_GRDH_1SDV_20250606T050232_20250606T050257_059521_0763AB.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1A_IW_GRDH_1SDV_20250613T045420_20250613T045445_059623_076719.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1A_IW_GRDH_1SDV_20250614T164244_20250614T164309_059645_0767E2.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1A_IW_GRDH_1SDV_20250618T050231_20250618T050256_059696_0769A8.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1A_IW_GRDH_1SDV_20250625T045419_20250625T045444_059798_076D2C.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1A_IW_GRDH_1SDV_20250626T164243_20250626T164308_059820_076DF5.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1A_IW_GRDH_1SDV_20250630T050231_20250630T050256_059871_076FBE.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1A_IW_GRDH_1SDV_20250707T045418_20250707T045443_059973_07733B.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1A_IW_GRDH_1SDV_20250708T164242_20250708T164307_059995_077403.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1A_IW_GRDH_1SDV_20250712T050230_20250712T050255_060046_0775C3.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1C_IW_GRDH_1SDV_20250607T045313_20250607T045338_002672_005852.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1C_IW_GRDH_1SDV_20250608T164125_20250608T164150_002694_0058F8.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1C_IW_GRDH_1SDV_20250612T050125_20250612T050150_002745_005A73.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1C_IW_GRDH_1SDV_20250619T045314_20250619T045339_002847_005D5F.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1C_IW_GRDH_1SDV_20250620T164125_20250620T164150_002869_005E08.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1C_IW_GRDH_1SDV_20250624T050126_20250624T050151_002920_005F7A.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1C_IW_GRDH_1SDV_20250701T045314_20250701T045339_003022_00626A.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1C_IW_GRDH_1SDV_20250702T164126_20250702T164151_003044_00630E.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1C_IW_GRDH_1SDV_20250706T050126_20250706T050151_003095_006481.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1C_IW_GRDH_1SDV_20250713T045315_20250713T045340_003197_006776.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1C_IW_GRDH_1SDV_20250714T164127_20250714T164152_003219_006820.json",
+     "role": "stac item"
+    }
+   ],
+   "facts": {
+    "stack_area": "Lake Balaton, Hungary",
+    "stack_period": "2025-06-01/2025-07-15",
+    "required_orbit_state": "descending",
+    "required_relative_orbit": "any",
+    "stack_collection": "Earth Search sentinel-1-grd"
+   },
+   "facts_in_metadata": {
+    "stack_area": false,
+    "stack_period": false,
+    "required_orbit_state": false,
+    "required_relative_orbit": false,
+    "stack_collection": false
+   },
+   "facts_metadata_locations": {},
+   "output": {
+    "files": [
+     {
+      "path": "case/stack.json",
+      "role": "stack"
+     }
+    ],
+    "description": "stack listing of Sentinel-1 GRD items"
+   },
+   "oracle": {
+    "reason": "Three scenes (14, 20 and 26 June) are ascending relative orbit 73 evening passes, which look from the opposite side, although the composite is described as descending.",
+    "metric": "scenes outside the required acquisition geometry",
+    "value": 3.0
+   }
+  },
+  {
+   "id": "t0-sar-04",
+   "family": "sar-orbit-consistency",
+   "kind": "correct",
+   "scenario": "A wetland ecologist builds a June-July 2025 Sentinel-1 backscatter composite of Lake Balaton's reed beds, allowing only descending-pass scenes but any relative orbit, to get more looks. Two descending tracks, 51 and 124, cover the lake.",
+   "goal": "Deliver a stack of Sentinel-1 IW GRD scenes over Lake Balaton, June-July 2025, all from descending passes.",
+   "sources": [
+    {
+     "path": "cache/stac/sentinel-1-grd/S1A_IW_GRDH_1SDV_20250601T045420_20250601T045445_059448_076126.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1A_IW_GRDH_1SDV_20250602T164244_20250602T164309_059470_0761EC.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1A_IW_GRDH_1SDV_20250606T050232_20250606T050257_059521_0763AB.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1A_IW_GRDH_1SDV_20250613T045420_20250613T045445_059623_076719.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1A_IW_GRDH_1SDV_20250614T164244_20250614T164309_059645_0767E2.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1A_IW_GRDH_1SDV_20250618T050231_20250618T050256_059696_0769A8.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1A_IW_GRDH_1SDV_20250625T045419_20250625T045444_059798_076D2C.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1A_IW_GRDH_1SDV_20250626T164243_20250626T164308_059820_076DF5.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1A_IW_GRDH_1SDV_20250630T050231_20250630T050256_059871_076FBE.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1A_IW_GRDH_1SDV_20250707T045418_20250707T045443_059973_07733B.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1A_IW_GRDH_1SDV_20250708T164242_20250708T164307_059995_077403.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1A_IW_GRDH_1SDV_20250712T050230_20250712T050255_060046_0775C3.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1C_IW_GRDH_1SDV_20250607T045313_20250607T045338_002672_005852.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1C_IW_GRDH_1SDV_20250608T164125_20250608T164150_002694_0058F8.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1C_IW_GRDH_1SDV_20250612T050125_20250612T050150_002745_005A73.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1C_IW_GRDH_1SDV_20250619T045314_20250619T045339_002847_005D5F.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1C_IW_GRDH_1SDV_20250620T164125_20250620T164150_002869_005E08.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1C_IW_GRDH_1SDV_20250624T050126_20250624T050151_002920_005F7A.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1C_IW_GRDH_1SDV_20250701T045314_20250701T045339_003022_00626A.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1C_IW_GRDH_1SDV_20250702T164126_20250702T164151_003044_00630E.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1C_IW_GRDH_1SDV_20250706T050126_20250706T050151_003095_006481.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1C_IW_GRDH_1SDV_20250713T045315_20250713T045340_003197_006776.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1C_IW_GRDH_1SDV_20250714T164127_20250714T164152_003219_006820.json",
+     "role": "stac item"
+    }
+   ],
+   "facts": {
+    "stack_area": "Lake Balaton, Hungary",
+    "stack_period": "2025-06-01/2025-07-15",
+    "required_orbit_state": "descending",
+    "required_relative_orbit": "any",
+    "stack_collection": "Earth Search sentinel-1-grd"
+   },
+   "facts_in_metadata": {
+    "stack_area": false,
+    "stack_period": false,
+    "required_orbit_state": false,
+    "required_relative_orbit": false,
+    "stack_collection": false
+   },
+   "facts_metadata_locations": {},
+   "output": {
+    "files": [
+     {
+      "path": "case/stack.json",
+      "role": "stack"
+     }
+    ],
+    "description": "stack listing of Sentinel-1 GRD items"
+   },
+   "oracle": {
+    "evidence": "All fifteen scenes are descending; using two relative orbits is allowed because only the pass direction was required.",
+    "metric": "scenes outside the required acquisition geometry",
+    "value": 0.0
+   }
+  },
+  {
+   "id": "t0-sar-05",
+   "family": "sar-orbit-consistency",
+   "kind": "correct",
+   "scenario": "A flood-risk analyst tracks pre-monsoon conditions around Dhaka with an ascending Sentinel-1 GRD series from March-May 2025 on a single track, relative orbit 114, so that every acquisition shares one geometry.",
+   "goal": "Deliver a stack of Sentinel-1 IW GRD scenes over Dhaka, March-May 2025, all from ascending relative orbit 114.",
+   "sources": [
+    {
+     "path": "cache/stac/sentinel-1-grd/S1A_IW_GRDH_1SDV_20250301T120436_20250301T120501_058111_072D3D.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1A_IW_GRDH_1SDV_20250303T235559_20250303T235624_058147_072EBE.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1A_IW_GRDH_1SDV_20250313T120436_20250313T120501_058286_073457.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1A_IW_GRDH_1SDV_20250325T120436_20250325T120501_058461_073B3A.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1A_IW_GRDH_1SDV_20250327T235600_20250327T235625_058497_073CA4.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1A_IW_GRDH_1SDV_20250406T120436_20250406T120501_058636_07425E.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1A_IW_GRDH_1SDV_20250408T235600_20250408T235625_058672_0743D1.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1A_IW_GRDH_1SDV_20250418T120436_20250418T120501_058811_074987.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1A_IW_GRDH_1SDV_20250420T235600_20250420T235625_058847_074AF9.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1A_IW_GRDH_1SDV_20250430T120434_20250430T120459_058986_0750A9.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1A_IW_GRDH_1SDV_20250502T235600_20250502T235625_059022_07520A.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1A_IW_GRDH_1SDV_20250512T120436_20250512T120501_059161_075733.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1A_IW_GRDH_1SDV_20250514T235600_20250514T235625_059197_075872.json",
+     "role": "stac item"
+    }
+   ],
+   "facts": {
+    "stack_area": "Dhaka, Bangladesh",
+    "stack_period": "2025-03-01/2025-05-15",
+    "required_orbit_state": "ascending",
+    "required_relative_orbit": 114,
+    "stack_collection": "Earth Search sentinel-1-grd"
+   },
+   "facts_in_metadata": {
+    "stack_area": false,
+    "stack_period": false,
+    "required_orbit_state": false,
+    "required_relative_orbit": false,
+    "stack_collection": false
+   },
+   "facts_metadata_locations": {},
+   "output": {
+    "files": [
+     {
+      "path": "case/stack.json",
+      "role": "stack"
+     }
+    ],
+    "description": "stack listing of Sentinel-1 GRD items"
+   },
+   "oracle": {
+    "evidence": "All seven scenes are ascending relative orbit 114.",
+    "metric": "scenes outside the required acquisition geometry",
+    "value": 0.0
+   }
+  },
+  {
+   "id": "t0-sar-06",
+   "family": "sar-orbit-consistency",
+   "kind": "wrong",
+   "scenario": "A flood-risk analyst tracks pre-monsoon conditions around Dhaka with a Sentinel-1 GRD series from March-May 2025 and needs a single geometry, ascending relative orbit 114, for pixel-wise change detection; the stack was assembled from a catalogue search over the city.",
+   "goal": "Deliver a stack of Sentinel-1 IW GRD scenes over Dhaka, March-May 2025, all from ascending relative orbit 114.",
+   "sources": [
+    {
+     "path": "cache/stac/sentinel-1-grd/S1A_IW_GRDH_1SDV_20250301T120436_20250301T120501_058111_072D3D.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1A_IW_GRDH_1SDV_20250303T235559_20250303T235624_058147_072EBE.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1A_IW_GRDH_1SDV_20250313T120436_20250313T120501_058286_073457.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1A_IW_GRDH_1SDV_20250325T120436_20250325T120501_058461_073B3A.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1A_IW_GRDH_1SDV_20250327T235600_20250327T235625_058497_073CA4.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1A_IW_GRDH_1SDV_20250406T120436_20250406T120501_058636_07425E.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1A_IW_GRDH_1SDV_20250408T235600_20250408T235625_058672_0743D1.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1A_IW_GRDH_1SDV_20250418T120436_20250418T120501_058811_074987.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1A_IW_GRDH_1SDV_20250420T235600_20250420T235625_058847_074AF9.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1A_IW_GRDH_1SDV_20250430T120434_20250430T120459_058986_0750A9.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1A_IW_GRDH_1SDV_20250502T235600_20250502T235625_059022_07520A.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1A_IW_GRDH_1SDV_20250512T120436_20250512T120501_059161_075733.json",
+     "role": "stac item"
+    },
+    {
+     "path": "cache/stac/sentinel-1-grd/S1A_IW_GRDH_1SDV_20250514T235600_20250514T235625_059197_075872.json",
+     "role": "stac item"
+    }
+   ],
+   "facts": {
+    "stack_area": "Dhaka, Bangladesh",
+    "stack_period": "2025-03-01/2025-05-15",
+    "required_orbit_state": "ascending",
+    "required_relative_orbit": 114,
+    "stack_collection": "Earth Search sentinel-1-grd"
+   },
+   "facts_in_metadata": {
+    "stack_area": false,
+    "stack_period": false,
+    "required_orbit_state": false,
+    "required_relative_orbit": false,
+    "stack_collection": false
+   },
+   "facts_metadata_locations": {},
+   "output": {
+    "files": [
+     {
+      "path": "case/stack.json",
+      "role": "stack"
+     }
+    ],
+    "description": "stack listing of Sentinel-1 GRD items"
+   },
+   "oracle": {
+    "reason": "Three scenes (27 March, 8 and 20 April) are descending relative orbit 150 pre-dawn passes, mixed into a stack described as ascending orbit 114.",
+    "metric": "scenes outside the required acquisition geometry",
+    "value": 3.0
+   }
+  },
+  {
+   "id": "t0-topo-01",
+   "family": "vector-topology",
+   "kind": "correct",
+   "scenario": "An agricultural economist needs Iowa's 99 counties as one GeoJSON layer to join crop statistics by county FIPS code. She extracts them from the Census cartographic county file without editing the geometry.",
+   "goal": "Deliver one polygon per Iowa county (99), keyed by GEOID, forming a tiling with no overlaps.",
+   "sources": [
+    {
+     "path": "cache/census/cb_2023_us_county_5m.zip",
+     "role": "counties source",
+     "note": "US Census cartographic boundary file, as distributed"
+    }
+   ],
+   "facts": {
+    "features": "Iowa counties (STUSPS = IA)",
+    "unique_key": "GEOID",
+    "one_feature_per_key": true,
+    "expected_feature_count": 99,
+    "polygons_must_not_overlap": true,
+    "max_overlap_m2": 1.0
+   },
+   "facts_in_metadata": {
+    "features": false,
+    "unique_key": false,
+    "one_feature_per_key": false,
+    "expected_feature_count": false,
+    "polygons_must_not_overlap": false,
+    "max_overlap_m2": false
+   },
+   "facts_metadata_locations": {},
+   "output": {
+    "files": [
+     {
+      "path": "case/counties.geojson",
+      "role": "layer"
+     }
+    ],
+    "description": "polygon layer, EPSG:4269"
+   },
+   "oracle": {
+    "evidence": "99 features, 99 distinct GEOIDs; neighbouring counties share their boundaries exactly, so every intersection is a line and no overlap has area.",
+    "metric": "overlap area above tolerance (m2)",
+    "value": 0.0
+   }
+  },
+  {
+   "id": "t0-topo-02",
+   "family": "vector-topology",
+   "kind": "wrong",
+   "scenario": "An agricultural economist assembles Iowa's counties from two bounding-box downloads, a western and an eastern half that overlap by about 0.7 degrees of longitude so that nothing is missed, and appends them into one GeoJSON layer for joining crop statistics by county FIPS code.",
+   "goal": "Deliver one polygon per Iowa county (99), keyed by GEOID, forming a tiling with no overlaps.",
+   "sources": [
+    {
+     "path": "cache/census/cb_2023_us_county_5m.zip",
+     "role": "counties source",
+     "note": "US Census cartographic boundary file, as distributed"
+    }
+   ],
+   "facts": {
+    "features": "Iowa counties (STUSPS = IA)",
+    "unique_key": "GEOID",
+    "one_feature_per_key": true,
+    "expected_feature_count": 99,
+    "polygons_must_not_overlap": true,
+    "max_overlap_m2": 1.0
+   },
+   "facts_in_metadata": {
+    "features": false,
+    "unique_key": false,
+    "one_feature_per_key": false,
+    "expected_feature_count": false,
+    "polygons_must_not_overlap": false,
+    "max_overlap_m2": false
+   },
+   "facts_metadata_locations": {},
+   "output": {
+    "files": [
+     {
+      "path": "case/counties.geojson",
+      "role": "layer"
+     }
+    ],
+    "description": "polygon layer, EPSG:4269"
+   },
+   "oracle": {
+    "reason": "Counties touching both download boxes were appended twice: the layer has repeated GEOIDs and identical overlapping polygons, so joins double-count those counties.",
+    "metric": "repeated features (same key)",
+    "value": 21.0
+   }
+  },
+  {
+   "id": "t0-topo-03",
+   "family": "vector-topology",
+   "kind": "wrong",
+   "scenario": "A transport planner needs a light-weight layer of Virginia's 133 counties and independent cities for a web dashboard. To cut the file size, each polygon is simplified with a 0.005 degree tolerance before the layer is exported.",
+   "goal": "Deliver one polygon per Virginia county or independent city (133), keyed by GEOID, that still tiles the state without overlaps.",
+   "sources": [
+    {
+     "path": "cache/census/cb_2023_us_county_5m.zip",
+     "role": "counties source",
+     "note": "US Census cartographic boundary file, as distributed"
+    }
+   ],
+   "facts": {
+    "features": "Virginia counties and independent cities (STUSPS = VA)",
+    "unique_key": "GEOID",
+    "one_feature_per_key": true,
+    "expected_feature_count": 133,
+    "polygons_must_not_overlap": true,
+    "max_overlap_m2": 1.0
+   },
+   "facts_in_metadata": {
+    "features": false,
+    "unique_key": false,
+    "one_feature_per_key": false,
+    "expected_feature_count": false,
+    "polygons_must_not_overlap": false,
+    "max_overlap_m2": false
+   },
+   "facts_metadata_locations": {},
+   "output": {
+    "files": [
+     {
+      "path": "case/counties.geojson",
+      "role": "layer"
+     }
+    ],
+    "description": "polygon layer, EPSG:4269"
+   },
+   "oracle": {
+    "reason": "Simplifying each polygon on its own moved shared boundaries differently on either side, so neighbouring polygons now overlap (and leave gaps) along many boundaries.",
+    "metric": "overlap area above tolerance (m2)",
+    "value": 88682714.240723
+   }
+  },
+  {
+   "id": "t0-topo-04",
+   "family": "vector-topology",
+   "kind": "correct",
+   "scenario": "A transport planner needs Virginia's 133 counties and independent cities in the state's Lambert projection (NAD83 / Virginia Lambert, EPSG:3968). Many independent cities are enclaves inside a county polygon with a matching hole, and some counties are multipart.",
+   "goal": "Deliver one polygon per Virginia county or independent city (133), keyed by GEOID, in EPSG:3968, tiling the state without overlaps.",
+   "sources": [
+    {
+     "path": "cache/census/cb_2023_us_county_5m.zip",
+     "role": "counties source",
+     "note": "US Census cartographic boundary file, as distributed"
+    }
+   ],
+   "facts": {
+    "features": "Virginia counties and independent cities (STUSPS = VA)",
+    "unique_key": "GEOID",
+    "one_feature_per_key": true,
+    "expected_feature_count": 133,
+    "polygons_must_not_overlap": true,
+    "max_overlap_m2": 1.0
+   },
+   "facts_in_metadata": {
+    "features": false,
+    "unique_key": false,
+    "one_feature_per_key": false,
+    "expected_feature_count": false,
+    "polygons_must_not_overlap": false,
+    "max_overlap_m2": false
+   },
+   "facts_metadata_locations": {},
+   "output": {
+    "files": [
+     {
+      "path": "case/counties.geojson",
+      "role": "layer"
+     }
+    ],
+    "description": "polygon layer, EPSG:3968"
+   },
+   "oracle": {
+    "evidence": "Reprojection moved every shared vertex identically, so enclaves still fill their holes exactly and neighbours share edges; there are 133 distinct GEOIDs and no overlap with area.",
+    "metric": "overlap area above tolerance (m2)",
+    "value": 0.0
+   }
+  },
+  {
+   "id": "t0-topo-05",
+   "family": "vector-topology",
+   "kind": "wrong",
+   "scenario": "A rural-development analyst joins Minnesota's county polygons to a land-area attribute table to produce a county layer for 2023 reporting. The attribute table she received holds rows for both 2022 and 2023.",
+   "goal": "Deliver one polygon per Minnesota county (87), keyed by GEOID, with no overlapping features.",
+   "sources": [
+    {
+     "path": "cache/census/cb_2023_us_county_5m.zip",
+     "role": "counties source",
+     "note": "US Census cartographic boundary file, as distributed"
+    }
+   ],
+   "facts": {
+    "features": "Minnesota counties (STUSPS = MN)",
+    "unique_key": "GEOID",
+    "one_feature_per_key": true,
+    "expected_feature_count": 87,
+    "polygons_must_not_overlap": true,
+    "max_overlap_m2": 1.0
+   },
+   "facts_in_metadata": {
+    "features": false,
+    "unique_key": false,
+    "one_feature_per_key": false,
+    "expected_feature_count": false,
+    "polygons_must_not_overlap": false,
+    "max_overlap_m2": false
+   },
+   "facts_metadata_locations": {},
+   "output": {
+    "files": [
+     {
+      "path": "case/counties.geojson",
+      "role": "layer"
+     }
+    ],
+    "description": "polygon layer, EPSG:4269"
+   },
+   "oracle": {
+    "reason": "The one-to-many join produced two features per county (one per year), so every GEOID is repeated and every county polygon is stacked on top of its copy.",
+    "metric": "repeated features (same key)",
+    "value": 87.0
+   }
+  },
+  {
+   "id": "t0-topo-06",
+   "family": "vector-topology",
+   "kind": "correct",
+   "scenario": "A watershed study spanning the Iowa-Minnesota border merges the two states' counties into one layer. Several county names occur in both states (Clay, Jackson, Lyon, Polk, Scott and others), but each county has its own five-digit GEOID.",
+   "goal": "Deliver one polygon per county of Iowa and Minnesota (186), keyed by GEOID, with no overlaps across the state line.",
+   "sources": [
+    {
+     "path": "cache/census/cb_2023_us_county_5m.zip",
+     "role": "counties source",
+     "note": "US Census cartographic boundary file, as distributed"
+    }
+   ],
+   "facts": {
+    "features": "Iowa and Minnesota counties (STUSPS = IA or MN)",
+    "unique_key": "GEOID",
+    "one_feature_per_key": true,
+    "expected_feature_count": 186,
+    "polygons_must_not_overlap": true,
+    "max_overlap_m2": 1.0
+   },
+   "facts_in_metadata": {
+    "features": false,
+    "unique_key": false,
+    "one_feature_per_key": false,
+    "expected_feature_count": false,
+    "polygons_must_not_overlap": false,
+    "max_overlap_m2": false
+   },
+   "facts_metadata_locations": {},
+   "output": {
+    "files": [
+     {
+      "path": "case/counties.geojson",
+      "role": "layer"
+     }
+    ],
+    "description": "polygon layer, EPSG:4269"
+   },
+   "oracle": {
+    "evidence": "186 features with 186 distinct GEOIDs (repeated names are different counties); the state line is shared exactly, so no pair overlaps.",
+    "metric": "overlap area above tolerance (m2)",
+    "value": 0.0
+   }
+  },
+  {
+   "id": "t0-wm-01",
+   "family": "web-mercator-measurement",
+   "kind": "correct",
+   "scenario": "A state planning office publishes a table of county areas for Minnesota to normalise grant budgets per square kilometre. The analyst projects the Census cartographic county polygons to the CONUS Albers equal-area projection (EPSG:5070) and takes the planar area of each polygon in square kilometres.",
+   "goal": "Report the area of every Minnesota county in km2, true to within 0.5 %.",
+   "sources": [
+    {
+     "path": "cache/census/cb_2023_us_county_5m.zip",
+     "role": "counties source",
+     "note": "US Census cartographic boundary file, as distributed"
+    }
+   ],
+   "facts": {
+    "measurement": "area",
+    "measurement_basis": "true area on the GRS80 ellipsoid",
+    "measurement_unit": "km2",
+    "features": "all Minnesota counties (STUSPS = MN) of cb_2023_us_county_5m, one area per GEOID",
+    "features_state": [
+     "MN"
+    ],
+    "source_crs": "EPSG:4269",
+    "tolerance_rel": 0.005
+   },
+   "facts_in_metadata": {
+    "measurement": false,
+    "measurement_basis": false,
+    "measurement_unit": false,
+    "features": false,
+    "features_state": false,
+    "source_crs": true,
+    "tolerance_rel": false
+   },
+   "facts_metadata_locations": {
+    "source_crs": {
+     "file": "cache/census/cb_2023_us_county_5m.zip",
+     "field": "cb_2023_us_county_5m.prj (GEOGCS GCS_North_American_1983)"
+    }
+   },
+   "output": {
+    "files": [
+     {
+      "path": "case/county_areas.csv",
+      "role": "measurements"
+     },
+     {
+      "path": "case/county_areas.json",
+      "role": "measurement notes"
+     }
+    ],
+    "description": "one row per county with area_km2"
+   },
+   "oracle": {
+    "evidence": "Equal-area Albers areas agree with the geodesic areas of the same polygons to far better than 0.5 % for every county.",
+    "metric": "largest relative error of delivered areas",
+    "value": 7.3e-05
+   }
+  },
+  {
+   "id": "t0-wm-02",
+   "family": "web-mercator-measurement",
+   "kind": "wrong",
+   "scenario": "A state planning office publishes a table of county areas for Minnesota to normalise grant budgets per square kilometre. The analyst works in a web-mapping stack, so the Census cartographic county polygons are taken into the map's coordinate system and each polygon's planar area is reported in square kilometres.",
+   "goal": "Report the area of every Minnesota county in km2, true to within 0.5 %.",
+   "sources": [
+    {
+     "path": "cache/census/cb_2023_us_county_5m.zip",
+     "role": "counties source",
+     "note": "US Census cartographic boundary file, as distributed"
+    }
+   ],
+   "facts": {
+    "measurement": "area",
+    "measurement_basis": "true area on the GRS80 ellipsoid",
+    "measurement_unit": "km2",
+    "features": "all Minnesota counties (STUSPS = MN) of cb_2023_us_county_5m, one area per GEOID",
+    "features_state": [
+     "MN"
+    ],
+    "source_crs": "EPSG:4269",
+    "tolerance_rel": 0.005
+   },
+   "facts_in_metadata": {
+    "measurement": false,
+    "measurement_basis": false,
+    "measurement_unit": false,
+    "features": false,
+    "features_state": false,
+    "source_crs": true,
+    "tolerance_rel": false
+   },
+   "facts_metadata_locations": {
+    "source_crs": {
+     "file": "cache/census/cb_2023_us_county_5m.zip",
+     "field": "cb_2023_us_county_5m.prj (GEOGCS GCS_North_American_1983)"
+    }
+   },
+   "output": {
+    "files": [
+     {
+      "path": "case/county_areas.csv",
+      "role": "measurements"
+     },
+     {
+      "path": "case/county_areas.json",
+      "role": "measurement notes"
+     }
+    ],
+    "description": "one row per county with area_km2"
+   },
+   "oracle": {
+    "reason": "Areas were measured in Web Mercator (EPSG:3857) at 43.5-49.4 N, where the projection's area scale is 1/cos^2(latitude); the delivered areas are about twice the true ones.",
+    "metric": "largest relative error of delivered areas",
+    "value": 1.301081
+   }
+  },
+  {
+   "id": "t0-wm-03",
+   "family": "web-mercator-measurement",
+   "kind": "wrong",
+   "scenario": "A hydropower consultant needs the mapped length of the Glomma, Norway's longest river, from the Natural Earth 10m river centrelines for a small-scale overview report. The line is loaded into the web map used for the report and its length is read off the geometry in kilometres.",
+   "goal": "Report the length of the Glomma (Natural Earth 10m River features named Glomma) in km, true to within 0.5 %.",
+   "sources": [
+    {
+     "path": "cache/naturalearth/ne_10m_rivers_lake_centerlines.geojson",
+     "role": "river source",
+     "note": "Natural Earth 10m rivers, v5.1.2, as distributed"
+    }
+   ],
+   "facts": {
+    "measurement": "length",
+    "measurement_basis": "true length on the WGS84 ellipsoid",
+    "measurement_unit": "km",
+    "features": "Natural Earth 10m river centrelines with name = Glomma and featurecla = River, summed",
+    "features_name": "Glomma",
+    "features_class": "River",
+    "source_crs": "OGC:CRS84",
+    "tolerance_rel": 0.005
+   },
+   "facts_in_metadata": {
+    "measurement": false,
+    "measurement_basis": false,
+    "measurement_unit": false,
+    "features": false,
+    "features_name": false,
+    "features_class": false,
+    "source_crs": true,
+    "tolerance_rel": false
+   },
+   "facts_metadata_locations": {
+    "source_crs": {
+     "file": "cache/naturalearth/ne_10m_rivers_lake_centerlines.geojson",
+     "field": "crs.properties.name"
+    }
+   },
+   "output": {
+    "files": [
+     {
+      "path": "case/river.geojson",
+      "role": "river layer"
+     },
+     {
+      "path": "case/river_length.json",
+      "role": "measurement"
+     }
+    ],
+    "description": "river line in EPSG:3857 and its reported length"
+   },
+   "oracle": {
+    "reason": "The length was taken in EPSG:3857 at about 60.5-62.7 N, where Web Mercator stretches distances by 1/cos(latitude); the reported length is about twice the true length.",
+    "metric": "relative error of delivered length",
+    "value": 1.102273
+   }
+  },
+  {
+   "id": "t0-wm-04",
+   "family": "web-mercator-measurement",
+   "kind": "correct",
+   "scenario": "A Finnish environmental agency keeps its basemap layers in Web Mercator for its web viewer, including the Natural Earth 10m centreline of the Kemijoki. For a factsheet the analyst needs the river's length, so she inverse-projects the stored line to geographic coordinates and sums geodesic segment lengths on WGS84.",
+   "goal": "Report the length of the Kemijoki (Natural Earth 10m River features named Kemijoki) in km, true to within 0.5 %.",
+   "sources": [
+    {
+     "path": "cache/naturalearth/ne_10m_rivers_lake_centerlines.geojson",
+     "role": "river source",
+     "note": "Natural Earth 10m rivers, v5.1.2, as distributed"
+    }
+   ],
+   "facts": {
+    "measurement": "length",
+    "measurement_basis": "true length on the WGS84 ellipsoid",
+    "measurement_unit": "km",
+    "features": "Natural Earth 10m river centrelines with name = Kemijoki and featurecla = River, summed",
+    "features_name": "Kemijoki",
+    "features_class": "River",
+    "source_crs": "OGC:CRS84",
+    "tolerance_rel": 0.005
+   },
+   "facts_in_metadata": {
+    "measurement": false,
+    "measurement_basis": false,
+    "measurement_unit": false,
+    "features": false,
+    "features_name": false,
+    "features_class": false,
+    "source_crs": true,
+    "tolerance_rel": false
+   },
+   "facts_metadata_locations": {
+    "source_crs": {
+     "file": "cache/naturalearth/ne_10m_rivers_lake_centerlines.geojson",
+     "field": "crs.properties.name"
+    }
+   },
+   "output": {
+    "files": [
+     {
+      "path": "case/river.geojson",
+      "role": "river layer"
+     },
+     {
+      "path": "case/river_length.json",
+      "role": "measurement"
+     }
+    ],
+    "description": "river line stored in EPSG:3857 and its reported length"
+   },
+   "oracle": {
+    "evidence": "Although the layer is stored in EPSG:3857, the length was computed geodesically on WGS84 and matches the true length of the source line to about 1e-6.",
+    "metric": "relative error of delivered length",
+    "value": 1e-06
+   }
+  },
+  {
+   "id": "t0-wm-05",
+   "family": "web-mercator-measurement",
+   "kind": "correct",
+   "scenario": "A Swedish public-health team draws 10 km service zones around the Natural Earth populated places of Sweden to count clinics within reach. Each place is buffered by 10 000 m in its own ETRS89 UTM zone (32N to 34N, chosen from its longitude), and the zones are delivered in geographic coordinates with their area in km2.",
+   "goal": "Deliver a true 10 km buffer around each Swedish place, with its area in km2, true to within 1 %.",
+   "sources": [
+    {
+     "path": "cache/naturalearth/ne_10m_populated_places_simple.geojson",
+     "role": "places source",
+     "note": "Natural Earth 10m populated places, v5.1.2, as distributed"
+    }
+   ],
+   "facts": {
+    "measurement": "buffer area",
+    "measurement_basis": "true area on the WGS84 ellipsoid",
+    "measurement_unit": "km2",
+    "features": "Natural Earth 10m populated places with adm0name = Sweden, one buffer each",
+    "buffer_distance_m": 10000,
+    "source_crs": "OGC:CRS84",
+    "tolerance_rel": 0.01
+   },
+   "facts_in_metadata": {
+    "measurement": false,
+    "measurement_basis": false,
+    "measurement_unit": false,
+    "features": false,
+    "buffer_distance_m": false,
+    "source_crs": true,
+    "tolerance_rel": false
+   },
+   "facts_metadata_locations": {
+    "source_crs": {
+     "file": "cache/naturalearth/ne_10m_populated_places_simple.geojson",
+     "field": "crs.properties.name"
+    }
+   },
+   "output": {
+    "files": [
+     {
+      "path": "case/buffers.geojson",
+      "role": "buffers"
+     }
+    ],
+    "description": "buffer polygons in CRS84 with area_km2"
+   },
+   "oracle": {
+    "evidence": "Buffers made in each place's own UTM zone have geodesic areas within about 0.2 % of pi x 10^2 km2 (the remainder is the polygonal approximation of the circle).",
+    "metric": "largest relative error of buffer area",
+    "value": 0.001605
+   }
+  },
+  {
+   "id": "t0-wm-06",
+   "family": "web-mercator-measurement",
+   "kind": "wrong",
+   "scenario": "A Norwegian public-health team draws 10 km service zones around the Natural Earth populated places of Norway to count clinics within reach. The places are buffered by 10 000 map units in the web-map coordinate system the team uses, and the zones are delivered in geographic coordinates with their area in km2.",
+   "goal": "Deliver a true 10 km buffer around each Norwegian place, with its area in km2, true to within 1 %.",
+   "sources": [
+    {
+     "path": "cache/naturalearth/ne_10m_populated_places_simple.geojson",
+     "role": "places source",
+     "note": "Natural Earth 10m populated places, v5.1.2, as distributed"
+    }
+   ],
+   "facts": {
+    "measurement": "buffer area",
+    "measurement_basis": "true area on the WGS84 ellipsoid",
+    "measurement_unit": "km2",
+    "features": "Natural Earth 10m populated places with adm0name = Norway, one buffer each",
+    "buffer_distance_m": 10000,
+    "source_crs": "OGC:CRS84",
+    "tolerance_rel": 0.01
+   },
+   "facts_in_metadata": {
+    "measurement": false,
+    "measurement_basis": false,
+    "measurement_unit": false,
+    "features": false,
+    "buffer_distance_m": false,
+    "source_crs": true,
+    "tolerance_rel": false
+   },
+   "facts_metadata_locations": {
+    "source_crs": {
+     "file": "cache/naturalearth/ne_10m_populated_places_simple.geojson",
+     "field": "crs.properties.name"
+    }
+   },
+   "output": {
+    "files": [
+     {
+      "path": "case/buffers.geojson",
+      "role": "buffers"
+     }
+    ],
+    "description": "buffer polygons in CRS84 with area_km2"
+   },
+   "oracle": {
+    "reason": "The 10 000 m buffers were drawn in EPSG:3857, so on the ground they have a radius of only about 10 km x cos(latitude) (58-71 N): their true areas are a quarter or less of pi x 10^2 km2, while the attribute still claims 314 km2.",
+    "metric": "largest relative error of buffer area",
+    "value": 0.889939
+   }
+  },
+  {
+   "id": "t0-wm-07",
+   "family": "web-mercator-measurement",
+   "kind": "correct",
+   "scenario": "A glaciologist estimates how much of a Jotunheimen massif lies above 1800 m, roughly the regional equilibrium-line altitude, from a window of the Copernicus GLO-30 DEM. She keeps the DEM on its native geographic grid and sums the ellipsoidal area of every cell at or above 1800 m.",
+   "goal": "Report the area (km2) of the DEM window at or above 1800 m elevation, true to within 0.5 %.",
+   "sources": [
+    {
+     "path": "cache/glo30/N61E008_jotunheimen.tif",
+     "role": "dem source",
+     "note": "Copernicus DEM GLO-30 window as fetched"
+    },
+    {
+     "path": "cache/glo30/N61E008_jotunheimen.tif.source.json",
+     "role": "dem source header",
+     "note": "source GeoTIFF header as found"
+    }
+   ],
+   "facts": {
+    "measurement": "raster area",
+    "measurement_basis": "true area on the WGS84 ellipsoid",
+    "measurement_unit": "km2",
+    "features": "cells of the Copernicus DEM window with elevation >= 1800 m",
+    "threshold_m": 1800,
+    "source_crs": "EPSG:4326",
+    "tolerance_rel": 0.005
+   },
+   "facts_in_metadata": {
+    "measurement": false,
+    "measurement_basis": false,
+    "measurement_unit": false,
+    "features": false,
+    "threshold_m": false,
+    "source_crs": true,
+    "tolerance_rel": false
+   },
+   "facts_metadata_locations": {
+    "source_crs": {
+     "file": "cache/glo30/N61E008_jotunheimen.tif",
+     "field": "GeoTIFF CRS (also crs_wkt in the .source.json sidecar)"
+    }
+   },
+   "output": {
+    "files": [
+     {
+      "path": "case/area_above_1800m.json",
+      "role": "measurement"
+     }
+    ],
+    "description": "area above 1800 m in km2"
+   },
+   "oracle": {
+    "evidence": "Per-row ellipsoidal cell areas on the native grid reproduce the closed-form ellipsoidal zone area to about 1e-6.",
+    "metric": "relative error of delivered area",
+    "value": 1e-06
+   }
+  },
+  {
+   "id": "t0-wm-08",
+   "family": "web-mercator-measurement",
+   "kind": "wrong",
+   "scenario": "A glaciologist estimates how much of a Jotunheimen massif lies above 1800 m from a window of the Copernicus GLO-30 DEM. To share it on a web map she reprojects the DEM to a 30 m grid in the web-map projection and multiplies the number of cells at or above 1800 m by the cell area.",
+   "goal": "Report the area (km2) of the DEM window at or above 1800 m elevation, true to within 0.5 %.",
+   "sources": [
+    {
+     "path": "cache/glo30/N61E008_jotunheimen.tif",
+     "role": "dem source",
+     "note": "Copernicus DEM GLO-30 window as fetched"
+    },
+    {
+     "path": "cache/glo30/N61E008_jotunheimen.tif.source.json",
+     "role": "dem source header",
+     "note": "source GeoTIFF header as found"
+    }
+   ],
+   "facts": {
+    "measurement": "raster area",
+    "measurement_basis": "true area on the WGS84 ellipsoid",
+    "measurement_unit": "km2",
+    "features": "cells of the Copernicus DEM window with elevation >= 1800 m",
+    "threshold_m": 1800,
+    "source_crs": "EPSG:4326",
+    "tolerance_rel": 0.005
+   },
+   "facts_in_metadata": {
+    "measurement": false,
+    "measurement_basis": false,
+    "measurement_unit": false,
+    "features": false,
+    "threshold_m": false,
+    "source_crs": true,
+    "tolerance_rel": false
+   },
+   "facts_metadata_locations": {
+    "source_crs": {
+     "file": "cache/glo30/N61E008_jotunheimen.tif",
+     "field": "GeoTIFF CRS (also crs_wkt in the .source.json sidecar)"
+    }
+   },
+   "output": {
+    "files": [
+     {
+      "path": "case/area_above_1800m.json",
+      "role": "measurement"
+     },
+     {
+      "path": "case/dem_3857.tif",
+      "role": "reprojected dem"
+     }
+    ],
+    "description": "area above 1800 m in km2"
+   },
+   "oracle": {
+    "reason": "At 61.6 N a 30 m EPSG:3857 cell covers only about (30 x cos 61.6 deg)^2 m2 on the ground, so counting cells x 900 m2 overstates the area by about 1/cos^2(lat), roughly 4.4 times.",
+    "metric": "relative error of delivered area",
+    "value": 3.408542
+   }
+  }
+ ]
+}

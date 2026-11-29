@@ -13,12 +13,12 @@ binding.
 
 | Check | Argument | Fails on |
 |---|---|---|
-| `crs.metric_operation` | `--operation` | A geographic or geocentric CRS, and Web Mercator (`EPSG:3857`): its metre units hide a scale of sec(latitude), so the evidence gives the distance and area error at the data's latitude. |
-| `crs.area_of_use` | `--check-area-of-use`, or `--aoi FILE` | Bounds collapsed at Null Island (0, 0), degree bounds outside [-180, 180] x [-90, 90], bounds wholly outside the CRS's declared area of use (with a hint when swapped latitude and longitude land inside it), or bounds that do not touch the AOI. Bounds that only extend past the area of use warn. |
+| `crs.metric_operation` | `--operation` (`--metric-basis`) | A geographic or geocentric CRS, and Web Mercator (`EPSG:3857`): its metre units hide a scale of sec(latitude), so the evidence gives the distance and area error at the data's latitude. This grades the CRS the data is stored in, for a planar measurement (`--metric-basis planar`, the default). With `--metric-basis geodesic` the length or area is measured on the ellipsoid, which does not depend on the storage CRS: any CRS that defines an ellipsoid passes (geographic, projected, Web Mercator), one without warns, and the measured values themselves are not checked (`--metric-quantity` checks delivered values). |
+| `crs.area_of_use` | `--check-area-of-use`, or `--aoi FILE` | Bounds collapsed at Null Island (0, 0), degree bounds outside [-180, 180] x [-90, 90], bounds wholly outside the CRS's declared area of use (with a hint when swapped latitude and longitude land inside it), or bounds that do not touch the AOI. Bounds that only extend past the area of use warn. A vector layer also fails when any of its points or vertices, transformed to WGS 84, lies within 0.01 degrees of (0, 0), with the count and share in the evidence, unless the AOI contains (0, 0); the layer is read in chunks, and rasters keep the bounds rule. A transverse Mercator CRS (a UTM zone, a national grid) passes bounds up to 3 degrees of longitude past its area of use (inside its latitude range), with the overflow in the evidence, since national grids extend zones; past that margin the rule above applies. |
 | `geometry.duplicates`, `geometry.overlaps` | `--topology` | Two topologically equal features (whatever their vertex order), and two polygons sharing a positive area. Shared edges pass; a layer without polygons gets no overlap check. |
 | `raster.mass_conservation` | `--mass-source FILE` (`--mass-rtol`, default 0.01) | An extensive raster (counts, emissions, volume per cell) whose total differs from its source's: area-weighted over the output's valid cells on the same north-up CRS, the whole source total otherwise. |
-| `sar.orbit_consistency` | `--check-orbit` | STAC Items with different `sat:orbit_state` or `sat:relative_orbit`. An Item that states neither is not-run. |
-| `rs.baseline_consistency` | `--check-baseline` | Sentinel-2 STAC Items on both sides of processing baseline 04.00 (the `-0.1` BOA_ADD_OFFSET), read from `s2:processing_baseline` or reflectance band offsets. Dates are never used: reprocessing gives old acquisitions new baselines. |
+| `sar.orbit_consistency` | `--check-orbit`, `--orbit-direction`, `--relative-orbit` | STAC Items with different `sat:orbit_state` or `sat:relative_orbit`. `--orbit-direction ascending\|descending` requires every Item to have that direction instead, and `--relative-orbit N\|any` that relative orbit, or any; each also enables the check, and a declared value can judge a single Item. An Item that does not state what the rule needs is not-run. |
+| `rs.baseline_consistency` | `--check-baseline`, `--baseline-rule` | Sentinel-2 STAC Items on both sides of processing baseline 04.00 (the `-0.1` BOA_ADD_OFFSET), read from `s2:processing_baseline` or reflectance band offsets. Dates are never used: reprocessing gives old acquisitions new baselines. `--baseline-rule` is `same-side` (that rule, the default), `04.00-or-later` or `before-04.00` (every Item on that side); it also enables the check. |
 | `geoai.spatial_leakage` | `--train-split FILE --test-split FILE` (`--leakage-buffer-m`) | A test feature that intersects a training feature or lies within the buffer, measured in metres (a local azimuthal equidistant projection unless the training CRS is projected in metres). With no buffer, tightly interleaved splits warn. |
 
 ```bash
@@ -27,6 +27,8 @@ python -m terraproof check stations.gpkg --check-area-of-use --aoi study_area.gp
 python -m terraproof check test.gpkg --train-split train.gpkg --test-split test.gpkg --leakage-buffer-m 500
 python -m terraproof check pop_100m.tif --mass-source pop_10m.tif
 python -m terraproof check s1_2024-01-10.json s1_2024-01-22.json --check-orbit
+python -m terraproof check s1_*.json --orbit-direction descending --relative-orbit any
+python -m terraproof check parcels_3857.gpkg --operation area --metric-basis geodesic
 ```
 
 `inspect FILE --layer NAME` (MCP: `layer`) selects a layer of a GeoPackage; the report lists every

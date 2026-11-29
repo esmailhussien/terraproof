@@ -182,7 +182,9 @@ compares multiple positional datasets with the first; it does not reproject them
 operation, and for Web Mercator (EPSG:3857), whose scale grows with latitude. It passes
 only a projected horizontal CRS (including a compound CRS whose
 horizontal part is projected) in metre- **or foot-based** units, and warns when the
-units cannot be confirmed. The last command
+units cannot be confirmed. With `--metric-basis geodesic` (the measurement is made on the
+ellipsoid) it instead passes any CRS that defines an ellipsoid; it does not check the measured
+values. The last command
 is an intentional negative preflight, not a recipe for a geographic buffer.
 
 Projection distortion, unit conversion in your arithmetic, axis order, control

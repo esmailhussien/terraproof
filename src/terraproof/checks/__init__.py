@@ -91,7 +91,11 @@ def run_checks(
     mass_source: dict | None = None,
     mass_rtol: float | None = None,
     check_orbit: bool = False,
+    orbit_direction: str | None = None,
+    relative_orbit: int | str | None = None,
     check_baseline: bool = False,
+    baseline_rule: str | None = None,
+    metric_basis: str | None = None,
     train_split: dict | None = None,
     test_split: dict | None = None,
     leakage_buffer_m: float | None = None,
@@ -104,8 +108,10 @@ def run_checks(
     single `summary_*` arguments are one more entry.
 
     Opt-in screens: `check_area_of_use` (or an `aoi` dataset) for crs.area_of_use, `topology` for
-    geometry.duplicates/overlaps, `check_orbit` and `check_baseline` across the STAC items, `mass_source`
-    for raster.mass_conservation, and `train_split`/`test_split` for geoai.spatial_leakage."""
+    geometry.duplicates/overlaps, `check_orbit` (or a declared `orbit_direction`/`relative_orbit`) and
+    `check_baseline` (or a declared `baseline_rule`) across the STAC items, `mass_source` for
+    raster.mass_conservation, and `train_split`/`test_split` for geoai.spatial_leakage. `metric_basis="geodesic"`
+    declares that `operation` is measured on the ellipsoid rather than in the stored CRS."""
     if output_form not in (None, "validity-mask"):
         raise ValueError(f"unknown output_form {output_form!r}; the only declared form is validity-mask")
     valid_value = (1.0 if output_valid_value is None else float(output_valid_value)) if output_form else None
@@ -121,7 +127,7 @@ def run_checks(
     if len(georeferenced) >= 2:
         results += crs.check_consistent(georeferenced)
     if operation:
-        results += crs.check_metric_operation(georeferenced, operation)
+        results += crs.check_metric_operation(georeferenced, operation, metric_basis)
     if check_area_of_use or aoi is not None:
         results += crs.check_area_of_use(georeferenced, aoi=aoi)
 
@@ -165,8 +171,8 @@ def run_checks(
                                                                valid_value=valid_value)
     if time_range is not None:
         results += rs_processing.check_temporal_scope(stac_items, time_range)
-    if check_baseline:
-        results += rs_processing.check_baseline_consistency(stac_items)
+    if check_baseline or baseline_rule is not None:
+        results += rs_processing.check_baseline_consistency(stac_items, baseline_rule)
 
     if stack_reduction is not None or stack:
         for dataset in inputs:
@@ -226,8 +232,8 @@ def run_checks(
         for dataset in rasters:
             results += sar_filter_checks.check_filter_domain(dataset, sar_filter_source, sar_filter, sar_filter_size,
                                                              sar_expect)
-    if check_orbit:
-        results += sar.check_orbit_consistency(stac_items)
+    if check_orbit or orbit_direction is not None or relative_orbit is not None:
+        results += sar.check_orbit_consistency(stac_items, orbit_direction, relative_orbit)
     if train_split is not None or test_split is not None:
         results += geoai.check_spatial_leakage(train_split, test_split, min_buffer_m=leakage_buffer_m)
 

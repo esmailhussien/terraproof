@@ -22,7 +22,7 @@ PARAMETERS = FILE_PARAMETERS | set('operation resampling categorical expect enco
     'categorical_source sar_filter sar_filter_size sar_filter_source stack_times stack_window '
     'output_form output_valid_value slope_unit summary_key summary_statistic summary_source summary_unit '
     'summary_feature summary_mask summaries check_area_of_use topology mass_rtol check_orbit check_baseline '
-    'leakage_buffer_m'.split())
+    'leakage_buffer_m orbit_direction relative_orbit baseline_rule metric_basis'.split())
 SUMMARY_FIELDS = ('key', 'statistic', 'source', 'unit', 'feature', 'mask', 'codes', 'mask_codes', 'scale', 'offset')
 LIST_FILE_PARAMETERS = ('stack', 'vertical_sources', 'support_sources')
 
@@ -192,7 +192,8 @@ def _missing_bindings(check, values):
         'crs.area_of_use': [] if values.get('aoi') else ['check_area_of_use'],
         'geometry.duplicates': ['topology'], 'geometry.overlaps': ['topology'],
         'raster.mass_conservation': ['mass_source'],
-        'rs.baseline_consistency': ['check_baseline'], 'sar.orbit_consistency': ['check_orbit'],
+        'rs.baseline_consistency': [] if values.get('baseline_rule') else ['check_baseline'],
+        'sar.orbit_consistency': [] if values.get('orbit_direction') or values.get('relative_orbit') else ['check_orbit'],
         'geoai.spatial_leakage': ['train_split', 'test_split'],
         **{f'bathymetry.{name}': ['bathymetry'] for name in ('vertical_reference', 'reference_agreement', 'coverage',
                                                             'holdout_independence', 'repeatability')},
