@@ -162,20 +162,136 @@ def _skill_copies(skill: Skill, destination: Path) -> list[Write]:
     return writes
 
 
-def _footer(with_mcp: bool, command: list[str]) -> str:
+def _footer(with_mcp: bool, command: list[str], with_hooks: bool = False) -> str:
     check = "`python -m terraproof check <outputs>`"
     if with_mcp:
         check += f" or the `run_checks` tool of the `{SERVER_NAME}` MCP server (`{' '.join(command)}`)"
+    hook = ""
+    if with_hooks:
+        hook = (f"\n\nDeclare your deliverables in the project file (`terraproof.toml` or `terraproof.json` in the "
+                f"project root) and run `python {HOOK_PATH}` before you report the task done: it runs "
+                "`python -m terraproof verify` on that file and exits 2 when a deliverable failed or is incomplete, "
+                "or the file is invalid.")
     return (
         "### Verify before you claim a result\n\n"
         "Run the Terraproof checks on your geospatial outputs and report the grade they give: "
         f"{check}. A passing grade covers the data path and the checks that ran; it is not a "
-        "certification of survey, engineering, legal, or safety fitness."
+        f"certification of survey, engineering, legal, or safety fitness.{hook}"
     )
 
 
+# --- verification hook ------------------------------------------------------------
+
+HOOK_PATH = ".terraproof/verify_hook.py"
+HOOK_TIMEOUT_S = 600
+HOOK_SCRIPT = '''#!/usr/bin/env python3
+"""Terraproof verification hook, written by `python -m terraproof.install --with-hooks`.
+
+Runs `python -m terraproof verify` on the project file (terraproof.toml, else terraproof.json) in the
+project root, the folder that holds this script's `.terraproof` folder. As a Claude Code Stop hook it
+reads the hook input (JSON) from stdin, and only exit 2 blocks stopping:
+
+- no project file, or `stop_hook_active` true (Claude is already continuing because of this hook): exit 0;
+- verify exit 0 (verified or checks passed): exit 0;
+- verify exit 2 (review required): exit 0, with the summary on stderr;
+- verify exit 3 (failed, incomplete or missing outputs), 1 (invalid project file) or any other: exit 2,
+  with the summary on stderr for Claude to act on.
+
+Run by hand (stdin a terminal), it behaves the same. Generated file: rerun the installer to replace it.
+"""
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+INTERPRETER = {interpreter!r}
+FILENAMES = ("terraproof.toml", "terraproof.json")
+
+
+def hook_input() -> dict:
+    if sys.stdin is None or sys.stdin.isatty():
+        return {{}}
+    try:
+        data = json.loads(sys.stdin.read() or "{{}}")
+    except ValueError:
+        return {{}}
+    return data if isinstance(data, dict) else {{}}
+
+
+def main() -> int:
+    if hasattr(sys.stderr, "reconfigure"):
+        sys.stderr.reconfigure(errors="replace")
+    if hook_input().get("stop_hook_active") is True:
+        return 0
+    project = next((ROOT / name for name in FILENAMES if (ROOT / name).is_file()), None)
+    if project is None:
+        return 0
+    command = INTERPRETER if Path(INTERPRETER[0]).is_file() else [sys.executable]
+    completed = subprocess.run([*command, "-m", "terraproof", "verify", str(project)], cwd=ROOT,
+                               capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
+                               env={{**os.environ, "PYTHONIOENCODING": "utf-8"}})
+    summary = (completed.stdout + completed.stderr).strip()
+    if completed.returncode == 0:
+        return 0
+    if completed.returncode == 2:
+        sys.stderr.write(f"Terraproof verify: review required for {{project.name}}.\\n{{summary}}\\n")
+        return 0
+    sys.stderr.write(f"Terraproof verify did not pass for {{project.name}} (exit {{completed.returncode}}). Correct "
+                     f"the deliverables and verify again, or report what remains unresolved.\\n{{summary}}\\n")
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+'''
+
+
+def _claude_stop_hook(target: Path, python: str) -> Write:
+    """Merge the Terraproof Stop hook into `.claude/settings.json`, keeping every other setting and hook.
+
+    Hooks: https://code.claude.com/docs/en/hooks (`hooks.Stop` holds matcher groups whose `hooks` are
+    `{"type": "command", "command", "timeout"}`; exit 2 blocks stopping and feeds stderr to Claude; the
+    input's `stop_hook_active` is true when Claude is already continuing because of a Stop hook).
+    """
+    path = target / ".claude" / "settings.json"
+    document: dict = {}
+    if path.is_file():
+        try:
+            document = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise InstallError(f"cannot merge into {path}: {exc}") from exc
+        if not isinstance(document, dict):
+            raise InstallError(f"cannot merge into {path}: the file does not hold a JSON object")
+    hooks = document.setdefault("hooks", {})
+    if not isinstance(hooks, dict) or not isinstance(hooks.setdefault("Stop", []), list):
+        raise InstallError(f"cannot merge into {path}: 'hooks' is not an object or 'hooks.Stop' is not a list")
+
+    def ours(group) -> bool:
+        entries = group.get("hooks") if isinstance(group, dict) else None
+        return isinstance(entries, list) and any(isinstance(h, dict) and HOOK_PATH in str(h.get("command", ""))
+                                                 for h in entries)
+
+    command = f'"{python}" "$CLAUDE_PROJECT_DIR/{HOOK_PATH}"'
+    hooks["Stop"] = [group for group in hooks["Stop"] if not ours(group)] + [
+        {"hooks": [{"type": "command", "command": command, "timeout": HOOK_TIMEOUT_S}]}]
+    return Write(path, (json.dumps(document, indent=2, ensure_ascii=False) + "\n").encode("utf-8"), "hooks.Stop")
+
+
+def _hook_writes(target: Path, command: list[str], *, claude: bool = False) -> list[Write]:
+    """The hook script, and for Claude Code its Stop hook. `command` is the MCP command; its Python and flags
+    (everything before `-m terraproof.mcp`) run `terraproof verify`."""
+    interpreter = command[:-2]
+    writes = [Write(target / HOOK_PATH, HOOK_SCRIPT.format(interpreter=interpreter).encode("utf-8"),
+                    "verification hook")]
+    if claude:
+        writes.append(_claude_stop_hook(target, interpreter[0]))
+    return writes
+
+
 def _index_block(skills: list[Skill], *, agent: str, skills_dir: str, with_mcp: bool,
-                 command: list[str]) -> str:
+                 command: list[str], with_hooks: bool = False) -> str:
     lines = [
         "## Terraproof skills",
         "",
@@ -198,11 +314,12 @@ def _index_block(skills: list[Skill], *, agent: str, skills_dir: str, with_mcp: 
         if skill.checks:
             lines.append("- Checks: " + ", ".join(f"`{check}`" for check in skill.checks))
         lines.append("")
-    lines += [_footer(with_mcp, command), ""]
+    lines += [_footer(with_mcp, command, with_hooks), ""]
     return "\n".join(lines)
 
 
-def _inline_block(skills: list[Skill], *, agent: str, with_mcp: bool, command: list[str]) -> str:
+def _inline_block(skills: list[Skill], *, agent: str, with_mcp: bool, command: list[str],
+                  with_hooks: bool = False) -> str:
     lines = [
         "## Terraproof skills",
         "",
@@ -213,7 +330,7 @@ def _inline_block(skills: list[Skill], *, agent: str, with_mcp: bool, command: l
     ]
     for skill in skills:
         lines += [f"### {skill.name}", "", skill.explanation, "", _demote_headings(skill.body.strip()), ""]
-    lines += [_footer(with_mcp, command), ""]
+    lines += [_footer(with_mcp, command, with_hooks), ""]
     return "\n".join(lines)
 
 
@@ -237,13 +354,15 @@ def _demote_headings(body: str, levels: int = 2) -> str:
 
 # --- agents -----------------------------------------------------------------------
 
-def plan_claude(target: Path, skills: list[Skill], *, with_mcp: bool, command: list[str]) -> list[Write]:
+def plan_claude(target: Path, skills: list[Skill], *, with_mcp: bool, command: list[str],
+                with_hooks: bool = False) -> list[Write]:
     """Claude Code project skills and project MCP servers.
 
     Skills: https://code.claude.com/docs/en/skills (`<project>/.claude/skills/<name>/SKILL.md`,
     supporting files alongside).
     MCP: https://code.claude.com/docs/en/mcp (`<project>/.mcp.json`, `mcpServers` entry with
     `type`, `command`, `args`).
+    Hooks (`with_hooks`): a Stop hook in `.claude/settings.json` that runs the verification hook script.
     """
     writes: list[Write] = []
     for skill in skills:
@@ -251,10 +370,13 @@ def plan_claude(target: Path, skills: list[Skill], *, with_mcp: bool, command: l
     if with_mcp:
         entry = {"type": "stdio", "command": command[0], "args": command[1:]}
         writes.append(_json_servers(target / ".mcp.json", "mcpServers", SERVER_NAME, entry))
+    if with_hooks:
+        writes += _hook_writes(target, command, claude=True)
     return writes
 
 
-def plan_cursor(target: Path, skills: list[Skill], *, with_mcp: bool, command: list[str]) -> list[Write]:
+def plan_cursor(target: Path, skills: list[Skill], *, with_mcp: bool, command: list[str],
+                with_hooks: bool = False) -> list[Write]:
     """Cursor project rules and project MCP servers.
 
     Rules: https://cursor.com/docs/rules (`.cursor/rules/<name>.mdc`, frontmatter
@@ -284,7 +406,8 @@ def plan_cursor(target: Path, skills: list[Skill], *, with_mcp: bool, command: l
     return writes
 
 
-def plan_codex(target: Path, skills: list[Skill], *, with_mcp: bool, command: list[str]) -> list[Write]:
+def plan_codex(target: Path, skills: list[Skill], *, with_mcp: bool, command: list[str],
+               with_hooks: bool = False) -> list[Write]:
     """Codex project instructions, project skills, and project MCP servers.
 
     AGENTS.md: https://learn.chatgpt.com/docs/agent-configuration/agents-md (project root).
@@ -296,14 +419,18 @@ def plan_codex(target: Path, skills: list[Skill], *, with_mcp: bool, command: li
     writes: list[Write] = []
     for skill in skills:
         writes += _skill_copies(skill, target / ".agents" / "skills" / skill.name)
-    block = _index_block(skills, agent="codex", skills_dir=".agents/skills", with_mcp=with_mcp, command=command)
+    block = _index_block(skills, agent="codex", skills_dir=".agents/skills", with_mcp=with_mcp, command=command,
+                         with_hooks=with_hooks)
     writes.append(_markdown_section(target / "AGENTS.md", block, agent="codex"))
     if with_mcp:
         writes.append(_toml_servers(target / ".codex" / "config.toml", SERVER_NAME, command[0], command[1:]))
+    if with_hooks:
+        writes += _hook_writes(target, command)
     return writes
 
 
-def plan_antigravity(target: Path, skills: list[Skill], *, with_mcp: bool, command: list[str]) -> list[Write]:
+def plan_antigravity(target: Path, skills: list[Skill], *, with_mcp: bool, command: list[str],
+                     with_hooks: bool = False) -> list[Write]:
     """Antigravity workspace rules, workspace skills, and workspace MCP servers.
 
     Rules: https://antigravity.google/docs/rules (`AGENTS.md` in the workspace root).
@@ -314,15 +441,19 @@ def plan_antigravity(target: Path, skills: list[Skill], *, with_mcp: bool, comma
     writes: list[Write] = []
     for skill in skills:
         writes += _skill_copies(skill, target / ".agents" / "skills" / skill.name)
-    block = _index_block(skills, agent="antigravity", skills_dir=".agents/skills", with_mcp=with_mcp, command=command)
+    block = _index_block(skills, agent="antigravity", skills_dir=".agents/skills", with_mcp=with_mcp, command=command,
+                         with_hooks=with_hooks)
     writes.append(_markdown_section(target / "AGENTS.md", block, agent="antigravity"))
     if with_mcp:
         entry = {"command": command[0], "args": command[1:]}
         writes.append(_json_servers(target / ".agents" / "mcp_config.json", "mcpServers", SERVER_NAME, entry))
+    if with_hooks:
+        writes += _hook_writes(target, command)
     return writes
 
 
-def plan_gemini(target: Path, skills: list[Skill], *, with_mcp: bool, command: list[str]) -> list[Write]:
+def plan_gemini(target: Path, skills: list[Skill], *, with_mcp: bool, command: list[str],
+                with_hooks: bool = False) -> list[Write]:
     """Gemini CLI project context and project MCP servers.
 
     Context file: https://github.com/google-gemini/gemini-cli/blob/main/docs/reference/configuration.md
@@ -332,15 +463,19 @@ def plan_gemini(target: Path, skills: list[Skill], *, with_mcp: bool, command: l
     is written into the context file itself.
     """
     writes: list[Write] = []
-    block = _inline_block(skills, agent="gemini", with_mcp=with_mcp, command=command)
+    block = _inline_block(skills, agent="gemini", with_mcp=with_mcp, command=command,
+                          with_hooks=with_hooks)
     writes.append(_markdown_section(target / "GEMINI.md", block, agent="gemini"))
     if with_mcp:
         entry = {"command": command[0], "args": command[1:]}
         writes.append(_json_servers(target / ".gemini" / "settings.json", "mcpServers", SERVER_NAME, entry))
+    if with_hooks:
+        writes += _hook_writes(target, command)
     return writes
 
 
-def plan_copilot(target: Path, skills: list[Skill], *, with_mcp: bool, command: list[str]) -> list[Write]:
+def plan_copilot(target: Path, skills: list[Skill], *, with_mcp: bool, command: list[str],
+                 with_hooks: bool = False) -> list[Write]:
     """GitHub Copilot repository instructions and VS Code MCP servers.
 
     Instructions: https://code.visualstudio.com/docs/agent-customization/custom-instructions
@@ -370,7 +505,8 @@ def plan_copilot(target: Path, skills: list[Skill], *, with_mcp: bool, command: 
     return writes
 
 
-def plan_opencode(target: Path, skills: list[Skill], *, with_mcp: bool, command: list[str]) -> list[Write]:
+def plan_opencode(target: Path, skills: list[Skill], *, with_mcp: bool, command: list[str],
+                  with_hooks: bool = False) -> list[Write]:
     """OpenCode project rules and project MCP servers.
 
     AGENTS.md: https://opencode.ai/docs/rules (project root).
@@ -378,14 +514,21 @@ def plan_opencode(target: Path, skills: list[Skill], *, with_mcp: bool, command:
     `type: "local"`, `command` as an argument array, `enabled`).
     """
     writes: list[Write] = []
-    block = _inline_block(skills, agent="opencode", with_mcp=with_mcp, command=command)
+    block = _inline_block(skills, agent="opencode", with_mcp=with_mcp, command=command,
+                          with_hooks=with_hooks)
     writes.append(_markdown_section(target / "AGENTS.md", block, agent="opencode"))
     if with_mcp:
         entry = {"type": "local", "command": list(command), "enabled": True}
         writes.append(_json_servers(target / "opencode.json", "mcp", SERVER_NAME, entry,
                                     schema="https://opencode.ai/config.json"))
+    if with_hooks:
+        writes += _hook_writes(target, command)
     return writes
 
+
+# Agents whose installed files tell the agent to run the hook script (Claude Code runs it as a Stop hook).
+# Cursor rules and Copilot instructions carry no Terraproof footer, so the script would go unannounced.
+HOOK_AGENTS = ("antigravity", "claude", "codex", "gemini", "opencode")
 
 PLANNERS = {
     "antigravity": plan_antigravity,
