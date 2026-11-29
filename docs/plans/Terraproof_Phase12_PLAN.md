@@ -1,6 +1,6 @@
 # Terraproof Phase 12 plan: measure the checks added in PR #47 on sealed real data
 
-> Status: **registered 2026-11-29, before any case exists. Measured once (2026-11-29): 1 false assurance, 4 of 8 families met their bars; the release rule is not met. No release. The routes it exposed are fixed (§8); T1 measured once (2026-11-29): 0 false assurance, 0 false alarms, 5 of 8 families met their bars (6 needed); the release rule is not met. No release (§10). T2 measured once (2026-11-30): 6 of 8 families met their bars, but 1 false assurance (bathymetry); the release rule is not met. No release (§12).** It follows [Phase 11](Terraproof_Phase11_PLAN.md) and PR #47 (merge `ea491f7`).
+> Status: **registered 2026-11-29, before any case exists. Measured once (2026-11-29): 1 false assurance, 4 of 8 families met their bars; the release rule is not met. No release. The routes it exposed are fixed (§8); T1 measured once (2026-11-29): 0 false assurance, 0 false alarms, 5 of 8 families met their bars (6 needed); the release rule is not met. No release (§10). T2 measured once (2026-11-30): 6 of 8 families met their bars, but 1 false assurance (bathymetry), since fixed; the release rule is not met. No release (§12). Next: a fresh set, T3.** It follows [Phase 11](Terraproof_Phase11_PLAN.md) and PR #47 (merge `ea491f7`).
 
 ## 1. Why
 
@@ -140,7 +140,8 @@ What each miss shows (read after scoring; T1 is now spent):
 
 ## 12. T2 result (one run, 2026-11-30)
 
-Report: `D:\AgentLayer-t2-runeport.json` (local). Product `375ada8`; mapping `e8f2591`.
+Report: `D:\AgentLayer-t2-run
+eport.json` (local). Product `375ada8`; mapping `e8f2591`.
 
 | Family | Wrong caught | Correct accepted | False assurance | False alarm | Not covered | Bars |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -156,7 +157,7 @@ Report: `D:\AgentLayer-t2-runeport.json` (local). Product `375ada8`; mapping `e
 
 **Reading (§5): any false assurance → fix that route first, then a fresh set. No release.** Six families met their bars and there was no false alarm; the multi-source mass check and the drying-sounding fix held.
 
-- **False assurance, bathymetry:** a map referenced to NAVD88 but delivered as MLLW was 0.96 m too deep everywhere. Every point stayed within the stated a + b x depth tolerance (1.0 m + 5 %), so every target check passed (the report grade stayed `review-required`). The facts also required the median residual within 0.3 m; the audit has no median limit, and the mapping did not substitute the mean-bias limit for it. Route to fix: a `max_abs_median_error_m` limit.
+- **False assurance, bathymetry:** a map referenced to NAVD88 but delivered as MLLW was 0.96 m too deep everywhere. Every point stayed within the stated a + b x depth tolerance (1.0 m + 5 %), so every target check passed (the report grade stayed `review-required`). The facts also required the median residual within 0.3 m; the audit has no median limit, and the mapping did not substitute the mean-bias limit for it. Fixed after the run (`b452165`): an optional `max_abs_median_error_m` limit fails a map whose median residual exceeds it. Per §5 it is measured only on a fresh set (T3).
 - **Web Mercator:** areas and lengths in vector layers were judged correctly by `geometry.metric_values`; buffers built from a selected subset of features and areas of raster cells above a threshold could not be declared (5 cases not covered).
 
 ## 13. Order
