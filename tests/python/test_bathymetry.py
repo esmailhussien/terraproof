@@ -278,3 +278,18 @@ def test_per_point_vertical_accuracy_share_overall_and_by_depth_band(audit, smal
     path.write_text(json.dumps(config), encoding="utf-8")
     assert main(["check", raster, "--bathymetry", str(path)]) == 1
     assert "min_within_fraction needs" in capsys.readouterr().err
+
+
+def test_drying_soundings_above_the_datum_are_measurements_not_invalid_records(audit, small_raster, capsys):
+    config, _, depths, centres, write_points, run = audit
+    drying = depths.copy()
+    drying[0, 0] = -0.6  # a sounding 0.6 m above the datum, as on a tidal flat
+    config["reference"]["path"] = write_points("drying.gpkg", centres, drying.ravel(), ["test"] * 4)
+    config["limits"].update(max_abs_error_m=0.5, max_error_depth_fraction=0.05, min_within_fraction=0.75)
+    raster = small_raster("drying_map.tif", drying)
+    exit_code, checks, _ = run(raster, capsys)
+    coverage = checks["coverage"]
+    assert coverage["evidence"]["invalid_reference_records"] == 0
+    assert coverage["evidence"]["reference_cells"] == 4 and coverage["status"] == "pass"
+    assert coverage["evidence"]["depth_bands"][0]["min_m"] == pytest.approx(-0.6)
+    assert checks["reference_agreement"]["status"] == "pass"

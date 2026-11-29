@@ -226,8 +226,11 @@ def _metrics(residual):
 
 
 def _within(residual, depths, limits):
-    """Whether each error agrees with the per-point vertical accuracy rule |error| <= a + b x depth."""
-    tolerance = limits.get("max_abs_error_m", 0.0) + limits.get("max_error_depth_fraction", 0.0) * depths
+    """Whether each error agrees with the per-point vertical accuracy rule |error| <= a + b x depth.
+
+    A drying sounding above the datum (negative depth) gets the depth-independent part only."""
+    tolerance = (limits.get("max_abs_error_m", 0.0)
+                 + limits.get("max_error_depth_fraction", 0.0) * np.maximum(depths, 0.0))
     return np.abs(residual) <= tolerance
 
 
@@ -235,10 +238,11 @@ def _reference_results(raster, config, reference_cells, values, invalid, evidenc
     limits = config["limits"]
     by_cell = {}
     for cell, depth in zip(reference_cells, values):
-        if cell is not None and np.isfinite(depth) and depth >= 0:
+        # A negative depth is a drying sounding above the datum: a measurement, not a malformed record.
+        if cell is not None and np.isfinite(depth):
             by_cell.setdefault(cell, []).append(depth)
     if not by_cell:
-        return [result(AGREEMENT, NOT_RUN, "No eligible nonnegative reference depths with usable coordinates.", **evidence),
+        return [result(AGREEMENT, NOT_RUN, "No eligible reference depths with usable coordinates.", **evidence),
                 result(COVERAGE, NOT_RUN, "No eligible reference cells to measure coverage.", **evidence)]
 
     locations = sorted(by_cell)
@@ -252,7 +256,8 @@ def _reference_results(raster, config, reference_cells, values, invalid, evidenc
     bands = []
     breaks = config["depth_breaks_m"]
     membership = np.searchsorted(breaks, depths, side="right")
-    for index, (lower, upper) in enumerate(zip([0.0, *breaks], [*breaks, None])):
+    # The first band also holds drying soundings, so it starts at the shallowest reference depth when below 0.
+    for index, (lower, upper) in enumerate(zip([min(0.0, float(depths.min())), *breaks], [*breaks, None])):
         group = membership == index
         usable = matched & group
         eligible = int(group.sum())
@@ -549,7 +554,7 @@ def check_bathymetry(dataset, config):
         except (InputError, pyogrio.errors.DataSourceError, pyogrio.errors.DataLayerError, ValueError, TypeError) as exc:
             return results + [result(AGREEMENT, NOT_RUN, f"Cannot compare reference points ({exc}).", **evidence),
                               result(COVERAGE, NOT_RUN, "Readable reference points and numeric depths are required.", **evidence)]
-        invalid = sum(cell is None or not np.isfinite(depth) or depth < 0 for cell, depth in zip(cells, values))
+        invalid = sum(cell is None or not np.isfinite(depth) for cell, depth in zip(cells, values))
         results.extend(_reference_results(raster, config, cells, values, invalid, evidence))
         if "training" in config:
             results.append(_holdout_result(raster, config, cells, attributes, reference_xy, evidence))

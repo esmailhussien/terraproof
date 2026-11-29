@@ -83,9 +83,11 @@ Supplying a manifest requires it to cover the audit file and all supplied operan
   sqrt(a² + (b x depth)²), which allows less; declare a and b for the rule you mean to apply.
   `vertical_accuracy` in the agreement evidence gives the share of matched cells that agree, overall and
   by depth band, and `min_within_fraction` (which needs a or b) fails the check below that share.
-- **Coverage.** Every cell represented by a valid, nonnegative reference depth counts, including cells
-  outside the raster and cells with NoData. Malformed reference records are counted separately. Depth
-  intervals are lower-inclusive and upper-exclusive with a final open-ended band. Optional coverage
+- **Coverage.** Every cell represented by a valid reference depth counts, including cells outside the
+  raster and cells with NoData. A negative depth is a drying sounding above the datum: it counts, falls in
+  the first depth band, and gets only the depth-independent part `a` of the accuracy rule. Records without
+  a usable location or a finite depth are counted separately. Depth intervals are lower-inclusive and
+  upper-exclusive with a final open-ended band. Optional coverage
   masks must share the horizontal grid and use `1` for included and `0` or NoData for excluded.
   Mask evidence is evaluated at reference cells. Coverage is a fraction of the reference sample.
 - **Holdout independence.** Independence means the reference measurements were not used to build the
