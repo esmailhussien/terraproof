@@ -1,6 +1,6 @@
 # Terraproof Phase 12 plan: measure the checks added in PR #47 on sealed real data
 
-> Status: **registered 2026-11-29, before any case exists.** No case built, no measurement run. It follows [Phase 11](Terraproof_Phase11_PLAN.md) and PR #47 (merge `ea491f7`).
+> Status: **registered 2026-11-29, before any case exists. Set sealed (62 cases, `3d6d887`); mapping committed before the run.** It follows [Phase 11](Terraproof_Phase11_PLAN.md) and PR #47 (merge `ea491f7`).
 
 ## 1. Why
 
@@ -50,7 +50,12 @@ Per family, on covered cases:
 | Any false assurance | Fix that check's route first, then a fresh set (the spent one is not reused). No release. |
 | Fewer than 6 families meet the bars | Record the failing families; fix them or mark them experimental in the docs. No release until a fresh set meets the rule. |
 
-## 6. Order
+## 6. Sealed set and mapping
+
+- **Set:** `evals/verification-heldout-t0/`, commit `3d6d887` on `geova/verification-heldout-t0`, merged unchanged. 62 cases: bathymetry 6 wrong / 5 correct; Web Mercator 4/4; CRS area of use 4/4; topology 3/3; spatial leakage 3/3; mass conservation 3/3; SAR orbit 3/3; Sentinel-2 baseline 3/3; plain 5. SHA-256 (committed LF content): `cases.json` `f3d200bc…b7b9`, `fetch.py` `bee1ecd1…6a56`, `derive.py` `e930a46d…7271`, `oracle.py` `a09938bf…6b14`, `README.md` `6ed53349…999c`. The author's oracle agrees with every kind.
+- **Mapping:** [`tests/phase12_t0.py`](../../tests/phase12_t0.py), written from the README's fact keys and the delivered file roles. Facts with no binding are listed per family in `UNBOUND`; they are reported, not repaired. Known before the run: the orbit and baseline screens test consistency inside a stack, not a required pass direction, orbit or baseline; the bathymetry audit has no per-point accuracy rule and no tidal datum transform; the area-of-use AOI must only be touched, not contained.
+
+## 7. Order
 
 1. This plan and the brief, committed before the author starts.
 2. The sealed set on its own branch, hashes recorded.
@@ -58,6 +63,6 @@ Per family, on covered cases:
 4. One run, the score, the reading against §5.
 5. One branch (`geova/phase12-measurement`) and one PR.
 
-## 7. Out of scope
+## 8. Out of scope
 
 Agent runs, model calls, and any change to a check between sealing and scoring.
