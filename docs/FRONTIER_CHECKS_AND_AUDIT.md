@@ -1,0 +1,89 @@
+# Opt-in screens, `audit`, `lint`, and HTML reports
+
+These commands and checks need no source to compare an output with. They screen what a file says
+about itself (its CRS, bounds, topology, STAC metadata) or what several files say together. They do
+not verify how an output was derived; for that, declare its sources and goal (see
+[project verification](PROJECT_VERIFICATION.md)).
+
+## Opt-in checks
+
+Each check runs only when its argument is given, on `check` and on the MCP tool `run_checks`
+(same argument names, with underscores). In a project file or contract, the argument is the
+binding.
+
+| Check | Argument | Fails on |
+|---|---|---|
+| `crs.metric_operation` | `--operation` | A geographic or geocentric CRS, and Web Mercator (`EPSG:3857`): its metre units hide a scale of sec(latitude), so the evidence gives the distance and area error at the data's latitude. |
+| `crs.area_of_use` | `--check-area-of-use`, or `--aoi FILE` | Bounds collapsed at Null Island (0, 0), degree bounds outside [-180, 180] x [-90, 90], bounds wholly outside the CRS's declared area of use (with a hint when swapped latitude and longitude land inside it), or bounds that do not touch the AOI. Bounds that only extend past the area of use warn. |
+| `geometry.duplicates`, `geometry.overlaps` | `--topology` | Two topologically equal features (whatever their vertex order), and two polygons sharing a positive area. Shared edges pass; a layer without polygons gets no overlap check. |
+| `raster.mass_conservation` | `--mass-source FILE` (`--mass-rtol`, default 0.01) | An extensive raster (counts, emissions, volume per cell) whose total differs from its source's: area-weighted over the output's valid cells on the same north-up CRS, the whole source total otherwise. |
+| `sar.orbit_consistency` | `--check-orbit` | STAC Items with different `sat:orbit_state` or `sat:relative_orbit`. An Item that states neither is not-run. |
+| `rs.baseline_consistency` | `--check-baseline` | Sentinel-2 STAC Items on both sides of processing baseline 04.00 (the `-0.1` BOA_ADD_OFFSET), read from `s2:processing_baseline` or reflectance band offsets. Dates are never used: reprocessing gives old acquisitions new baselines. |
+| `geoai.spatial_leakage` | `--train-split FILE --test-split FILE` (`--leakage-buffer-m`) | A test feature that intersects a training feature or lies within the buffer, measured in metres (a local azimuthal equidistant projection unless the training CRS is projected in metres). With no buffer, tightly interleaved splits warn. |
+
+```bash
+python -m terraproof check parcels_3857.gpkg --operation area
+python -m terraproof check stations.gpkg --check-area-of-use --aoi study_area.gpkg
+python -m terraproof check test.gpkg --train-split train.gpkg --test-split test.gpkg --leakage-buffer-m 500
+python -m terraproof check pop_100m.tif --mass-source pop_10m.tif
+python -m terraproof check s1_2024-01-10.json s1_2024-01-22.json --check-orbit
+```
+
+`inspect FILE --layer NAME` (MCP: `layer`) selects a layer of a GeoPackage; the report lists every
+layer in `layers`. Vector layers are read in chunks.
+
+## `audit`
+
+```bash
+python -m terraproof audit outputs/ --operation area --format html --out audit.html
+```
+
+`audit` finds rasters, vectors, STAC Items and Python scripts under the paths, in a fixed order, and
+skips environments, caches and VCS folders. A plain `.json` file is taken only when it is a STAC Item
+or named explicitly. Each dataset gets the checks that apply to it alone, with `crs.area_of_use`;
+files are compared only when they say they belong together:
+
+- two or more Sentinel-2 Items: `rs.baseline_consistency`;
+- two or more Sentinel-1 or SAR Items: `sar.orbit_consistency`;
+- vectors in one folder whose names differ only by `train` and `test`: `geoai.spatial_leakage`;
+- Python scripts: the `lint` scan, reported as `lint.static_analysis` (`--no-lint` skips it).
+
+An unreadable file fails `audit.discovery`; files past `--max-files` (default 200) are not-run. The
+report is the usual evidence report, so it is never decision-grade: nothing was declared.
+
+## `lint`
+
+```bash
+python -m terraproof lint scripts/ --format md
+```
+
+`lint` parses Python files with `ast`; it never imports or runs them. Its rules are heuristics on
+names and literals, so a finding is a line to review, and a clean scan does not show a script is
+correct. Exit 0 clean, 2 warnings, 3 errors.
+
+| Rule | Severity | Flags |
+|---|---|---|
+| `TP001` | error | `.area`, `.length`, `.buffer()` or `.distance()` on data set to EPSG:4326 or EPSG:3857 |
+| `TP002` | error | Bilinear, cubic, average or Lanczos resampling of data named as classes, QA or masks |
+| `TP003` | warning | `set_crs(..., allow_override=True)`, which relabels coordinates without transforming them |
+| `TP004` | error | `mean()` of data named as decibels |
+| `TP005` | error | A URL literal with a signature, token or key in its query, or with credentials |
+
+## HTML reports
+
+`check`, `preflight` and `audit` take `--format html` (with `--lang en` or `--lang ar`). The file
+is self-contained: it loads nothing from the network, and identical reports give identical bytes.
+It shows the grade, the depth of what was checked (derivation checked against declared sources,
+output-only checks, or action required), the coverage, a map of the WGS 84 bounds and leaked test
+points the checks report, a filterable check table with each check's evidence, the hashed inputs
+and tool versions. Arabic Markdown and HTML reports translate check messages and keep their numbers;
+the JSON report keeps the full English message.
+
+## Demo and CI
+
+`python -m terraproof demo --out-dir terraproof-demo` writes a small synthetic workspace with one
+mistake per file, audits it, and saves `audit_report.json`, `audit_en.html` and `audit_ar.html`.
+Nothing is downloaded.
+
+[`ci-audit-workflow.yml`](ci-audit-workflow.yml) is a GitHub Actions template that lints and audits
+a repository on every pull request and uploads the HTML report.
