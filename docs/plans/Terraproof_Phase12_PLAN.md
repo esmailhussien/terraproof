@@ -1,6 +1,6 @@
 # Terraproof Phase 12 plan: measure the checks added in PR #47 on sealed real data
 
-> Status: **registered 2026-11-29, before any case exists. Measured once (2026-11-29): 1 false assurance, 4 of 8 families met their bars; the release rule is not met. No release. The routes it exposed are fixed (§8); a fresh set (T1) is next.** It follows [Phase 11](Terraproof_Phase11_PLAN.md) and PR #47 (merge `ea491f7`).
+> Status: **registered 2026-11-29, before any case exists. Measured once (2026-11-29): 1 false assurance, 4 of 8 families met their bars; the release rule is not met. No release. The routes it exposed are fixed (§8); T1 registered before its cases exist (§9).** It follows [Phase 11](Terraproof_Phase11_PLAN.md) and PR #47 (merge `ea491f7`).
 
 ## 1. Why
 
@@ -96,7 +96,13 @@ Each fix follows a stated principle and is tested on synthetic fixtures only; th
 
 Verification: full suite 2187 passed, 6 skipped; router 0 scenarios failed; registry and repository validation pass. Per §5, these fixes are measured only on a fresh set.
 
-## 9. Order
+## 9. T1, registered 2026-11-29 before any case exists
+
+- **Same design as T0:** the same eight families and plain cases, the same minimum counts, the same bars and reading (§5), from an independent author who reads no `src/`, `evals/` (T0 included), `docs/plans/` or `skills/`, and runs no Terraproof. New places only; every T0 place and product is excluded.
+- **Mapping:** written from the T1 README's fact keys and committed before the run, as in §4. It maps facts to the bindings added in §8 where the facts state them (required pass direction or orbit, baseline side, a datum offset from stated tidal datums, an a + b x depth rule, a geodesic measurement basis); anything without a binding stays listed as uncovered.
+- **Product:** the checks as of commit `357908d`, unchanged between sealing and scoring.
+
+## 10. Order
 
 1. This plan and the brief, committed before the author starts.
 2. The sealed set on its own branch, hashes recorded.
@@ -104,6 +110,6 @@ Verification: full suite 2187 passed, 6 skipped; router 0 scenarios failed; regi
 4. One run, the score, the reading against §5.
 5. One branch (`geova/phase12-measurement`) and one PR.
 
-## 10. Out of scope
+## 11. Out of scope
 
 Agent runs, model calls, and any change to a check between sealing and scoring.
