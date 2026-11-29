@@ -101,6 +101,8 @@ Verification: full suite 2187 passed, 6 skipped; router 0 scenarios failed; regi
 - **Same design as T0:** the same eight families and plain cases, the same minimum counts, the same bars and reading (§5), from an independent author who reads no `src/`, `evals/` (T0 included), `docs/plans/` or `skills/`, and runs no Terraproof. New places only; every T0 place and product is excluded.
 - **Mapping:** written from the T1 README's fact keys and committed before the run, as in §4. It maps facts to the bindings added in §8 where the facts state them (required pass direction or orbit, baseline side, a datum offset from stated tidal datums, an a + b x depth rule, a geodesic measurement basis); anything without a binding stays listed as uncovered.
 - **Product:** the checks as of commit `357908d`, unchanged between sealing and scoring.
+- **Sealed (2026-11-29):** commit `4e48882` on `geova/verification-heldout-t1`, merged unchanged. 60 cases: bathymetry 6 wrong / 7 correct; Web Mercator 3/3; CRS area of use 4/3; topology 3/3; leakage 3/3; mass 3/3; SAR orbit 3/3; Sentinel-2 baseline 3/3; plain 4. SHA-256: `cases.json` `e5f9f08b…4f95`, `fetch.py` `63fa375a…e853`, `derive.py` `65f59255…5290`, `oracle.py` `f48b669b…9ec7`, `README.md` `747600d0…9935`. The author's oracle agrees with every kind.
+- **Mapping committed before the run:** [`tests/phase12_t1.py`](../../tests/phase12_t1.py). T1's facts name each Web Mercator result file and field, so that family also declares `geometry.metric_values` (an existing check that verifies delivered areas and buffers geodesically) and scores both checks; the measurement basis maps to `metric_basis: geodesic`. A mass case built from several source rasters is not covered: the check takes one source.
 
 ## 10. Order
 

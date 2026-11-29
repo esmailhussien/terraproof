@@ -189,9 +189,9 @@ def run(cache: Path, out: Path, report: Path) -> dict:
     return {"schema": "terraproof.phase12-t0/1", "rows": rows}
 
 
-def score(results: dict) -> dict:
+def score(results: dict, cases_path: Path = CASES) -> dict:
     """Read each case's kind only now, after every case ran."""
-    document = json.loads(CASES.read_text(encoding="utf-8"))
+    document = json.loads(cases_path.read_text(encoding="utf-8"))
     kinds = {c["id"]: c["kind"] for c in (document["cases"] if isinstance(document, dict) else document)}
     families: dict = {}
     for row in results["rows"]:
