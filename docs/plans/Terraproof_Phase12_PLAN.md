@@ -135,6 +135,9 @@ What each miss shows (read after scoring; T1 is now spent):
 - **Product before sealing:** the drying-sounding fix (`e99112d`) and one more, written by an implementation agent and reviewed before T2 is sealed: `raster.mass_conservation` takes several source rasters whose totals add up (a monthly total from daily rasters), done in `375ada8` and reviewed. The product is then frozen until T2 is scored.
 - **Mapping:** written from the T2 README's fact keys and committed before the run. It declares every fact that has a binding, including `report.summary_value` for numbers delivered only in a JSON report, whose source and statistic the facts state.
 
+- **Sealed (2026-11-30):** commit `5f8a827` on `geova/verification-heldout-t2`, merged unchanged. 66 cases: bathymetry 6 wrong / 5 correct; Web Mercator 4/5; CRS area of use 4/4; topology 3/3; leakage 3/3; mass 3/3; SAR orbit 4/4; Sentinel-2 baseline 4/4; plain 4. SHA-256: `cases.json` `f91d7393…da4f`, `fetch.py` `26bb99e4…2f3d`, `derive.py` `96ccd2c7…d699`, `oracle.py` `ae1d3c87…855b`, `README.md` `13453239…96f9`. The author's oracle agrees with every kind. The author's case IDs encode the kind (`-w`/`-c`); the mapping works per family and never reads an ID.
+- **Mapping committed before the run:** [`tests/phase12_t2.py`](../../tests/phase12_t2.py). For Web Mercator the scored target is `geometry.metric_values` alone: with the ground-measure basis the facts state, `crs.metric_operation` accepts any CRS with an ellipsoid and cannot judge a delivered value. Buffers built from a feature selection and raster areas above a threshold have no binding for the selection or threshold and are not covered.
+
 ## 12. Order
 
 1. This plan and the brief, committed before the author starts.
