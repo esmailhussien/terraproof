@@ -3,11 +3,11 @@
   "checks": {
     "bathymetry.vertical_reference": {
       "family": "bathymetry",
-      "description": "Declared vertical datums agree before units and positive directions are normalized."
+      "description": "Declared vertical datums agree, or differ by a declared offset of the output datum above the reference datum, before units and positive directions are normalized."
     },
     "bathymetry.reference_agreement": {
       "family": "bathymetry",
-      "description": "Depth raster samples are compared with held-out point depths and declared error limits."
+      "description": "Depth raster samples are compared with held-out point depths and declared error limits, including an optional per-point a + b x depth vertical accuracy share overall and by depth band."
     },
     "bathymetry.coverage": {
       "family": "bathymetry",
@@ -15,7 +15,7 @@
     },
     "bathymetry.holdout_independence": {
       "family": "bathymetry",
-      "description": "The training and holdout points are checked for shared raster cells and any declared group IDs."
+      "description": "Reference points that duplicate training points (same location within 0.01 m and same value) or share declared group IDs fail; shared raster cells are reported, not failed."
     },
     "bathymetry.repeatability": {
       "family": "bathymetry",

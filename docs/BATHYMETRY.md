@@ -24,10 +24,13 @@ python -m terraproof check outputs/depth.tif --bathymetry bathymetry.json --form
     "max_rmse_m": 1.2,
     "max_abs_bias_m": 0.5,
     "min_coverage": 0.6,
-    "min_band_coverage": 0.3
+    "min_band_coverage": 0.3,
+    "max_abs_error_m": 0.25,
+    "max_error_depth_fraction": 0.013,
+    "min_within_fraction": 0.95
   },
   "mask": "outputs/shallow_water.tif",
-  "training": {"path": "inputs/training.gpkg", "group_field": "survey_line"},
+  "training": {"path": "inputs/training.gpkg", "field": "depth_m", "group_field": "survey_line"},
   "repeat": {
     "path": "outputs/repeat_depth.tif",
     "max_abs_delta_m": 0.5,
@@ -54,23 +57,46 @@ Supplying a manifest requires it to cover the audit file and all supplied operan
 
 ## What the audit checks
 
-- **Vertical reference.** Use the same vertical EPSG identifier or local datum name for both datasets.
-  Units can be `m`, `ft` or `us-ft`. Set `positive` to `up` for elevations or `down` for depths.
-  Values are normalized to metres positive down. The audit checks the declaration against raster
-  band units and the embedded vertical CRS when present. Supply data already transformed to a common
-  datum. A shared text label is a declaration from the caller about the vertical reference.
+- **Vertical reference.** Use the same vertical EPSG identifier or local datum name for both datasets,
+  or declare the known offset between them (below). Units can be `m`, `ft` or `us-ft`. Set `positive`
+  to `up` for elevations or `down` for depths. Values are normalized to metres positive down. The audit
+  checks the declaration against raster band units and the embedded vertical CRS when present. A shared
+  text label is a declaration from the caller about the vertical reference.
+
+  When the datums differ, add `output_datum_above_reference_m` to `reference.vertical`: the height of the
+  output's vertical datum above the reference's datum, in metres. For example, where NAVD88 lies 0.58 m
+  above MLLW, a NAVD88 map checked against MLLW soundings declares `0.58`. Reference depths are then
+  converted to the output datum, `depth below output datum = depth below reference datum + h` (metres,
+  positive down; an elevation therefore drops by `h`), and the transform is in the evidence. Datums that
+  differ without it still fail. Declaring a nonzero offset between datums with the same name fails.
+
+  ```json
+  "vertical": {"datum": "MLLW", "unit": "m", "positive": "down", "output_datum_above_reference_m": 0.58}
+  ```
 - **Agreement.** Points are transformed horizontally onto the raster grid. Terraproof samples the
   containing pixel, applies band scale and offset, and uses the median reference depth when several
   valid measurements occupy one cell. Errors are prediction minus reference. The JSON report contains
   MAE, RMSE, bias and the 90th percentile absolute error overall and by depth band.
+  The optional per-point vertical accuracy rule, as in IHO S-44 total vertical uncertainty, takes
+  `max_abs_error_m` (a) and `max_error_depth_fraction` (b): a matched cell agrees when
+  |error| <= a + b x depth, with its median reference depth. S-44 itself combines the two terms as
+  sqrt(a² + (b x depth)²), which allows less; declare a and b for the rule you mean to apply.
+  `vertical_accuracy` in the agreement evidence gives the share of matched cells that agree, overall and
+  by depth band, and `min_within_fraction` (which needs a or b) fails the check below that share.
 - **Coverage.** Every cell represented by a valid, nonnegative reference depth counts, including cells
   outside the raster and cells with NoData. Malformed reference records are counted separately. Depth
   intervals are lower-inclusive and upper-exclusive with a final open-ended band. Optional coverage
   masks must share the horizontal grid and use `1` for included and `0` or NoData for excluded.
   Mask evidence is evaluated at reference cells. Coverage is a fraction of the reference sample.
-- **Holdout independence.** Optional training points are checked for shared raster cells and, when
-  both point datasets declare `group_field`, shared scalar group IDs such as survey lines or lidar tracks.
-  A pass describes the supplied cells and groups. Use a spatially designed holdout for broader inference.
+- **Holdout independence.** Independence means the reference measurements were not used to build the
+  map. A reference point fails it when a training point lies within 0.01 m of it (in metres in the raster
+  CRS; a geographic CRS uses 111,320 m per degree) and holds the same value (within 0.001 of the stored
+  unit). The value comes from `training.field`, or by default the training field named like the
+  reference `field`; with neither, location alone decides, and the evidence says so. When both point
+  datasets declare `group_field`, shared scalar group IDs such as survey lines or lidar tracks also fail.
+  Reference and training soundings that only share a raster cell, as soundings withheld from a dense
+  survey always do, are reported (count and share) but do not fail. A pass describes the supplied points
+  and groups. Use a spatially designed holdout for broader inference.
 - **Repeatability.** Provide a repeat raster with the same grid and vertical convention. The audit scans
   each valid mask, reports intersection divided by union and measures depth differences in the shared
   footprint. Record the inputs, settings and seeds separately if the repeat is intended as a reproducibility test.

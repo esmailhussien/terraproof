@@ -169,3 +169,112 @@ def test_project_file_declares_the_audit_and_reaches_its_goal(audit, small_raste
     assert main(["verify", str(project), "--format", "json"]) == 0
     row = json.loads(capsys.readouterr().out)["deliverables"][0]
     assert (row["status"], row["grade"]) == ("verified", "decision-grade")
+
+
+def test_soundings_withheld_from_a_dense_survey_share_cells_without_failing(audit, small_raster, capsys):
+    # Held-out soundings a few metres from their training neighbours share every 10 m cell, but none is a training point.
+    config, _, depths, centres, write_points, run = audit
+    neighbours = [(x + 3, y - 2) for x, y in centres]
+    config["training"] = {"path": write_points("dense_training.gpkg", neighbours, depths.ravel(), ["train"] * 4)}
+    _, checks, _ = run(small_raster("dense.tif", depths), capsys)
+    holdout = checks["holdout_independence"]
+    assert holdout["status"] == "pass", holdout["message"]
+    evidence = holdout["evidence"]
+    assert evidence["duplicate_points"] == 0 and evidence["shared_cells"] == 4 and evidence["shared_cell_share"] == 1.0
+    assert evidence["duplicate_tolerance_m"] == 0.01 and "shared cells alone" in holdout["message"]
+
+
+def test_a_reference_point_copied_from_training_fails_but_a_new_value_there_does_not(audit, small_raster, capsys):
+    config, _, depths, centres, write_points, run = audit
+    raster = small_raster("copied.tif", depths)
+    # Same location and same value: the reference sounding was used to build the map.
+    config["training"] = {"path": write_points("copy.gpkg", [centres[1], (500025, 4999995)], [7, 9], ["a", "b"])}
+    holdout = run(raster, capsys)[1]["holdout_independence"]
+    assert holdout["status"] == "fail" and holdout["evidence"]["duplicate_points"] == 1
+    assert holdout["evidence"]["duplicate_share"] == 0.25
+    assert holdout["evidence"]["duplicate_rule"] == "same location within 0.01 m and same value"
+    # A training point 5 cm away, or one at the same spot with another value, is not the same measurement.
+    config["training"] = {"path": write_points("near.gpkg", [(500015.05, 4999995), centres[2]], [7, 12.4], ["a", "b"])}
+    holdout = run(raster, capsys)[1]["holdout_independence"]
+    assert holdout["status"] == "pass" and holdout["evidence"]["duplicate_points"] == 0
+
+
+def test_training_points_without_a_depth_field_are_matched_by_location_alone(audit, small_raster, capsys, tmp_path):
+    config, _, depths, centres, _, run = audit
+    transformer = Transformer.from_crs("EPSG:32636", "EPSG:4326", always_xy=True)
+    wkb = shapely.to_wkb(shapely.points([transformer.transform(*centres[3])]))
+    pyogrio.raw.write(tmp_path / "no_depth.gpkg", wkb, [np.asarray(["line 4"], dtype=object)], ["track"],
+                      geometry_type="Point", crs="EPSG:4326", driver="GPKG")
+    config["training"] = {"path": "no_depth.gpkg"}
+    holdout = run(small_raster("no_depth.tif", depths), capsys)[1]["holdout_independence"]
+    assert holdout["status"] == "fail" and holdout["evidence"]["duplicate_points"] == 1
+    assert "no training value field" in holdout["evidence"]["duplicate_rule"]
+
+
+def test_a_declared_datum_offset_converts_reference_depths_with_the_right_sign(audit, small_raster, capsys):
+    # NAVD88 lies 0.58 m above MLLW, so a point d m below MLLW is d + 0.58 m below NAVD88.
+    config, _, depths, centres, write_points, run = audit
+    navd88_depths = depths  # the map, in metres below NAVD88
+    config["output_vertical"] = {"datum": "NAVD88", "unit": "m", "positive": "down"}
+    config["reference"]["path"] = write_points("mllw.gpkg", centres, (navd88_depths - 0.58).ravel(), ["t"] * 4)
+    config["reference"]["vertical"] = {"datum": "MLLW", "unit": "m", "positive": "down"}
+    raster = small_raster("navd88_depth.tif", navd88_depths)
+    exit_code, checks, _ = run(raster, capsys)
+    assert checks["vertical_reference"]["status"] == "fail"  # datums differ and no offset is declared
+    assert checks["reference_agreement"]["status"] == "not-run"
+
+    config["reference"]["vertical"]["output_datum_above_reference_m"] = 0.58
+    exit_code, checks, _ = run(raster, capsys)
+    vertical = checks["vertical_reference"]
+    assert exit_code == 0 and vertical["status"] == "pass"
+    assert vertical["evidence"]["vertical_transform"]["output_datum_above_reference_m"] == 0.58
+    assert abs(checks["reference_agreement"]["evidence"]["bias_m"]) < 1e-6
+
+    # The opposite sign moves every reference depth the wrong way: a 1.16 m bias.
+    config["reference"]["vertical"]["output_datum_above_reference_m"] = -0.58
+    _, checks, _ = run(raster, capsys)
+    assert checks["reference_agreement"]["status"] == "fail"
+    assert abs(checks["reference_agreement"]["evidence"]["bias_m"] - 1.16) < 1e-6
+
+    # Elevations (positive up) on both sides: NAVD88 elevation = MLLW elevation - 0.58.
+    config["output_vertical"]["positive"] = "up"
+    config["reference"]["path"] = write_points("mllw_up.gpkg", centres, (-(navd88_depths - 0.58)).ravel(), ["t"] * 4)
+    config["reference"]["vertical"].update(positive="up", output_datum_above_reference_m=0.58)
+    _, checks, _ = run(small_raster("navd88_elevation.tif", -navd88_depths), capsys)
+    assert checks["vertical_reference"]["status"] == "pass"
+    assert abs(checks["reference_agreement"]["evidence"]["bias_m"]) < 1e-6
+
+
+def test_a_datum_offset_between_the_same_datum_fails(audit, small_raster, capsys):
+    config, _, depths, _, _, run = audit
+    config["reference"]["vertical"]["output_datum_above_reference_m"] = 0.3
+    _, checks, _ = run(small_raster("same_datum.tif", depths), capsys)
+    assert checks["vertical_reference"]["status"] == "fail" and "both datums are the same" in checks[
+        "vertical_reference"]["message"]
+    config["reference"]["vertical"]["output_datum_above_reference_m"] = 0
+    assert run(small_raster("same_datum_zero.tif", depths), capsys)[1]["vertical_reference"]["status"] == "pass"
+
+
+def test_per_point_vertical_accuracy_share_overall_and_by_depth_band(audit, small_raster, capsys):
+    config, path, depths, _, _, run = audit
+    # Errors 0.1, 0.3, 0.2 and 1.0 m at depths 2, 7, 12 and 17 m; a + b x depth allows 0.276, 0.341, 0.406, 0.471.
+    raster = small_raster("errors.tif", depths + np.array([[0.1, 0.3], [0.2, 1.0]], dtype="float32"))
+    config["limits"].update(max_abs_error_m=0.25, max_error_depth_fraction=0.013, min_within_fraction=0.8)
+    exit_code, checks, _ = run(raster, capsys)
+    agreement = checks["reference_agreement"]
+    accuracy = agreement["evidence"]["vertical_accuracy"]
+    assert exit_code == 3 and agreement["status"] == "fail"
+    assert (accuracy["within_cells"], accuracy["matched_cells"], accuracy["within_fraction"]) == (3, 4, 0.75)
+    assert [band["within_fraction"] for band in accuracy["depth_bands"]] == [1.0, 1.0, 1.0, 0.0, None]
+    assert "below the declared minimum share" in agreement["message"]
+    config["limits"]["min_within_fraction"] = 0.75
+    assert run(raster, capsys)[1]["reference_agreement"]["status"] == "pass"
+
+    # The rule's a and b alone report the share; only min_within_fraction judges it.
+    for key in ("min_within_fraction", "max_rmse_m", "max_abs_bias_m"):
+        config["limits"].pop(key)
+    assert run(raster, capsys)[1]["reference_agreement"]["status"] == "warn"
+    config["limits"] = {"min_within_fraction": 0.9}
+    path.write_text(json.dumps(config), encoding="utf-8")
+    assert main(["check", raster, "--bathymetry", str(path)]) == 1
+    assert "min_within_fraction needs" in capsys.readouterr().err
