@@ -1,6 +1,6 @@
 # Terraproof Phase 12 plan: measure the checks added in PR #47 on sealed real data
 
-> Status: **registered 2026-11-29, before any case exists. Measured once (2026-11-29): 1 false assurance, 4 of 8 families met their bars; the release rule is not met. No release. The routes it exposed are fixed (§8); T1 registered before its cases exist (§9).** It follows [Phase 11](Terraproof_Phase11_PLAN.md) and PR #47 (merge `ea491f7`).
+> Status: **registered 2026-11-29, before any case exists. Measured once (2026-11-29): 1 false assurance, 4 of 8 families met their bars; the release rule is not met. No release. The routes it exposed are fixed (§8); T1 measured once (2026-11-29): 0 false assurance, 0 false alarms, 5 of 8 families met their bars (6 needed); the release rule is not met. No release (§10).** It follows [Phase 11](Terraproof_Phase11_PLAN.md) and PR #47 (merge `ea491f7`).
 
 ## 1. Why
 
@@ -104,7 +104,31 @@ Verification: full suite 2187 passed, 6 skipped; router 0 scenarios failed; regi
 - **Sealed (2026-11-29):** commit `4e48882` on `geova/verification-heldout-t1`, merged unchanged. 60 cases: bathymetry 6 wrong / 7 correct; Web Mercator 3/3; CRS area of use 4/3; topology 3/3; leakage 3/3; mass 3/3; SAR orbit 3/3; Sentinel-2 baseline 3/3; plain 4. SHA-256: `cases.json` `e5f9f08b…4f95`, `fetch.py` `63fa375a…e853`, `derive.py` `65f59255…5290`, `oracle.py` `f48b669b…9ec7`, `README.md` `747600d0…9935`. The author's oracle agrees with every kind.
 - **Mapping committed before the run:** [`tests/phase12_t1.py`](../../tests/phase12_t1.py). T1's facts name each Web Mercator result file and field, so that family also declares `geometry.metric_values` (an existing check that verifies delivered areas and buffers geodesically) and scores both checks; the measurement basis maps to `metric_basis: geodesic`. A mass case built from several source rasters is not covered: the check takes one source.
 
-## 10. Order
+## 10. T1 result (one run, 2026-11-29)
+
+Report: `D:\AgentLayer-t1-runeport.json` (local). Product as of `357908d`; mapping `efb7338`.
+
+| Family | Wrong caught | Correct accepted | False assurance | False alarm | Not covered | Bars |
+| --- | --- | --- | --- | --- | --- | --- |
+| Bathymetry | 6 / 6 | 4 / 7 | 0 | 0 | 0 | not met |
+| Web Mercator | 2 / 3 | 2 / 3 | 0 | 0 | 2 | not met |
+| CRS area of use | 4 / 4 | 3 / 3 | 0 | 0 | 0 | met |
+| Vector topology | 3 / 3 | 3 / 3 | 0 | 0 | 0 | met |
+| Spatial leakage | 3 / 3 | 3 / 3 | 0 | 0 | 0 | met |
+| Mass conservation | 2 / 3 | 2 / 3 | 0 | 0 | 2 | not met |
+| SAR orbit | 3 / 3 | 3 / 3 | 0 | 0 | 0 | met |
+| Sentinel-2 baseline | 3 / 3 | 3 / 3 | 0 | 0 | 0 | met |
+| Plain | — | 3 / 4 | 0 | 0 | 1 | — |
+
+**Reading (§5): no false assurance, but fewer than 6 families met the bars. No release.** Every fix after T0 held on fresh data: the Null Island and zone-edge rules, the declared orbit and baseline, the datum offset, the duplicate-sounding rule and the geodesic basis all behaved as designed, with no false alarm.
+
+What each miss shows (read after scoring; T1 is now spent):
+
+- **Bathymetry:** three correct maps warned on coverage because their check soundings include drying soundings above MLLW (negative depths), which the audit counted as invalid records. Fixed after the run: a negative depth is a measurement, falls in the first band and gets only the `a` term of the accuracy rule (commit below). Not yet measured on a fresh set.
+- **Web Mercator and plain:** a terrain area and a population total delivered only as JSON numbers have no spatial file for these checks. `report.summary_value` could cover the population total; the mapping did not declare it.
+- **Mass conservation:** a monthly total made from 31 daily rasters cannot be declared: the check takes one source raster. Open: a list of sources whose totals add up.
+
+## 11. Order
 
 1. This plan and the brief, committed before the author starts.
 2. The sealed set on its own branch, hashes recorded.
@@ -112,6 +136,6 @@ Verification: full suite 2187 passed, 6 skipped; router 0 scenarios failed; regi
 4. One run, the score, the reading against §5.
 5. One branch (`geova/phase12-measurement`) and one PR.
 
-## 11. Out of scope
+## 12. Out of scope
 
 Agent runs, model calls, and any change to a check between sealing and scoring.
