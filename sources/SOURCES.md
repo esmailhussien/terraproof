@@ -668,3 +668,54 @@ key, requester-pays bucket or signed URL); no raster binary is committed.
   `ne_10m_airports` and `ne_10m_ports` GeoJSON pinned at tag v5.1.2 of
   `https://github.com/nvkelso/natural-earth-vector`. Licence: public domain (no attribution
   required); *"Made with Natural Earth."*
+
+## Phase 12 T2 (verification-heldout-t2) data sources
+
+All fetched by `evals/verification-heldout-t2/fetch.py` from fixed public URLs (no account, key,
+requester-pays bucket or signed URL); no raster binary is committed.
+
+- **NOAA NCEI NOS hydrographic surveys** - GEODAS CSV soundings of surveys H11269 (Rosario Strait,
+  WA), H11417 (St. Simons Sound approaches, GA), H11565 (southwest Puerto Rico), H11639 (central San
+  Francisco Bay, CA), H11750 (Strait of Juan de Fuca off Port Angeles, WA), H11861 (Charleston
+  Harbor, SC) and H11972 (off Shelter Cove, CA), the HYD93 header page of H11269
+  (`data.ngdc.noaa.gov/platforms/ocean/nos/coast/H10001-H12000/`) and the GEODAS HYD93 format
+  specification (`www.ngdc.noaa.gov/mgg/dat/geodas/docs/hyd93.htm`). Licence: U.S. Government work,
+  public domain. Attribution (requested): *"NOAA National Centers for Environmental Information, NOS
+  Hydrographic Survey Data."*
+- **NOAA CO-OPS tidal datums** - station 8665530 Charleston, Cooper River Entrance, SC: datums and
+  station record from the CO-OPS Metadata API
+  (`api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/8665530`). Licence: U.S. Government
+  work, public domain. Attribution (requested): *"NOAA Center for Operational Oceanographic Products
+  and Services."*
+- **U.S. Census Bureau** - 2023 cartographic boundary census tracts of Montana and Maine
+  (`cb_2023_30_tract_500k.zip`, `cb_2023_23_tract_500k.zip`, `www2.census.gov/geo/tiger/GENZ2023/shp/`)
+  and 2023 TIGER/Line roads of Gallatin County, MT and Aroostook County, ME
+  (`tl_2023_30031_roads.zip`, `tl_2023_23003_roads.zip`, `www2.census.gov/geo/tiger/TIGER2023/ROADS/`),
+  each with its ISO metadata inside the zip. Licence: U.S. Government work, public domain.
+  Attribution: *"Source: U.S. Census Bureau, 2023 Cartographic Boundary Files and 2023 TIGER/Line
+  Shapefiles."*
+- **WorldPop 2020 1 km unconstrained population counts** - Lesotho (LSO), Bhutan (BTN) and The
+  Gambia (GMB) `*_ppp_2020_1km_Aggregated.tif`
+  (`data.worldpop.org/GIS/Population/Global_2000_2020_1km/2020/`), with the WorldPop REST metadata
+  (`hub.worldpop.org/rest/data/pop/wpic1km?iso3=...`). Licence: Creative Commons Attribution 4.0
+  International. Attribution: *"WorldPop (www.worldpop.org - School of Geography and Environmental
+  Science, University of Southampton; Department of Geography and Geosciences, University of
+  Louisville; Departement de Geographie, Universite de Namur) and Center for International Earth
+  Science Information Network (CIESIN), Columbia University (2018). Global High Resolution
+  Population Denominators Project - Funded by The Bill and Melinda Gates Foundation (OPP1134076)."*
+  DOI 10.5258/SOTON/WP00670 (as served for these entries).
+- **Copernicus DEM GLO-30** - 300 x 300 pixel windows of tiles N45 W110 (Beartooth Plateau, MT),
+  N39 W107 (Elk Mountains, CO) and S02 W079 (Chimborazo, Ecuador) from the public AWS Open Data
+  bucket (`copernicus-dem-30m.s3.amazonaws.com`). Licence: free use with attribution under the
+  Copernicus DEM licence; *"© DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018
+  provided under COPERNICUS by the European Union and ESA; all rights reserved."*
+- **Sentinel-2 L2A** - Earth Search v1 (`earth-search.aws.element84.com/v1`) STAC items and
+  100 x 100 pixel B04 windows (one B08 window) of MGRS tiles 12TVR (Bozeman, MT), 55HFB (Canberra)
+  and 19LDC (Lake Titicaca near Puno), December 2021 - February 2022, collections `sentinel-2-l2a`
+  and `sentinel-2-c1-l2a` (COGs in the public `sentinel-cogs` and `e84-earth-search-sentinel-data`
+  buckets). Licence: Copernicus Sentinel data terms (free, full and open); attribution *"Contains
+  modified Copernicus Sentinel data 2021-2022."* STAC metadata by Element 84 (Earth Search).
+- **Sentinel-1 GRD** - Earth Search v1 `sentinel-1-grd` STAC items only (the GRD assets are
+  requester-pays and were not fetched) over the Camargue (Rhône delta), the Danube delta and the
+  Albufera de Valencia, July-August 2025. Licence: Copernicus Sentinel data terms; attribution
+  *"Contains modified Copernicus Sentinel data 2025."*
