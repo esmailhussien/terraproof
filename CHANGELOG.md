@@ -9,6 +9,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixes from the sealed Phase 12 measurement
+
+- `crs.area_of_use` reads a vector layer's points and vertices in chunks and fails when any lies at
+  Null Island (0, 0) in WGS 84, with the count and share, unless the AOI contains (0, 0). Before, a
+  layer with most points at (0, 0) passed when its other points kept the bounds inside the AOI.
+  Rasters keep the bounds rule.
+- `crs.area_of_use` passes a transverse Mercator CRS (UTM, national grids) up to 3 degrees of
+  longitude past its area of use, with the overflow in the evidence. Such data warned or failed before.
+- `sar.orbit_consistency` takes `orbit_direction` (`--orbit-direction ascending|descending`) and
+  `relative_orbit` (`--relative-orbit N|any`); `rs.baseline_consistency` takes `baseline_rule`
+  (`--baseline-rule same-side|04.00-or-later|before-04.00`). Each enables its check. Without them the
+  rules are unchanged.
+- `crs.metric_operation` takes `metric_basis` (`--metric-basis planar|geodesic`). With `geodesic`, any
+  CRS with an ellipsoid passes, Web Mercator included; the measured values are not checked.
+- Bathymetry: `bathymetry.holdout_independence` fails on reference points that duplicate training
+  points (within 0.01 m, same value; optional `training.field`) or on shared groups. Cells shared alone
+  are reported and no longer fail. `reference.vertical.output_datum_above_reference_m` declares the
+  offset between two datums, which then pass with the transform in the evidence. Optional
+  `max_abs_error_m`, `max_error_depth_fraction` and `min_within_fraction` limits report and judge the
+  share of matched cells within a + b x depth, overall and by depth band.
+- The new bindings work in `check`, `propose`, MCP `run_checks`, contracts and project files.
+
 ### Native Landsat scientific workflow core
 
 - Add `terraproof workflow` and an importable core for native Landsat 8/9 Collection 2 Level-2 surface temperature: intent, native QA/uncertainty preflight, explicit approval, windowed processing, source-relative verification, map/report output and one bounded regeneration preserving prior evidence.

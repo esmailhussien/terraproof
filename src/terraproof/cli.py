@@ -49,6 +49,9 @@ def build_parser() -> argparse.ArgumentParser:
         "--operation", choices=["buffer", "distance", "area", "length"],
         help="metric operation the data will be used for",
     )
+    bindings.add_argument("--metric-basis", choices=["planar", "geodesic"],
+                          help="how --operation measures: planar in the stored CRS (default) or geodesic on the "
+                               "ellipsoid, which any CRS with an ellipsoid suits")
     bindings.add_argument("--compare-to", metavar="PATH", help="source for vector record counts or explicit --raster-identity")
     bindings.add_argument("--resampling", metavar="METHOD", help="resampling method declared for the rasters")
     bindings.add_argument("--categorical", action="store_true", help="rasters hold categorical codes")
@@ -172,8 +175,15 @@ def build_parser() -> argparse.ArgumentParser:
                           help="relative tolerance of the --mass-source total (default 0.01)")
     bindings.add_argument("--check-orbit", action="store_true",
                           help="check that SAR STAC items share one orbit direction and relative orbit")
+    bindings.add_argument("--orbit-direction", choices=["ascending", "descending"],
+                          help="sar.orbit_consistency: every SAR STAC item must have this sat:orbit_state")
+    bindings.add_argument("--relative-orbit", type=_relative_orbit, metavar="N|any",
+                          help="sar.orbit_consistency: every SAR STAC item must have this relative orbit, or any")
     bindings.add_argument("--check-baseline", action="store_true",
                           help="check that Sentinel-2 STAC items do not mix processing baselines across 04.00")
+    bindings.add_argument("--baseline-rule", choices=["same-side", "04.00-or-later", "before-04.00"],
+                          help="rs.baseline_consistency: all items on one side of 04.00 (same-side, the default), "
+                               "or every item on the named side")
     bindings.add_argument("--train-split", metavar="PATH", help="training-split vector for geoai.spatial_leakage")
     bindings.add_argument("--test-split", metavar="PATH", help="test-split vector for geoai.spatial_leakage")
     bindings.add_argument("--leakage-buffer-m", type=float, metavar="METRES",
@@ -312,6 +322,18 @@ def _load_json_plan(path: str) -> dict:
     return plan
 
 
+def _relative_orbit(value: str) -> int | str:
+    if value == "any":
+        return value
+    try:
+        number = int(value)
+    except ValueError:
+        number = 0
+    if number < 1:
+        raise argparse.ArgumentTypeError(f"expected a positive integer or 'any', got {value!r}")
+    return number
+
+
 def _inspect_if_exists(path: str | None) -> dict | None:
     return inspect_dataset(path) if path else None
 
@@ -377,6 +399,7 @@ def _binding_parameters(args: argparse.Namespace) -> dict:
     time_range = tuple(args.time_range) if args.time_range else None
     return {
         "operation": args.operation,
+        "metric_basis": args.metric_basis,
         "compare_to": args.compare_to,
         "resampling": args.resampling,
         "categorical": args.categorical,
@@ -447,7 +470,10 @@ def _binding_parameters(args: argparse.Namespace) -> dict:
         "mass_source": args.mass_source,
         "mass_rtol": args.mass_rtol,
         "check_orbit": args.check_orbit,
+        "orbit_direction": args.orbit_direction,
+        "relative_orbit": args.relative_orbit,
         "check_baseline": args.check_baseline,
+        "baseline_rule": args.baseline_rule,
         "train_split": args.train_split,
         "test_split": args.test_split,
         "leakage_buffer_m": args.leakage_buffer_m,
@@ -599,7 +625,11 @@ def check_report(args: argparse.Namespace) -> dict:
         mass_source=mass_source,
         mass_rtol=args.mass_rtol,
         check_orbit=args.check_orbit,
+        orbit_direction=args.orbit_direction,
+        relative_orbit=args.relative_orbit,
         check_baseline=args.check_baseline,
+        baseline_rule=args.baseline_rule,
+        metric_basis=args.metric_basis,
         train_split=train_split,
         test_split=test_split,
         leakage_buffer_m=args.leakage_buffer_m,

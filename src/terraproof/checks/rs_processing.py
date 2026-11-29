@@ -685,13 +685,29 @@ def _baseline_regime(item: dict) -> tuple[str | None, str]:
     return None, "no s2:processing_baseline or reflectance band offset"
 
 
-def check_baseline_consistency(items: list[dict]) -> list:
+BASELINE_RULES = {"same-side": None, "04.00-or-later": "post-04.00", "before-04.00": "pre-04.00"}
+
+
+def check_baseline_consistency(items: list[dict], baseline_rule: str | None = None) -> list:
     """Opt-in: multi-date Sentinel-2 STAC items do not mix processing baselines across 04.00.
 
     From baseline 04.00 (January 2022) L2A DNs carry BOA_ADD_OFFSET -1000 (-0.1 reflectance); before it they
-    do not. Compositing or differencing across the change without harmonising the offset adds a 0.1 step."""
+    do not. Compositing or differencing across the change without harmonising the offset adds a 0.1 step.
+
+    `baseline_rule` is `same-side` (the default: all items on one side of 04.00), `04.00-or-later` or
+    `before-04.00` (every item on that side)."""
     evidence: dict = {"inputs": [item["path"] for item in items]}
-    if len(items) < 2:
+    if baseline_rule is not None:
+        evidence["baseline_rule"] = baseline_rule
+        if baseline_rule not in BASELINE_RULES:
+            return [result("rs.baseline_consistency", NOT_RUN, "baseline_rule must be one of "
+                           f"{', '.join(BASELINE_RULES)}, not {baseline_rule!r}.", **evidence)]
+    required = BASELINE_RULES.get(baseline_rule)
+    if required is not None:
+        if not items:
+            return [result("rs.baseline_consistency", NOT_RUN,
+                           "Supply at least one STAC item to check its Sentinel-2 processing baseline.", **evidence)]
+    elif len(items) < 2:
         return [result("rs.baseline_consistency", NOT_RUN,
                        "Supply at least two STAC items to compare their Sentinel-2 processing baselines.", **evidence)]
     records = []
@@ -703,6 +719,19 @@ def check_baseline_consistency(items: list[dict]) -> list:
     regimes = sorted({r["regime"] for r in records if r["regime"] is not None})
     unknown = [r["item"] for r in records if r["regime"] is None]
     evidence.update(items=records, regimes=regimes, unknown_items=unknown)
+    if required is not None:
+        breaking = [r["id"] or r["item"] for r in records if r["regime"] is not None and r["regime"] != required]
+        if breaking:
+            return [result("rs.baseline_consistency", FAIL,
+                           f"Baseline rule {baseline_rule}: {len(breaking)} STAC item(s) are not {required} "
+                           f"({breaking}). Use items from the declared side of the 04.00 offset change, or apply "
+                           "each item's own offset.", **evidence)]
+        if unknown:
+            return [result("rs.baseline_consistency", NOT_RUN,
+                           f"Cannot check baseline rule {baseline_rule}: {len(unknown)} item(s) state neither "
+                           "s2:processing_baseline nor a reflectance band offset.", **evidence)]
+        return [result("rs.baseline_consistency", PASS,
+                       f"All {len(items)} STAC items satisfy baseline rule {baseline_rule} ({required}).", **evidence)]
     if "mixed" in regimes or {"pre-04.00", "post-04.00"} <= set(regimes):
         pre = [r["id"] or r["item"] for r in records if r["regime"] == "pre-04.00"]
         post = [r["id"] or r["item"] for r in records if r["regime"] == "post-04.00"]

@@ -168,7 +168,11 @@ def run_checks(
     mass_source: str | None = None,
     mass_rtol: float | None = None,
     check_orbit: bool = False,
+    orbit_direction: str | None = None,
+    relative_orbit: int | str | None = None,
     check_baseline: bool = False,
+    baseline_rule: str | None = None,
+    metric_basis: str | None = None,
     train_split: str | None = None,
     test_split: str | None = None,
     leakage_buffer_m: float | None = None,
@@ -234,11 +238,18 @@ def run_checks(
     `scale`/`offset` decode a band whose file states no calibration. Numbers no summary declares
     are listed in `report.coverage.unchecked_numbers`, never judged.
     A Web Mercator (EPSG:3857) CRS fails `operation`, with its distortion at the data's latitude.
+    `metric_basis="geodesic"` declares that `operation` is measured on the ellipsoid, so any CRS with
+    an ellipsoid passes it (the measured values are not checked); `planar`, the default, grades the
+    stored CRS.
     Opt-in screens: `check_area_of_use=True` (or an `aoi` file the bounds must touch) checks each
     dataset's bounds against its CRS area of use, Null Island and degree ranges; `topology=True`
     checks vector layers for duplicate features and overlapping polygons; `check_orbit=True` and
     `check_baseline=True` compare SAR orbits and Sentinel-2 processing baselines across the STAC
-    Items given; `mass_source` (with `mass_rtol`, default 0.01) checks that an extensive raster kept
+    Items given: `orbit_direction` ("ascending" or "descending") and `relative_orbit` (an integer,
+    or "any") declare the orbit every Item must have (by default all share one direction and one
+    relative orbit), and `baseline_rule` ("same-side", the default, "04.00-or-later" or
+    "before-04.00") the side of baseline 04.00; each also enables its check.
+    `mass_source` (with `mass_rtol`, default 0.01) checks that an extensive raster kept
     its source's total; `train_split` and `test_split` (with `leakage_buffer_m` metres) check a
     GeoAI split for spatial leakage.
     `profiles` names declared
@@ -412,7 +423,11 @@ def run_checks(
             mass_source=mass_layer,
             mass_rtol=mass_rtol,
             check_orbit=check_orbit,
+            orbit_direction=orbit_direction,
+            relative_orbit=relative_orbit,
             check_baseline=check_baseline,
+            baseline_rule=baseline_rule,
+            metric_basis=metric_basis,
             train_split=train_layer,
             test_split=test_layer,
             leakage_buffer_m=leakage_buffer_m,
@@ -447,6 +462,7 @@ def run_checks(
 
     parameters = {
         "operation": operation,
+        "metric_basis": metric_basis,
         "compare_to": compare_to,
         "resampling": resampling,
         "categorical": categorical,
@@ -517,7 +533,10 @@ def run_checks(
         "mass_source": mass_source,
         "mass_rtol": mass_rtol,
         "check_orbit": check_orbit,
+        "orbit_direction": orbit_direction,
+        "relative_orbit": relative_orbit,
         "check_baseline": check_baseline,
+        "baseline_rule": baseline_rule,
         "train_split": train_split,
         "test_split": test_split,
         "leakage_buffer_m": leakage_buffer_m,

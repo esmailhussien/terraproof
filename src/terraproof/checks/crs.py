@@ -4,15 +4,23 @@ from __future__ import annotations
 
 import math
 
+import numpy as np
+import pyogrio.raw
+import shapely
 from pyproj import CRS, Transformer
 
-from terraproof._common import is_web_mercator, web_mercator_distortion
+from terraproof._common import _horizontal_component, is_web_mercator, web_mercator_distortion
 from terraproof.checks.base import FAIL, NOT_RUN, PASS, WARN, CheckResult, result
+from terraproof.inspect.vector import CHUNK_SIZE
 
 # Degrees of slack around a CRS area of use before bounds count as outside it.
 AREA_OF_USE_TOLERANCE_DEG = 0.5
 # Bounds within this many degrees of (0, 0) are read as collapsed at Null Island.
 NULL_ISLAND_EPS_DEG = 0.01
+# Degrees of longitude past its area of use that a transverse Mercator CRS (a UTM zone, a national grid) accepts:
+# national grids routinely extend zones.
+TRANSVERSE_MERCATOR_MARGIN_DEG = 3.0
+METRIC_BASES = ("planar", "geodesic")
 
 
 def _label(dataset: dict) -> str:
@@ -89,7 +97,12 @@ def _is_metric_or_foot(units: str | None) -> bool:
     return any(word in lowered for word in ("metre", "meter", "foot", "feet"))
 
 
-def check_metric_operation(datasets: list[dict], operation: str) -> list:
+def check_metric_operation(datasets: list[dict], operation: str, metric_basis: str | None = None) -> list:
+    """`metric_basis` is how the operation measures: `planar` (the default) in the stored CRS's coordinates, or
+    `geodesic` on the ellipsoid, which does not depend on the storage CRS."""
+    if metric_basis is not None and metric_basis not in METRIC_BASES:
+        return [result("crs.metric_operation", NOT_RUN, f"metric_basis must be one of {', '.join(METRIC_BASES)}, "
+                       f"not {metric_basis!r}.", operation=operation, metric_basis=metric_basis)]
     if not datasets:
         return [
             result(
@@ -114,12 +127,16 @@ def check_metric_operation(datasets: list[dict], operation: str) -> list:
                 )
             )
         else:
-            results.append(_metric_operation_result(path, operation, crs, dataset.get("bounds")))
+            results.append(_metric_operation_result(path, operation, crs, dataset.get("bounds"), metric_basis))
     return results
 
 
-def _metric_operation_result(path: str, operation: str, crs: dict, bounds: list | None = None) -> CheckResult:
-    """Decision rules, applied to the horizontal component of the CRS (see crs_summary):
+def _metric_operation_result(path: str, operation: str, crs: dict, bounds: list | None = None,
+                             metric_basis: str | None = None) -> CheckResult:
+    """Decision rules, applied to the horizontal component of the CRS (see crs_summary).
+
+    With `metric_basis="geodesic"` the operation is measured on the ellipsoid, so any CRS with a defined
+    ellipsoid passes (geographic, projected, Web Mercator included) and one without warns. Otherwise (planar):
 
     - geographic: fail (distances and areas would be in degrees);
     - geocentric: fail (Earth-centred X/Y/Z, not map distances);
@@ -139,6 +156,27 @@ def _metric_operation_result(path: str, operation: str, crs: dict, bounds: list 
         "horizontal_axis_units": units,
         "is_geocentric": crs["is_geocentric"],
     }
+    if metric_basis is not None:
+        evidence["metric_basis"] = metric_basis
+    if metric_basis == "geodesic":
+        ellipsoid = CRS.from_wkt(crs["wkt"]).ellipsoid
+        if ellipsoid is None:
+            return result(
+                "crs.metric_operation",
+                WARN,
+                f"Operation '{operation}' on {path} is declared geodesic, but {crs['name']} defines no ellipsoid to "
+                "measure on. Confirm the reference surface of the measurement.",
+                **evidence,
+            )
+        evidence["ellipsoid"] = ellipsoid.name
+        return result(
+            "crs.metric_operation",
+            PASS,
+            f"The CRS of {path} ({crs['name']}) defines an ellipsoid ({ellipsoid.name}), so it suits a geodesic "
+            f"'{operation}' measured on that ellipsoid, whatever its projection. This check does not check the "
+            "measured values themselves.",
+            **evidence,
+        )
     if kind == "geographic":
         return result(
             "crs.metric_operation",
@@ -203,11 +241,46 @@ def _lon_in_range(lon: float, west: float, east: float, tol: float) -> bool:
 
 
 def _inside(wgs: tuple, west: float, south: float, east: float, north: float,
-            tol: float = AREA_OF_USE_TOLERANCE_DEG) -> bool:
+            tol: float = AREA_OF_USE_TOLERANCE_DEG, lon_tol: float | None = None) -> bool:
     minx, miny, maxx, maxy = wgs
+    lon_tol = tol if lon_tol is None else lon_tol
     if miny < south - tol or maxy > north + tol:
         return False
-    return _lon_in_range(minx, west, east, tol) and _lon_in_range(maxx, west, east, tol)
+    return _lon_in_range(minx, west, east, lon_tol) and _lon_in_range(maxx, west, east, lon_tol)
+
+
+def _lon_outside(lon: float, west: float, east: float) -> float:
+    """Degrees of longitude by which `lon` lies outside [west, east] (0 inside), across the antimeridian too."""
+    if _lon_in_range(lon, west, east, 0.0):
+        return 0.0
+    return min((west - lon) % 360.0, (lon - east) % 360.0)
+
+
+def _is_transverse_mercator(crs_wkt: str) -> bool:
+    horizontal = _horizontal_component(CRS.from_wkt(crs_wkt))
+    method = getattr(getattr(horizontal, "coordinate_operation", None), "method_name", None) or ""
+    return method.lower().startswith("transverse mercator")
+
+
+def _null_island_coordinates(dataset: dict, crs_wkt: str) -> tuple[int, int]:
+    """(coordinates at Null Island, all coordinates) of a vector layer: its points and vertices transformed to WGS 84
+    longitude/latitude, read in bounded chunks as the inspector reads them."""
+    transformer = Transformer.from_crs(CRS.from_wkt(crs_wkt), "EPSG:4326", always_xy=True)
+    at_null = total = offset = 0
+    while True:
+        _meta, _fids, wkb, _fields = pyogrio.raw.read(dataset["path"], layer=dataset.get("layer"), columns=[],
+                                                       skip_features=offset, max_features=CHUNK_SIZE)
+        if wkb is None or not len(wkb):
+            break
+        xy = shapely.get_coordinates(shapely.from_wkb(wkb))
+        if len(xy):
+            lon, lat = transformer.transform(xy[:, 0], xy[:, 1])
+            at_null += int(((np.abs(lon) < NULL_ISLAND_EPS_DEG) & (np.abs(lat) < NULL_ISLAND_EPS_DEG)).sum())
+            total += len(xy)
+        offset += len(wkb)
+        if len(wkb) < CHUNK_SIZE:
+            break
+    return at_null, total
 
 
 def _overlaps(wgs: tuple, west: float, south: float, east: float, north: float) -> bool:
@@ -237,10 +310,12 @@ def _finite_bounds(bounds) -> bool:
 
 def check_area_of_use(datasets: list[dict], *, aoi: dict | None = None) -> list:
     """Opt-in geographic sanity: each dataset's bounds are valid degrees when its CRS is geographic, do not
-    collapse at Null Island (0, 0), touch a declared AOI, and lie inside the CRS's declared area of use.
+    collapse at Null Island (0, 0), touch a declared AOI, and lie inside the CRS's declared area of use. A vector
+    layer also fails when any of its coordinates lies at Null Island, unless the declared AOI contains (0, 0).
 
     Bounds wholly outside the area of use fail (with a hint when swapping latitude and longitude lands
-    inside it); bounds that only extend past it warn, since data mapped a little beyond a UTM zone is common."""
+    inside it); bounds that only extend past it warn. A transverse Mercator CRS (a UTM zone, a national grid)
+    accepts bounds up to TRANSVERSE_MERCATOR_MARGIN_DEG of longitude past its area of use, since grids extend zones."""
     if not datasets:
         return [result("crs.area_of_use", NOT_RUN, "No vector or raster input to check against its CRS area of use.")]
     aoi_wgs = None
@@ -291,6 +366,26 @@ def check_area_of_use(datasets: list[dict], *, aoi: dict | None = None) -> list:
                 f"{path} collapses at Null Island (0, 0) in WGS 84 ({evidence['wgs84_bounds']}); look for zeroed "
                 "or missing coordinates or a wrong CRS assignment.", **evidence))
             continue
+        if dataset.get("kind") == "vector":
+            try:
+                at_null, total = _null_island_coordinates(dataset, crs["wkt"])
+            except Exception as error:
+                results.append(result("crs.area_of_use", NOT_RUN, f"Cannot read the coordinates of {path} to look for "
+                                      f"Null Island ({error}).", **evidence))
+                continue
+            evidence.update(coordinate_count=total, null_island_coordinates=at_null,
+                            null_island_share=round(at_null / total, 6) if total else None)
+            aoi_has_null_island = aoi_wgs is not None and aoi_wgs[0] <= 0 <= aoi_wgs[2] and aoi_wgs[1] <= 0 <= aoi_wgs[3]
+            if at_null and aoi_has_null_island:
+                evidence["aoi_contains_null_island"] = True
+            elif at_null:
+                evidence["null_island_suspected"] = True
+                results.append(result(
+                    "crs.area_of_use", FAIL,
+                    f"{path} has {at_null} of {total} coordinates ({at_null / total:.1%}) at Null Island (0, 0) in "
+                    f"WGS 84, though its bounds {evidence['wgs84_bounds']} do not collapse there; look for zeroed or "
+                    "missing coordinates written as (0, 0).", **evidence))
+                continue
         if aoi_wgs is not None and not _overlaps(wgs, *aoi_wgs):
             evidence["outside_aoi"] = True
             results.append(result(
@@ -315,6 +410,17 @@ def check_area_of_use(datasets: list[dict], *, aoi: dict | None = None) -> list:
         if _inside(wgs, *extent):
             results.append(result("crs.area_of_use", PASS, f"{path} (WGS 84 bounds {evidence['wgs84_bounds']}) lies "
                                   f"inside the area of use of its CRS ({area.name}).", **evidence))
+            continue
+        if _is_transverse_mercator(crs["wkt"]) and _inside(wgs, *extent, lon_tol=TRANSVERSE_MERCATOR_MARGIN_DEG):
+            overflow = max(_lon_outside(wgs[0], area.west, area.east), _lon_outside(wgs[2], area.west, area.east))
+            evidence.update(transverse_mercator_margin_deg=TRANSVERSE_MERCATOR_MARGIN_DEG,
+                            longitude_overflow_deg=round(overflow, 6))
+            results.append(result(
+                "crs.area_of_use", PASS,
+                f"{path} (WGS 84 bounds {evidence['wgs84_bounds']}) extends {overflow:.2f} degrees of longitude past "
+                f"the area of use of its CRS [{area.west}, {area.south}, {area.east}, {area.north}] ({area.name}), "
+                f"within the {TRANSVERSE_MERCATOR_MARGIN_DEG:g} degrees accepted for a transverse Mercator zone, "
+                "which national grids routinely extend.", **evidence))
             continue
         if _inside((wgs[1], wgs[0], wgs[3], wgs[2]), *extent):
             evidence["swapped_axes_suspected"] = True

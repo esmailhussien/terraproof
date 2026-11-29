@@ -167,12 +167,117 @@ def test_area_of_use_fails_null_island_degree_ranges_and_swapped_axes(tmp_path, 
     assert code == 3 and area["status"] == "fail" and area["evidence"][flag] is True
 
 
-def test_data_extending_past_a_utm_zone_warns_rather_than_fails(tmp_path, capsys):
-    # UTM 36N covers 30-36 E; a box from about 29.4 E to 31 E extends past its west edge.
+def _projected_box(crs: str, west: float, south: float, east: float, north: float):
+    """A box in `crs` whose corners are these WGS 84 longitudes and latitudes."""
+    from pyproj import Transformer
+
+    xs, ys = Transformer.from_crs("EPSG:4326", crs, always_xy=True).transform([west, east, west, east],
+                                                                              [south, south, north, north])
+    return box(min(xs), min(ys), max(xs), max(ys))
+
+
+def test_a_utm_zone_extended_within_three_degrees_passes_with_its_overflow(tmp_path, capsys):
+    # UTM 36N covers 30-36 E; a box from about 29.4 E to 31 E extends about 0.6 degrees past its west edge.
     path = _write_vector(tmp_path / "past_zone.gpkg", [box(150000, 3320000, 300000, 3330000)], "EPSG:32636")
     code, report = _run(["check", str(path), "--check-area-of-use"], capsys)
     area = _check(report, "crs.area_of_use")
-    assert code == 2 and area["status"] == "warn" and area["evidence"]["extends_past_area_of_use"] is True
+    assert code == 0 and area["status"] == "pass", area["message"]
+    assert 0.5 < area["evidence"]["longitude_overflow_deg"] < 0.7
+    assert area["evidence"]["transverse_mercator_margin_deg"] == 3.0 and "degrees of longitude past" in area["message"]
+    # A national grid wholly east of its zone, within the margin (ETRS89 / UTM 32N covers 6-12 E).
+    east = _write_vector(tmp_path / "east.gpkg", [_projected_box("EPSG:25832", 13.5, 55.0, 14.5, 55.3)], "EPSG:25832")
+    area = _check(_run(["check", str(east), "--check-area-of-use"], capsys)[1], "crs.area_of_use")
+    assert area["status"] == "pass" and 2.4 < area["evidence"]["longitude_overflow_deg"] < 2.6
+
+
+def test_beyond_the_transverse_mercator_margin_and_other_projections_keep_the_old_rule(tmp_path, capsys):
+    far = _write_vector(tmp_path / "far.gpkg", [_projected_box("EPSG:25832", 17.0, 55.0, 17.5, 55.3)], "EPSG:25832")
+    code, report = _run(["check", str(far), "--check-area-of-use"], capsys)
+    area = _check(report, "crs.area_of_use")  # about 5 degrees east of the zone, wholly outside
+    assert code == 3 and area["status"] == "fail" and "longitude_overflow_deg" not in area["evidence"]
+    wide = _write_vector(tmp_path / "wide.gpkg", [_projected_box("EPSG:32636", 25.0, 30.0, 31.0, 30.5)], "EPSG:32636")
+    area = _check(_run(["check", str(wide), "--check-area-of-use"], capsys)[1], "crs.area_of_use")
+    assert area["status"] == "warn" and area["evidence"]["extends_past_area_of_use"] is True  # 5 degrees past
+    # Lambert-93 is a conic projection: one degree past its area of use still warns.
+    lambert = _write_vector(tmp_path / "lambert.gpkg", [_projected_box("EPSG:2154", 10.0, 46.0, 11.5, 46.5)],
+                            "EPSG:2154")
+    area = _check(_run(["check", str(lambert), "--check-area-of-use"], capsys)[1], "crs.area_of_use")
+    assert area["status"] == "warn" and "longitude_overflow_deg" not in area["evidence"]
+
+
+def _cairo_points(count: int) -> list:
+    return [Point(31.2 + 0.01 * i, 30.0 + 0.01 * i) for i in range(count)]
+
+
+def test_vector_coordinates_at_null_island_fail_though_the_bounds_do_not_collapse(tmp_path, capsys):
+    from pyproj import Transformer
+
+    points = _write_vector(tmp_path / "zeroed.gpkg", [Point(0.0, 0.0)] * 3 + _cairo_points(5), "EPSG:4326")
+    code, report = _run(["check", str(points), "--check-area-of-use"], capsys)
+    area = _check(report, "crs.area_of_use")
+    assert code == 3 and area["status"] == "fail" and area["evidence"]["null_island_suspected"] is True
+    assert (area["evidence"]["null_island_coordinates"], area["evidence"]["coordinate_count"]) == (3, 8)
+    assert area["evidence"]["null_island_share"] == 0.375 and "3 of 8 coordinates" in area["message"]
+    # Coordinates are compared in WGS 84 after transforming from the layer CRS (here UTM 31N).
+    to_utm = Transformer.from_crs("EPSG:4326", "EPSG:32631", always_xy=True)
+    utm = [Point(*to_utm.transform(0.0, 0.0)), Point(*to_utm.transform(3.0, 10.0)), Point(*to_utm.transform(3.5, 12.0))]
+    area = _check(_run(["check", str(_write_vector(tmp_path / "utm.gpkg", utm, "EPSG:32631")), "--check-area-of-use"],
+                       capsys)[1], "crs.area_of_use")
+    assert area["status"] == "fail" and area["evidence"]["null_island_coordinates"] == 1
+    # A polygon vertex counts too.
+    ring = shapely.Polygon([(0.0, 0.0), (31.0, 30.0), (31.5, 30.0)])
+    area = _check(_run(["check", str(_write_vector(tmp_path / "vertex.gpkg", [ring], "EPSG:4326")),
+                        "--check-area-of-use"], capsys)[1], "crs.area_of_use")
+    assert area["status"] == "fail" and area["evidence"]["null_island_coordinates"] == 2  # first and closing vertex
+
+
+def test_null_island_inside_the_declared_aoi_does_not_fail_and_rasters_keep_the_bounds_rule(tmp_path, capsys):
+    points = _write_vector(tmp_path / "gulf.gpkg", [Point(0.0, 0.0)] + _cairo_points(3), "EPSG:4326")
+    aoi = _write_vector(tmp_path / "aoi.gpkg", [box(-5.0, -5.0, 40.0, 35.0)], "EPSG:4326")
+    code, report = _run(["check", str(points), "--aoi", str(aoi)], capsys)
+    area = _check(report, "crs.area_of_use")
+    assert code == 0 and area["status"] == "pass"
+    assert area["evidence"]["aoi_contains_null_island"] is True and area["evidence"]["null_island_coordinates"] == 1
+    # A raster spanning (0, 0) is judged by its bounds alone, which do not collapse there.
+    raster = _write_raster(tmp_path / "gulf.tif", np.ones((4, 4)), transform=from_origin(-1.0, 1.0, 0.5, 0.5),
+                           crs="EPSG:4326")
+    area = _check(_run(["check", str(raster), "--check-area-of-use"], capsys)[1], "crs.area_of_use")
+    assert area["status"] == "pass" and "null_island_coordinates" not in area["evidence"]
+
+
+# --- crs.metric_operation measurement basis --------------------------------------------------------------------
+
+def test_a_geodesic_measurement_passes_any_crs_with_an_ellipsoid(tmp_path, capsys):
+    from terraproof.evidence.report import arabic_message
+    from terraproof.mcp.server import run_checks as mcp_run_checks
+
+    degrees = _write_vector(tmp_path / "parcels_4326.gpkg", [box(31.2, 30.0, 31.3, 30.1)], "EPSG:4326")
+    mercator = _write_vector(tmp_path / "parcels_3857.gpkg", [_projected_box("EPSG:3857", 31.2, 30.0, 31.3, 30.1)],
+                             "EPSG:3857")
+    for path in (degrees, mercator):
+        code, report = _run(["check", str(path), "--operation", "area"], capsys)
+        assert code == 3 and _check(report, "crs.metric_operation")["status"] == "fail"  # planar, the default
+        code, report = _run(["check", str(path), "--operation", "area", "--metric-basis", "geodesic"], capsys)
+        metric = _check(report, "crs.metric_operation")
+        assert code == 0 and metric["status"] == "pass"
+        assert metric["evidence"]["metric_basis"] == "geodesic" and metric["evidence"]["ellipsoid"] == "WGS 84"
+        assert "does not check the measured values" in metric["message"]
+        assert "الجيوديسي" in arabic_message(metric)
+    assert mcp_run_checks(paths=[str(mercator)], operation="area", metric_basis="geodesic")["report"] == report
+    code, report = _run(["check", str(degrees), "--operation", "area", "--metric-basis", "planar"], capsys)
+    assert code == 3 and _check(report, "crs.metric_operation")["evidence"]["metric_basis"] == "planar"
+
+
+def test_a_geodesic_measurement_without_an_ellipsoid_warns():
+    from terraproof._common import crs_summary
+    from terraproof.checks.crs import check_metric_operation
+
+    local = crs_summary('ENGCRS["site grid",EDATUM["site"],CS[Cartesian,2],AXIS["x",east,LENGTHUNIT["metre",1]],'
+                        'AXIS["y",north,LENGTHUNIT["metre",1]]]')
+    [metric] = check_metric_operation([{"path": "site.gpkg", "crs": local, "bounds": None}], "length", "geodesic")
+    assert metric.status == "warn" and "no ellipsoid" in metric.message
+    [metric] = check_metric_operation([{"path": "site.gpkg", "crs": local, "bounds": None}], "length", "spherical")
+    assert metric.status == "not-run"
 
 
 def test_a_dataset_that_does_not_touch_the_aoi_fails(tmp_path, capsys):
@@ -223,6 +328,99 @@ def test_orbit_consistency_passes_one_geometry_and_fails_mixed_passes(tmp_path, 
     assert code == 3 and orbit["status"] == "fail" and orbit["evidence"]["orbit_states"] == ["ascending", "descending"]
     code, report = _run(["check", str(pre), str(unstated), "--check-orbit"], capsys)
     assert _check(report, "sar.orbit_consistency")["status"] == "not-run"  # one item states no relative orbit
+
+
+def _s1(tmp_path: Path, name: str, state: str | None, orbit: int | None) -> str:
+    properties = {"datetime": "2024-01-10T04:00:00Z"}
+    properties.update({key: value for key, value in (("sat:orbit_state", state), ("sat:relative_orbit", orbit))
+                       if value is not None})
+    return str(_write_stac(tmp_path / f"{name}.json", name, properties, "sentinel-1-grd"))
+
+
+def test_a_declared_orbit_direction_and_relative_orbit_replace_the_shared_orbit_rule(tmp_path, capsys):
+    from terraproof.mcp.server import run_checks as mcp_run_checks
+
+    asc_87, asc_160 = _s1(tmp_path, "asc_87", "ascending", 87), _s1(tmp_path, "asc_160", "ascending", 160)
+    desc_87 = _s1(tmp_path, "desc_87", "descending", 87)
+
+    def orbit(*argv):
+        code, report = _run(["check", *argv], capsys)
+        return code, _check(report, "sar.orbit_consistency"), report
+
+    assert orbit(asc_87, asc_160, "--check-orbit")[1]["status"] == "fail"  # default: one relative orbit
+    code, result, report = orbit(asc_87, asc_160, "--relative-orbit", "any")  # the binding enables the check
+    assert code == 0 and result["status"] == "pass" and result["evidence"]["relative_orbit"] == "any"
+    assert mcp_run_checks(paths=[asc_87, asc_160], relative_orbit="any")["report"] == report
+    assert orbit(asc_87, asc_160, "--orbit-direction", "ascending")[1]["status"] == "fail"  # still one relative orbit
+    assert orbit(asc_87, asc_160, "--orbit-direction", "ascending", "--relative-orbit", "any")[1]["status"] == "pass"
+    code, result, _ = orbit(asc_87, asc_160, "--orbit-direction", "descending", "--relative-orbit", "any")
+    assert code == 3 and result["status"] == "fail" and "descending is required" in result["message"]
+    code, result, _ = orbit(asc_87, desc_87, "--relative-orbit", "87")
+    assert result["status"] == "fail" and "mixed orbit directions" in result["message"]  # direction stays shared
+    assert orbit(asc_87, asc_160, "--relative-orbit", "87")[1]["status"] == "fail"
+    # A declared value can judge one item; with "any", an item need not state its relative orbit.
+    assert orbit(asc_87, "--orbit-direction", "ascending", "--relative-orbit", "87")[1]["status"] == "pass"
+    assert orbit(asc_87, "--check-orbit")[1]["status"] == "not-run"
+    no_orbit = _s1(tmp_path, "asc_none", "ascending", None)
+    assert orbit(asc_87, no_orbit, "--relative-orbit", "any")[1]["status"] == "pass"
+    assert orbit(asc_87, _s1(tmp_path, "none", None, 87), "--relative-orbit", "any")[1]["status"] == "not-run"
+    with pytest.raises(SystemExit):
+        cli_main(["check", asc_87, "--relative-orbit", "0"])
+    capsys.readouterr()
+    bad = _check(mcp_run_checks(paths=[asc_87], orbit_direction="sideways")["report"], "sar.orbit_consistency")
+    assert bad["status"] == "not-run" and "ascending or descending" in bad["message"]
+
+
+def test_a_declared_baseline_rule_requires_every_item_on_its_side(tmp_path, capsys):
+    from terraproof.mcp.server import run_checks as mcp_run_checks
+
+    def s2(year: int, baseline: str | None) -> str:
+        properties = {"datetime": f"{year}-07-01T08:30:00Z"}
+        if baseline is not None:
+            properties["s2:processing_baseline"] = baseline
+        return str(_write_stac(tmp_path / f"s2_{year}_{baseline}.json", f"S2A_{year}_{baseline}", properties))
+
+    old, new, newer, unknown = s2(2021, "03.01"), s2(2022, "04.00"), s2(2023, "05.09"), s2(2023, None)
+
+    def baseline(*argv):
+        code, report = _run(["check", *argv], capsys)
+        return code, _check(report, "rs.baseline_consistency"), report
+
+    code, result, report = baseline(new, newer, "--baseline-rule", "04.00-or-later")
+    assert code == 0 and result["status"] == "pass" and result["evidence"]["baseline_rule"] == "04.00-or-later"
+    assert mcp_run_checks(paths=[new, newer], baseline_rule="04.00-or-later")["report"] == report
+    code, result, _ = baseline(new, newer, "--baseline-rule", "before-04.00")
+    assert code == 3 and result["status"] == "fail" and "2 STAC item(s) are not pre-04.00" in result["message"]
+    assert baseline(old, "--baseline-rule", "before-04.00")[1]["status"] == "pass"  # one item, a declared side
+    assert baseline(old, "--check-baseline")[1]["status"] == "not-run"
+    assert baseline(new, unknown, "--baseline-rule", "04.00-or-later")[1]["status"] == "not-run"
+    assert baseline(old, new, "--baseline-rule", "same-side")[1]["status"] == "fail"  # the default rule, declared
+    assert baseline(new, newer, "--baseline-rule", "same-side")[1]["status"] == "pass"
+
+
+def test_a_project_file_declares_the_orbit_baseline_and_metric_basis_bindings(tmp_path, capsys):
+    asc_87, asc_160 = _s1(tmp_path, "asc_87", "ascending", 87), _s1(tmp_path, "asc_160", "ascending", 160)
+    s2 = [str(_write_stac(tmp_path / f"s2_{n}.json", f"S2_{n}", {"datetime": "2023-07-01T08:30:00Z",
+                                                                   "s2:processing_baseline": "05.09"}))
+          for n in (1, 2)]
+    parcels = _write_vector(tmp_path / "parcels.gpkg", [box(31.2, 30.0, 31.3, 30.1)], "EPSG:4326")
+    project = tmp_path / "terraproof.json"
+    project.write_text(json.dumps({"schema": "terraproof.project/1", "deliverables": [
+        {"name": "sar", "outputs": [Path(asc_87).name, Path(asc_160).name], "checks": ["sar.orbit_consistency"],
+         "orbit_direction": "ascending", "relative_orbit": "any"},
+        {"name": "one-orbit", "outputs": [Path(asc_87).name], "checks": ["sar.orbit_consistency"],
+         "relative_orbit": 87, "orbit_direction": "ascending"},
+        {"name": "s2", "outputs": [Path(p).name for p in s2], "checks": ["rs.baseline_consistency"],
+         "baseline_rule": "04.00-or-later"},
+        {"name": "areas", "outputs": ["parcels.gpkg"], "checks": ["crs.metric_operation"], "operation": "area",
+         "metric_basis": "geodesic"}]}), encoding="utf-8")
+    assert cli_main(["verify", str(project), "--plan", "--format", "json"]) == 0
+    plan = json.loads(capsys.readouterr().out)
+    assert all(not row["missing_bindings"] for row in plan["deliverables"]), plan
+    assert cli_main(["verify", str(project), "--format", "json"]) == 0, parcels
+    rows = json.loads(capsys.readouterr().out)["deliverables"]
+    assert [(row["name"], row["status"]) for row in rows] == [
+        ("sar", "verified"), ("one-orbit", "verified"), ("s2", "verified"), ("areas", "verified")]
 
 
 def test_baseline_consistency_reads_stated_baselines_and_offsets_never_dates(tmp_path, capsys):
