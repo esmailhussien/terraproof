@@ -1,6 +1,6 @@
 # Terraproof Phase 12 plan: measure the checks added in PR #47 on sealed real data
 
-> Status: **registered 2026-11-29, before any case exists. Measured once (2026-11-29): 1 false assurance, 4 of 8 families met their bars; the release rule is not met. No release. The routes it exposed are fixed (§8); T1 measured once (2026-11-29): 0 false assurance, 0 false alarms, 5 of 8 families met their bars (6 needed); the release rule is not met. No release (§10).** It follows [Phase 11](Terraproof_Phase11_PLAN.md) and PR #47 (merge `ea491f7`).
+> Status: **registered 2026-11-29, before any case exists. Measured once (2026-11-29): 1 false assurance, 4 of 8 families met their bars; the release rule is not met. No release. The routes it exposed are fixed (§8); T1 measured once (2026-11-29): 0 false assurance, 0 false alarms, 5 of 8 families met their bars (6 needed); the release rule is not met. No release (§10). T2 registered before its cases exist (§11).** It follows [Phase 11](Terraproof_Phase11_PLAN.md) and PR #47 (merge `ea491f7`).
 
 ## 1. Why
 
@@ -106,7 +106,8 @@ Verification: full suite 2187 passed, 6 skipped; router 0 scenarios failed; regi
 
 ## 10. T1 result (one run, 2026-11-29)
 
-Report: `D:\AgentLayer-t1-runeport.json` (local). Product as of `357908d`; mapping `efb7338`.
+Report: `D:\AgentLayer-t1-run
+eport.json` (local). Product as of `357908d`; mapping `efb7338`.
 
 | Family | Wrong caught | Correct accepted | False assurance | False alarm | Not covered | Bars |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -128,7 +129,13 @@ What each miss shows (read after scoring; T1 is now spent):
 - **Web Mercator and plain:** a terrain area and a population total delivered only as JSON numbers have no spatial file for these checks. `report.summary_value` could cover the population total; the mapping did not declare it.
 - **Mass conservation:** a monthly total made from 31 daily rasters cannot be declared: the check takes one source raster. Open: a list of sources whose totals add up.
 
-## 11. Order
+## 11. T2, registered 2026-11-30 before any case exists
+
+- **Same design as T0 and T1:** the same families, counts, bars and reading (§5), from an independent author who reads no `src/`, `evals/` (T0 and T1 included), `docs/plans/` or `skills/` and runs no Terraproof; every T0 and T1 place and product is excluded.
+- **Product before sealing:** the drying-sounding fix (`e99112d`) and one more, written by an implementation agent and reviewed before T2 is sealed: `raster.mass_conservation` takes several source rasters whose totals add up (a monthly total from daily rasters). The product is then frozen until T2 is scored.
+- **Mapping:** written from the T2 README's fact keys and committed before the run. It declares every fact that has a binding, including `report.summary_value` for numbers delivered only in a JSON report, whose source and statistic the facts state.
+
+## 12. Order
 
 1. This plan and the brief, committed before the author starts.
 2. The sealed set on its own branch, hashes recorded.
@@ -136,6 +143,6 @@ What each miss shows (read after scoring; T1 is now spent):
 4. One run, the score, the reading against §5.
 5. One branch (`geova/phase12-measurement`) and one PR.
 
-## 12. Out of scope
+## 13. Out of scope
 
 Agent runs, model calls, and any change to a check between sealing and scoring.
