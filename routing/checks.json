@@ -31,13 +31,25 @@
     },
     "crs.metric_operation": {
       "family": "crs",
-      "description": "A distance, area, or buffer operation runs in a projected horizontal CRS with metre or foot units, not in degrees or geocentric coordinates.",
+      "description": "A distance, area, or buffer operation runs in a projected horizontal CRS with metre or foot units, not in degrees, geocentric coordinates, or Web Mercator (EPSG:3857), whose scale grows with latitude.",
       "applies_to": [
         "raster",
         "vector"
       ],
       "enabled_by": [
         "operation"
+      ]
+    },
+    "crs.area_of_use": {
+      "family": "crs",
+      "description": "Opt-in: each dataset's bounds are valid degrees for a geographic CRS, do not collapse at Null Island (0, 0), touch a declared AOI, and lie inside the CRS's declared area of use (extending past it warns; wholly outside fails, with a swapped-axes hint).",
+      "applies_to": [
+        "raster",
+        "vector"
+      ],
+      "enabled_by": [
+        "check_area_of_use",
+        "aoi"
       ]
     },
     "geometry.valid": {
@@ -55,6 +67,26 @@
     "geometry.winding": {
       "family": "geometry",
       "description": "GeoJSON polygon rings follow the RFC 7946 right-hand rule: counterclockwise exteriors, clockwise holes."
+    },
+    "geometry.duplicates": {
+      "family": "geometry",
+      "description": "Opt-in layer topology: no two valid features are topologically equal, whatever their vertex order or start vertex.",
+      "applies_to": [
+        "vector"
+      ],
+      "enabled_by": [
+        "topology"
+      ]
+    },
+    "geometry.overlaps": {
+      "family": "geometry",
+      "description": "Opt-in layer topology: no two valid polygon features share a positive area; shared edges are allowed. Omitted for a layer without polygons.",
+      "applies_to": [
+        "vector"
+      ],
+      "enabled_by": [
+        "topology"
+      ]
     },
     "scope.record_count": {
       "family": "scope",
@@ -98,6 +130,16 @@
     "raster.cog_layout": {
       "family": "raster",
       "description": "Heuristic layout screen for GeoTIFFs: tiled, with internal overviews unless the raster fits in one block, and not lossy JPEG; not COG validation."
+    },
+    "raster.mass_conservation": {
+      "family": "raster",
+      "description": "Opt-in: an extensive raster (counts, emissions, volume per cell) moved to another grid keeps the total of its declared source: area-weighted over the output's valid cells on the same north-up CRS, the whole source total otherwise.",
+      "applies_to": [
+        "raster"
+      ],
+      "enabled_by": [
+        "mass_source"
+      ]
     },
     "rs.reflectance_range": {
       "family": "rs",
@@ -155,6 +197,16 @@
         "time_range"
       ]
     },
+    "rs.baseline_consistency": {
+      "family": "rs",
+      "description": "Opt-in: Sentinel-2 STAC items do not mix processing baselines across 04.00 (the -0.1 BOA_ADD_OFFSET change), read from s2:processing_baseline or reflectance band offsets, never from dates.",
+      "applies_to": [
+        "stac"
+      ],
+      "enabled_by": [
+        "check_baseline"
+      ]
+    },
     "terrain.slope_consistent": {
       "family": "terrain",
       "description": "A slope-in-degrees raster matches central differences on its DEM (passed with --dem) using the DEM's declared vertical unit and real pixel spacing; matching the slope with vertical units ignored or square pixels assumed fails, matching neither warns, and geographic or unaligned grids are not-run.",
@@ -196,6 +248,27 @@
         "sar_filter_size",
         "sar_filter_source",
         "sar_expect"
+      ]
+    },
+    "sar.orbit_consistency": {
+      "family": "sar",
+      "description": "Opt-in: multi-date SAR STAC items state one sat:orbit_state and one sat:relative_orbit, so differencing does not map viewing-geometry change as surface change.",
+      "applies_to": [
+        "stac"
+      ],
+      "enabled_by": [
+        "check_orbit"
+      ]
+    },
+    "geoai.spatial_leakage": {
+      "family": "geoai",
+      "description": "Opt-in: no test-split feature intersects, or lies within the declared buffer of, a training-split feature, measured in metres; with no buffer, tightly interleaved splits warn.",
+      "applies_to": [
+        "vector"
+      ],
+      "enabled_by": [
+        "train_split",
+        "test_split"
       ]
     },
     "accuracy.sample_design": {
@@ -352,6 +425,14 @@
         "summary_source",
         "summaries"
       ]
+    },
+    "lint.static_analysis": {
+      "family": "lint",
+      "description": "Static (AST-only, never executed) scan of Python scripts found by audit for metric operations in EPSG:4326 or 3857, continuous resampling of class or QA data, set_crs overrides, dB means and credential-bearing URLs."
+    },
+    "audit.discovery": {
+      "family": "audit",
+      "description": "Every file audit discovered was inspected: an unreadable one fails, and files past max_files are not-run."
     }
   }
 }

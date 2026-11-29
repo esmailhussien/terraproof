@@ -42,12 +42,16 @@ def _summary_report(path: str) -> dict | None:
     return {"kind": "report", "path": path, "keys": sorted(str(key) for key in data)[:200]}
 
 
-def inspect_dataset(path: str | os.PathLike) -> dict:
-    """Inspect a file, choosing the inspector from its extension and, for JSON, its content."""
+def inspect_dataset(path: str | os.PathLike, *, layer: str | None = None) -> dict:
+    """Inspect a file, choosing the inspector from its extension and, for JSON, its content.
+
+    `layer` names the layer of a multi-layer vector container (such as a GeoPackage); by default the first."""
     path = os.fspath(path)
     if not os.path.isfile(path):
         raise InputError(f"file not found: {path}")
     suffix = os.path.splitext(path)[1].lower()
+    if layer is not None and suffix not in VECTOR_SUFFIXES:
+        raise InputError(f"a layer applies to vector files only: {path}")
     if suffix in JSON_SUFFIXES and _is_stac_item(path):
         return inspect_stac_item(path)
     if suffix == ".json":
@@ -57,5 +61,5 @@ def inspect_dataset(path: str | os.PathLike) -> dict:
     if suffix in RASTER_SUFFIXES:
         return inspect_raster(path)
     if suffix in VECTOR_SUFFIXES:
-        return inspect_vector(path)
+        return inspect_vector(path, layer=layer)
     raise InputError(f"unsupported file type '{suffix or '(none)'}': {path}")

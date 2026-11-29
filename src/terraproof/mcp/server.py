@@ -74,16 +74,18 @@ def _router() -> Any:
 
 
 @mcp.tool()
-def inspect_dataset(path: str) -> dict[str, Any]:
+def inspect_dataset(path: str, layer: str | None = None) -> dict[str, Any]:
     """Inspect one local dataset and return its profile.
 
     Call this first on any vector, raster, or STAC Item file whose contents you have not
     seen: the result gives the CRS, units, extent, schema or bands, nodata, dtype,
     resolution, feature or pixel counts, and scale/offset that every later decision
-    depends on. It reads local files only; it does not fetch URLs.
+    depends on. A vector's `layers` lists every layer of a multi-layer file such as a
+    GeoPackage; `layer` selects one (default: the first). It reads local files only; it
+    does not fetch URLs. Matches `python -m terraproof inspect`.
     """
     try:
-        return jsonable(_inspect_dataset(path))
+        return jsonable(_inspect_dataset(path, layer=layer))
     except Exception as exc:  # tool boundary: a bad path is a message for the agent, not a crash
         raise ToolError(f"cannot inspect {path!r}: {exc}") from exc
 
@@ -160,6 +162,16 @@ def run_checks(
     profiles: list[str] | None = None,
     lang: str = "en",
     bathymetry: str | None = None,
+    check_area_of_use: bool = False,
+    aoi: str | None = None,
+    topology: bool = False,
+    mass_source: str | None = None,
+    mass_rtol: float | None = None,
+    check_orbit: bool = False,
+    check_baseline: bool = False,
+    train_split: str | None = None,
+    test_split: str | None = None,
+    leakage_buffer_m: float | None = None,
 ) -> dict[str, Any]:
     """Run Terraproof's deterministic evidence checks and return the grade and report.
 
@@ -221,6 +233,14 @@ def run_checks(
     keeps cells holding those class codes, `mask_codes` the mask values to include (default [1]), and
     `scale`/`offset` decode a band whose file states no calibration. Numbers no summary declares
     are listed in `report.coverage.unchecked_numbers`, never judged.
+    A Web Mercator (EPSG:3857) CRS fails `operation`, with its distortion at the data's latitude.
+    Opt-in screens: `check_area_of_use=True` (or an `aoi` file the bounds must touch) checks each
+    dataset's bounds against its CRS area of use, Null Island and degree ranges; `topology=True`
+    checks vector layers for duplicate features and overlapping polygons; `check_orbit=True` and
+    `check_baseline=True` compare SAR orbits and Sentinel-2 processing baselines across the STAC
+    Items given; `mass_source` (with `mass_rtol`, default 0.01) checks that an extensive raster kept
+    its source's total; `train_split` and `test_split` (with `leakage_buffer_m` metres) check a
+    GeoAI split for spatial leakage.
     `profiles` names declared
     goal profiles (routing/profiles.json) required on every path, bound to the arguments
     given; a binding a profile needs but you did not give leaves it incomplete.
@@ -251,6 +271,10 @@ def run_checks(
         filter_layer = _inspect_dataset(sar_filter_source) if sar_filter_source else None
         summary_layer = _inspect_dataset(summary_source) if summary_source else None
         summary_mask_layer = _inspect_dataset(summary_mask) if summary_mask else None
+        aoi_layer = _inspect_dataset(aoi) if aoi else None
+        mass_layer = _inspect_dataset(mass_source) if mass_source else None
+        train_layer = _inspect_dataset(train_split) if train_split else None
+        test_layer = _inspect_dataset(test_split) if test_split else None
         if summaries is not None and (not isinstance(summaries, list)
                                       or not all(isinstance(entry, dict) for entry in summaries)):
             raise ToolError("summaries must be a list of {key, statistic, source, unit, feature, mask} objects")
@@ -291,6 +315,10 @@ def run_checks(
             inputs.append(input_record(summary_source, "summary-source", summary_layer["kind"]))
         if summary_mask_layer is not None:
             inputs.append(input_record(summary_mask, "summary-mask", summary_mask_layer["kind"]))
+        for path, role, layer in ((aoi, "aoi", aoi_layer), (mass_source, "mass-source", mass_layer),
+                                  (train_split, "train-split", train_layer), (test_split, "test-split", test_layer)):
+            if layer is not None:
+                inputs.append(input_record(path, role, layer["kind"]))
         for declared, entry in zip(summaries or [], summary_entries):
             for field, role in (("source", "summary-source"), ("mask", "summary-mask")):
                 if entry[field] is not None and not any(r["path"] == declared[field] and r["role"] == role
@@ -378,6 +406,16 @@ def run_checks(
             summary_feature=summary_feature,
             summary_mask=summary_mask_layer,
             summaries=summary_entries or None,
+            check_area_of_use=check_area_of_use,
+            aoi=aoi_layer,
+            topology=topology,
+            mass_source=mass_layer,
+            mass_rtol=mass_rtol,
+            check_orbit=check_orbit,
+            check_baseline=check_baseline,
+            train_split=train_layer,
+            test_split=test_layer,
+            leakage_buffer_m=leakage_buffer_m,
         )
 
         checked_paths = list(paths)
@@ -386,6 +424,7 @@ def run_checks(
         for path in (compare_to, reference_input, dem, nir, red, *(bands or {}).values(), *(stack or []),
                      *(vertical_sources or []), *(support_sources or []), qa_source, buffer_source, qa_path,
                      categorical_source, sar_filter_source, summary_source, summary_mask,
+                     aoi, mass_source, train_split, test_split,
                      *(e.get(f) for e in summaries or [] for f in ("source", "mask")), accuracy_samples,
                      class_areas):
             if isinstance(path, str):
@@ -472,6 +511,16 @@ def run_checks(
         "summary_mask": summary_mask,
         "summaries": summaries or None,
         "bathymetry": bathymetry,
+        "check_area_of_use": check_area_of_use,
+        "aoi": aoi,
+        "topology": topology,
+        "mass_source": mass_source,
+        "mass_rtol": mass_rtol,
+        "check_orbit": check_orbit,
+        "check_baseline": check_baseline,
+        "train_split": train_split,
+        "test_split": test_split,
+        "leakage_buffer_m": leakage_buffer_m,
     }
     try:
         if profiles and contract is not None:

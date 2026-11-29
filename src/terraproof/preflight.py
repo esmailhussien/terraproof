@@ -75,7 +75,7 @@ from typing import Any
 import numpy as np
 from pyproj import CRS
 
-from terraproof._common import InputError, crs_summary
+from terraproof._common import InputError, crs_summary, is_web_mercator
 from terraproof.checks.base import FAIL, NOT_RUN, PASS, WARN, CheckResult, result
 from terraproof.checks.raster import GRID_TOLERANCE, SAFE_CATEGORICAL_METHODS, check_grid_alignment
 
@@ -338,11 +338,17 @@ def _metric_crs_result(
 
     if any_fail:
         bad = [entry["input"] for entry in per_input if entry["status"] == "fail"]
+        has_mercator = any(entry.get("web_mercator") for entry in per_input if entry["status"] == "fail")
+        reason = (
+            "Web Mercator (EPSG:3857) or a geographic/geocentric CRS"
+            if has_mercator
+            else "a geographic or geocentric CRS"
+        )
         return result(
             "preflight.metric_crs",
             FAIL,
-            f"Planned metric operation '{operation}' uses a geographic or geocentric CRS for: {', '.join(bad)}. "
-            "Reproject to a projected CRS with metric or foot units before measuring.",
+            f"Planned metric operation '{operation}' uses {reason} for: {', '.join(bad)}. "
+            "Reproject to a local projected or equal-area CRS with metric or foot units before measuring.",
             operation=operation,
             reproject=reproject,
             inputs=[_label(d) for d in georef],
@@ -390,6 +396,8 @@ def _crs_suitability(crs: dict) -> dict:
     }
     if kind in ("geographic", "geocentric"):
         return {"status": "fail", **evidence}
+    if kind == "projected" and is_web_mercator(crs):
+        return {"status": "fail", "web_mercator": True, **evidence}
     if kind == "projected" and _is_metric_or_foot(units):
         return {"status": "pass", **evidence}
     if kind == "projected":
@@ -409,11 +417,19 @@ def _metric_crs_assessment(crs: dict, label: str, **extra_evidence) -> tuple[str
             "epsg": outcome["epsg"],
         }
     )
+    if outcome.get("web_mercator"):
+        evidence["web_mercator"] = True
     if outcome["status"] == "fail":
-        message = (
-            f"{label} is {outcome['horizontal_kind']} (units: {outcome['horizontal_axis_units']}); "
-            "metric distances/areas would be wrong."
-        )
+        if outcome.get("web_mercator"):
+            message = (
+                f"{label} uses Web Mercator (EPSG:{outcome['epsg'] or '3857'}), which severely distorts "
+                "metric distances and areas; choose a local projected or equal-area CRS instead."
+            )
+        else:
+            message = (
+                f"{label} is {outcome['horizontal_kind']} (units: {outcome['horizontal_axis_units']}); "
+                "metric distances/areas would be wrong."
+            )
         return FAIL, message, evidence
     if outcome["status"] == "warn":
         message = (

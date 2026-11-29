@@ -13,7 +13,7 @@ from terraproof.evidence.grade import ADVISORY, CHECKS_PASSED, DECISION, REVIEW,
 SCHEMA = 'terraproof.verification-contract/1'
 FILE_PARAMETERS = {'compare_to', 'reference_input', 'dem', 'nir', 'red', 'qa_path', 'qa_source', 'buffer_source',
                    'accuracy_samples', 'class_areas', 'manifest', 'categorical_source', 'sar_filter_source',
-                   'summary_source', 'summary_mask', 'bathymetry'}
+                   'summary_source', 'summary_mask', 'bathymetry', 'aoi', 'mass_source', 'train_split', 'test_split'}
 PARAMETERS = FILE_PARAMETERS | set('operation resampling categorical expect encoding slope_method raster_identity '
     'index_formula index_bands stack stack_reduction stack_weights stack_min_count processing_full_scan qa_kind qa_keep_codes qa_source dem_vertical_unit metric_quantity metric_property '
     'metric_unit buffer_distance_m buffer_source '
@@ -21,7 +21,8 @@ PARAMETERS = FILE_PARAMETERS | set('operation resampling categorical expect enco
     'decode_scale decode_offset unit_conversion vertical_source_units vertical_unit vertical_level support_sources support_source_nodata support_rule '
     'categorical_source sar_filter sar_filter_size sar_filter_source stack_times stack_window '
     'output_form output_valid_value slope_unit summary_key summary_statistic summary_source summary_unit '
-    'summary_feature summary_mask summaries'.split())
+    'summary_feature summary_mask summaries check_area_of_use topology mass_rtol check_orbit check_baseline '
+    'leakage_buffer_m'.split())
 SUMMARY_FIELDS = ('key', 'statistic', 'source', 'unit', 'feature', 'mask', 'codes', 'mask_codes', 'scale', 'offset')
 LIST_FILE_PARAMETERS = ('stack', 'vertical_sources', 'support_sources')
 
@@ -188,6 +189,11 @@ def _missing_bindings(check, values):
         'sar.filter_domain': ['sar_filter', 'sar_filter_size', 'sar_filter_source', 'sar_expect'],
         'rs.stack_window': ['stack', 'stack_times', 'stack_window'],
         'report.summary_value': ['summary_key', 'summary_statistic', 'summary_source'],
+        'crs.area_of_use': [] if values.get('aoi') else ['check_area_of_use'],
+        'geometry.duplicates': ['topology'], 'geometry.overlaps': ['topology'],
+        'raster.mass_conservation': ['mass_source'],
+        'rs.baseline_consistency': ['check_baseline'], 'sar.orbit_consistency': ['check_orbit'],
+        'geoai.spatial_leakage': ['train_split', 'test_split'],
         **{f'bathymetry.{name}': ['bathymetry'] for name in ('vertical_reference', 'reference_agreement', 'coverage',
                                                             'holdout_independence', 'repeatability')},
     }.get(check, [])

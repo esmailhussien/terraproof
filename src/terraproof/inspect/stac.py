@@ -41,5 +41,8 @@ def inspect_stac_item(path: str | os.PathLike) -> dict:
         "bbox": data.get("bbox"),
         "proj_epsg": properties.get("proj:epsg"),
         "proj_code": properties.get("proj:code"),
+        "sat_orbit_state": properties.get("sat:orbit_state"),
+        "sat_relative_orbit": properties.get("sat:relative_orbit"),
+        "s2_processing_baseline": properties.get("s2:processing_baseline"),
         "assets": assets,
     }

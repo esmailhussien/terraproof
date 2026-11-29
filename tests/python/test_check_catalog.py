@@ -1,7 +1,8 @@
 """The check catalog in routing/checks.json must match the check ids the Python package can emit.
 
 The emitted ids are read from the source: every literal id passed to result(...) in
-src/terraproof/checks/*.py, src/terraproof/provenance/_core.py and src/terraproof/preflight.py.
+src/terraproof/checks/*.py, src/terraproof/provenance/_core.py, src/terraproof/preflight.py and
+src/terraproof/audit.py.
 A module-level string constant is also accepted as the id when result() is called with it.
 """
 
@@ -17,6 +18,7 @@ PKG_DIR = REPO_ROOT / "src" / "terraproof"
 CHECKS_DIR = PKG_DIR / "checks"
 PROVENANCE_CORE = PKG_DIR / "provenance" / "_core.py"
 PREFLIGHT = PKG_DIR / "preflight.py"
+AUDIT = PKG_DIR / "audit.py"
 CATALOG_PATH = REPO_ROOT / "routing" / "checks.json"
 ID_PATTERN = re.compile(r"^[a-z_]+\.[a-z_]+$")
 
@@ -29,7 +31,7 @@ def scanned_files() -> list[Path]:
     like any other emitter.
     """
     files = sorted(CHECKS_DIR.glob("*.py"))
-    for extra in sorted(PKG_DIR.glob("preflight*.py")) + [PROVENANCE_CORE]:
+    for extra in sorted(PKG_DIR.glob("preflight*.py")) + [PROVENANCE_CORE, AUDIT]:
         if extra not in files:
             files.append(extra)
     return files

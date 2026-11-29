@@ -1,10 +1,18 @@
-"""CRS and units checks: crs.defined, crs.consistent, crs.metric_operation."""
+"""CRS and units checks: crs.defined, crs.consistent, crs.metric_operation, and the opt-in crs.area_of_use."""
 
 from __future__ import annotations
 
-from pyproj import CRS
+import math
 
+from pyproj import CRS, Transformer
+
+from terraproof._common import is_web_mercator, web_mercator_distortion
 from terraproof.checks.base import FAIL, NOT_RUN, PASS, WARN, CheckResult, result
+
+# Degrees of slack around a CRS area of use before bounds count as outside it.
+AREA_OF_USE_TOLERANCE_DEG = 0.5
+# Bounds within this many degrees of (0, 0) are read as collapsed at Null Island.
+NULL_ISLAND_EPS_DEG = 0.01
 
 
 def _label(dataset: dict) -> str:
@@ -106,15 +114,16 @@ def check_metric_operation(datasets: list[dict], operation: str) -> list:
                 )
             )
         else:
-            results.append(_metric_operation_result(path, operation, crs))
+            results.append(_metric_operation_result(path, operation, crs, dataset.get("bounds")))
     return results
 
 
-def _metric_operation_result(path: str, operation: str, crs: dict) -> CheckResult:
+def _metric_operation_result(path: str, operation: str, crs: dict, bounds: list | None = None) -> CheckResult:
     """Decision rules, applied to the horizontal component of the CRS (see crs_summary):
 
     - geographic: fail (distances and areas would be in degrees);
     - geocentric: fail (Earth-centred X/Y/Z, not map distances);
+    - Web Mercator / Pseudo-Mercator (EPSG:3857): fail (metre units, but the scale grows as sec(latitude));
     - projected with metre or foot units: pass;
     - projected with other units, or any other kind (vertical-only, engineering, unknown): warn,
       because the units for the operation cannot be confirmed.
@@ -146,6 +155,23 @@ def _metric_operation_result(path: str, operation: str, crs: dict) -> CheckResul
             "Earth-centred Cartesian coordinates, not map distances. Reproject to a projected CRS first.",
             **evidence,
         )
+    if kind == "projected" and is_web_mercator(crs):
+        evidence["web_mercator"] = True
+        distortion = web_mercator_distortion(crs, bounds)
+        detail = ""
+        if distortion is not None:
+            evidence["distortion"] = distortion
+            detail = (f" (at latitude {distortion['center_latitude']}: about {distortion['linear_error_pct']}% distance "
+                      f"and {distortion['area_error_pct']}% area error)")
+        label = f"EPSG:{crs['epsg']}" if crs["epsg"] else crs["name"]
+        return result(
+            "crs.metric_operation",
+            FAIL,
+            f"Operation '{operation}' on {path} uses Web Mercator ({label}), a display projection whose scale grows "
+            f"with latitude, so planar distances and areas are distorted{detail}. Reproject to a local projected or "
+            "equal-area CRS first.",
+            **evidence,
+        )
     if kind == "projected" and _is_metric_or_foot(units):
         return result(
             "crs.metric_operation",
@@ -168,3 +194,142 @@ def _metric_operation_result(path: str, operation: str, crs: dict) -> CheckResul
         "component. Confirm the operation's units before using it.",
         **evidence,
     )
+
+
+def _lon_in_range(lon: float, west: float, east: float, tol: float) -> bool:
+    if west <= east:
+        return west - tol <= lon <= east + tol
+    return lon >= west - tol or lon <= east + tol  # an area of use crossing the antimeridian
+
+
+def _inside(wgs: tuple, west: float, south: float, east: float, north: float,
+            tol: float = AREA_OF_USE_TOLERANCE_DEG) -> bool:
+    minx, miny, maxx, maxy = wgs
+    if miny < south - tol or maxy > north + tol:
+        return False
+    return _lon_in_range(minx, west, east, tol) and _lon_in_range(maxx, west, east, tol)
+
+
+def _overlaps(wgs: tuple, west: float, south: float, east: float, north: float) -> bool:
+    minx, miny, maxx, maxy = wgs
+    if maxy < south or miny > north:
+        return False
+    if west <= east:
+        return not (maxx < west or minx > east)
+    return maxx >= west or minx <= east
+
+
+def _wgs84_bounds(crs_wkt: str, bounds) -> tuple[float, float, float, float]:
+    """The WGS 84 box of the corners and centre of `bounds`, in longitude/latitude order."""
+    minx, miny, maxx, maxy = (float(v) for v in bounds)
+    transformer = Transformer.from_crs(CRS.from_wkt(crs_wkt), "EPSG:4326", always_xy=True)
+    lons, lats = transformer.transform([minx, maxx, minx, maxx, (minx + maxx) / 2.0],
+                                       [miny, miny, maxy, maxy, (miny + maxy) / 2.0])
+    if not all(math.isfinite(v) for v in (*lons, *lats)):
+        raise ValueError("bounds do not transform to finite WGS 84 coordinates")
+    return min(lons), min(lats), max(lons), max(lats)
+
+
+def _finite_bounds(bounds) -> bool:
+    return (isinstance(bounds, (list, tuple)) and len(bounds) == 4
+            and all(isinstance(v, (int, float)) and math.isfinite(v) for v in bounds))
+
+
+def check_area_of_use(datasets: list[dict], *, aoi: dict | None = None) -> list:
+    """Opt-in geographic sanity: each dataset's bounds are valid degrees when its CRS is geographic, do not
+    collapse at Null Island (0, 0), touch a declared AOI, and lie inside the CRS's declared area of use.
+
+    Bounds wholly outside the area of use fail (with a hint when swapping latitude and longitude lands
+    inside it); bounds that only extend past it warn, since data mapped a little beyond a UTM zone is common."""
+    if not datasets:
+        return [result("crs.area_of_use", NOT_RUN, "No vector or raster input to check against its CRS area of use.")]
+    aoi_wgs = None
+    if aoi is not None:
+        try:
+            if aoi.get("crs") is None or not _finite_bounds(aoi.get("bounds")):
+                raise ValueError("it has no CRS or no finite bounds")
+            aoi_wgs = _wgs84_bounds(aoi["crs"]["wkt"], aoi["bounds"])
+        except Exception as error:
+            return [result("crs.area_of_use", NOT_RUN, f"Cannot compare with the AOI {aoi.get('path')}: {error}.",
+                           input=_label(dataset), aoi=aoi.get("path")) for dataset in datasets]
+
+    results = []
+    for dataset in datasets:
+        path = _label(dataset)
+        crs, bounds = dataset["crs"], dataset.get("bounds")
+        evidence: dict = {"input": path, "bounds": bounds, "epsg": crs["epsg"] if crs else None}
+        if aoi_wgs is not None:
+            evidence.update(aoi=aoi.get("path"), aoi_wgs84_bounds=[round(v, 6) for v in aoi_wgs])
+        if crs is None:
+            results.append(result("crs.area_of_use", NOT_RUN, f"Cannot check {path} against a CRS area of use: no CRS "
+                                  "defined.", **evidence))
+            continue
+        if not _finite_bounds(bounds):
+            results.append(result("crs.area_of_use", NOT_RUN, f"Cannot check {path} against its CRS area of use: no "
+                                  "finite bounds.", **evidence))
+            continue
+        minx, miny, maxx, maxy = (float(v) for v in bounds)
+        if crs["horizontal_kind"] == "geographic" and (max(abs(miny), abs(maxy)) > 90.0001
+                                                        or max(abs(minx), abs(maxx)) > 180.0001):
+            evidence["invalid_geographic_bounds"] = True
+            results.append(result(
+                "crs.area_of_use", FAIL,
+                f"{path} has a geographic CRS but bounds [{minx:.6g}, {miny:.6g}, {maxx:.6g}, {maxy:.6g}] outside "
+                "[-180, 180] x [-90, 90]; the coordinates may be projected values labelled as degrees.", **evidence))
+            continue
+        try:
+            wgs = _wgs84_bounds(crs["wkt"], bounds)
+        except Exception as error:
+            results.append(result("crs.area_of_use", FAIL, f"The bounds of {path} do not transform to WGS 84 under its "
+                                  f"declared CRS ({error}).", **evidence))
+            continue
+        evidence["wgs84_bounds"] = [round(v, 6) for v in wgs]
+        if max(abs(v) for v in wgs) < NULL_ISLAND_EPS_DEG:
+            evidence["null_island_suspected"] = True
+            results.append(result(
+                "crs.area_of_use", FAIL,
+                f"{path} collapses at Null Island (0, 0) in WGS 84 ({evidence['wgs84_bounds']}); look for zeroed "
+                "or missing coordinates or a wrong CRS assignment.", **evidence))
+            continue
+        if aoi_wgs is not None and not _overlaps(wgs, *aoi_wgs):
+            evidence["outside_aoi"] = True
+            results.append(result(
+                "crs.area_of_use", FAIL,
+                f"{path} (WGS 84 bounds {evidence['wgs84_bounds']}) does not touch the AOI "
+                f"{evidence['aoi_wgs84_bounds']}.", **evidence))
+            continue
+        area = CRS.from_wkt(crs["wkt"]).area_of_use
+        if area is None and crs["epsg"]:
+            area = CRS.from_epsg(crs["epsg"]).area_of_use  # a CRS read from a file can lose its area of use
+        if area is None:
+            if aoi_wgs is not None:
+                results.append(result("crs.area_of_use", PASS, f"{path} touches the AOI; its CRS declares no area of "
+                                      "use to compare with.", **evidence))
+            else:
+                results.append(result("crs.area_of_use", NOT_RUN, f"The CRS of {path} declares no area of use; only "
+                                      "Null Island and the degree range were checked.", **evidence))
+            continue
+        extent = (area.west, area.south, area.east, area.north)
+        evidence["crs_area_of_use"] = {"name": area.name, "west": area.west, "south": area.south,
+                                       "east": area.east, "north": area.north}
+        if _inside(wgs, *extent):
+            results.append(result("crs.area_of_use", PASS, f"{path} (WGS 84 bounds {evidence['wgs84_bounds']}) lies "
+                                  f"inside the area of use of its CRS ({area.name}).", **evidence))
+            continue
+        if _inside((wgs[1], wgs[0], wgs[3], wgs[2]), *extent):
+            evidence["swapped_axes_suspected"] = True
+        if _overlaps(wgs, *extent):
+            evidence["extends_past_area_of_use"] = True
+            results.append(result(
+                "crs.area_of_use", WARN,
+                f"{path} (WGS 84 bounds {evidence['wgs84_bounds']}) extends past the area of use of its CRS "
+                f"[{area.west}, {area.south}, {area.east}, {area.north}] ({area.name}), where its accuracy is not "
+                "defined.", **evidence))
+            continue
+        hint = (" Swapping latitude and longitude lands inside it: check the axis order."
+                if evidence.get("swapped_axes_suspected") else "")
+        results.append(result(
+            "crs.area_of_use", FAIL,
+            f"{path} (WGS 84 bounds {evidence['wgs84_bounds']}) lies outside the area of use of its CRS "
+            f"[{area.west}, {area.south}, {area.east}, {area.north}] ({area.name}).{hint}", **evidence))
+    return results

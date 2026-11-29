@@ -80,6 +80,11 @@ LABELS = {
             "bathymetry-mask": "prediction mask",
             "bathymetry-training": "training points",
             "bathymetry-repeat": "repeat raster",
+            "aoi": "area of interest",
+            "mass-source": "mass source",
+            "train-split": "training split",
+            "test-split": "test split",
+            "script": "Python script",
         },
     },
     "ar": {
@@ -142,6 +147,11 @@ LABELS = {
             "bathymetry-mask": "قناع التقدير",
             "bathymetry-training": "نقاط التدريب",
             "bathymetry-repeat": "راستر التشغيل المكرر",
+            "aoi": "منطقة الاهتمام",
+            "mass-source": "مصدر الكمية الكلية",
+            "train-split": "بيانات التدريب",
+            "test-split": "بيانات الاختبار",
+            "script": "سكريبت بايثون",
         },
     },
 }
@@ -298,6 +308,231 @@ def _param_value(value: object, labels: dict) -> str:
     return _code(value)
 
 
+# Arabic summaries of check outcomes, by check id and status, for the Arabic Markdown and HTML reports. Each
+# summary says what the status establishes for that check in general; the numbers of a particular run follow it
+# (see _arabic_details), and the English message with every detail stays in the JSON report. A check or status
+# without a summary keeps its English message.
+AR_CHECK_SUMMARIES: dict[str, dict[str, str]] = {
+    "crs.defined": {
+        "pass": "نظام الإحداثيات (CRS) معرّف للمدخل.",
+        "fail": "لا يوجد نظام إحداثيات (CRS) معرّف للمدخل.",
+    },
+    "crs.consistent": {
+        "pass": "جميع المدخلات تشترك في نظام إحداثيات واحد.",
+        "fail": "أنظمة الإحداثيات تختلف بين المدخلات؛ أعد الإسقاط إلى نظام واحد قبل الدمج.",
+        "not-run": "تعذّرت مقارنة أنظمة الإحداثيات لأن بعض المدخلات بلا CRS.",
+    },
+    "crs.metric_operation": {
+        "pass": "نظام الإحداثيات المسقط بوحدات المتر أو القدم مناسب للعملية المترية.",
+        "fail": "نظام الإحداثيات غير مناسب للقياس المتري (جغرافي بالدرجات، أو مركزي أرضي، أو Web Mercator المشوَّه).",
+        "warn": "تعذّر تأكيد أن وحدات نظام الإحداثيات مترية أو بالقدم؛ راجعها قبل العملية.",
+        "not-run": "تعذّر تقييم ملاءمة نظام الإحداثيات للعملية المترية.",
+    },
+    "crs.area_of_use": {
+        "pass": "حدود البيانات تقع داخل نطاق صلاحية نظام الإحداثيات المعلن.",
+        "warn": "حدود البيانات تمتد خارج نطاق صلاحية نظام الإحداثيات، حيث دقته غير معرّفة.",
+        "fail": "حدود البيانات خارج نطاق نظام الإحداثيات أو منطقة الاهتمام، أو عند Null Island (0,0)، أو ليست درجات صالحة.",
+        "not-run": "تعذّر فحص نطاق صلاحية نظام الإحداثيات.",
+    },
+    "geometry.valid": {
+        "pass": "جميع الأشكال الهندسية صالحة.",
+        "fail": "توجد أشكال هندسية غير صالحة (تقاطع ذاتي أو حلقات مكسورة).",
+    },
+    "geometry.non_empty": {
+        "pass": "لا توجد أشكال هندسية فارغة أو مفقودة.",
+        "warn": "توجد أشكال هندسية فارغة أو مفقودة (null/empty).",
+    },
+    "geometry.type_consistent": {
+        "pass": "الطبقة تحتوي عائلة هندسية واحدة.",
+        "warn": "الطبقة تخلط بين عائلات هندسية مختلفة.",
+    },
+    "geometry.winding": {
+        "pass": "اتجاه حلقات المضلعات يتبع قاعدة اليد اليمنى في RFC 7946.",
+        "warn": "حلقات بعض المضلعات تخالف قاعدة اليد اليمنى في GeoJSON (RFC 7946).",
+    },
+    "geometry.duplicates": {
+        "pass": "لا توجد أشكال هندسية متطابقة طوبولوجياً في الطبقة.",
+        "fail": "توجد أزواج أشكال هندسية متطابقة طوبولوجياً (مكررة).",
+        "not-run": "تعذّرت قراءة الأشكال الهندسية لفحص التكرار.",
+    },
+    "geometry.overlaps": {
+        "pass": "لا تتشارك أي مضلعات في مساحة موجبة.",
+        "fail": "توجد مضلعات تتداخل في مساحة موجبة.",
+        "not-run": "تعذّرت قراءة الأشكال الهندسية لفحص التداخل.",
+    },
+    "scope.record_count": {
+        "pass": "عدد السجلات في المخرج يطابق المرجع.",
+        "warn": "عدد السجلات في المخرج يختلف عن المرجع.",
+        "not-run": "تعذّرت مقارنة عدد السجلات.",
+    },
+    "raster.nodata_declared": {
+        "pass": "قيمة عدم البيانات (nodata) معرّفة.",
+        "warn": "قيمة عدم البيانات (nodata) غير معرّفة.",
+    },
+    "raster.cog_layout": {
+        "pass": "تخطيط GeoTIFF اجتاز الفحص التخطيطي (وليس تحققاً كاملاً من COG).",
+        "warn": "ملاحظات على تخطيط GeoTIFF (التبليط أو النظرات العامة أو ضغط JPEG الفاقد).",
+    },
+    "raster.grid_alignment": {
+        "pass": "الشبكات متطابقة في نظام الإحداثيات وحجم البكسل ونقطة الأصل.",
+        "fail": "الشبكات غير محاذية (نظام الإحداثيات أو حجم البكسل أو نقطة الأصل).",
+    },
+    "raster.resampling": {
+        "pass": "طريقة إعادة التشكيل مناسبة للبيانات الفئوية.",
+        "fail": "طريقة إعادة التشكيل تمزج رموز الفئات؛ استخدم nearest أو mode.",
+        "not-run": "تعذّر تقييم طريقة إعادة التشكيل.",
+    },
+    "raster.source_identity": {
+        "pass": "القيم الصالحة وأقنعة الصلاحية وبيانات الشبكة تطابق المصدر.",
+        "fail": "القيم الصالحة أو أقنعة الصلاحية أو بيانات الشبكة تختلف عن المصدر.",
+        "not-run": "تعذّر التحقق من مطابقة الراستر للمصدر.",
+    },
+    "raster.mass_conservation": {
+        "pass": "الكمية الكلية (عدد أو كتلة) محفوظة ضمن هامش السماح بعد النقل إلى الشبكة الجديدة.",
+        "fail": "الكمية الكلية غير محفوظة: إعادة تشكيل غير محافظة (مثل bilinear أو nearest) خلقت كمية أو فقدتها.",
+        "not-run": "تعذّرت مقارنة الكمية الكلية بين المصدر والمخرج.",
+    },
+    "rs.reflectance_range": {
+        "pass": "قيم الانعكاس في العيّنة ضمن نطاق معقول (فحص معقولية بالعيّنة).",
+        "fail": "قيم الانعكاس في العيّنة خارج النطاق المعقول أو غير منتهية.",
+        "not-run": "لا توجد قيم صالحة كافية لتقييم نطاق الانعكاس.",
+    },
+    "rs.index_range": {
+        "pass": "قيم المؤشر في العيّنة ضمن [-1, 1] (فحص معقولية بالعيّنة).",
+        "fail": "قيم المؤشر في العيّنة خارج [-1, 1] أو غير منتهية.",
+        "not-run": "لا توجد قيم صالحة كافية لتقييم نطاق المؤشر.",
+    },
+    "rs.scale_applied_once": {
+        "pass": "قيم المخرج تطابق فك ترميز المعايرة (scale/offset) مرة واحدة.",
+        "fail": "قيم المخرج لا تطابق فك ترميز المعايرة مرة واحدة (لم يُطبَّق، أو طُبِّق مرتين، أو بمعايرة أخرى).",
+        "not-run": "تعذّر التحقق من تطبيق المعايرة مقابل المدخل الخام.",
+    },
+    "rs.cloud_mask_applied": {
+        "pass": "البكسلات التي تستبعدها طبقة ضبط الجودة محجوبة في المخرج.",
+        "fail": "المخرج لا يطابق قناع ضبط الجودة المعلن.",
+        "not-run": "تعذّر التحقق من قناع ضبط الجودة.",
+    },
+    "rs.temporal_scope": {
+        "pass": "جميع عناصر STAC ضمن النطاق الزمني المعلن.",
+        "fail": "بعض عناصر STAC خارج النطاق الزمني المعلن.",
+        "not-run": "تعذّر تقييم النطاق الزمني.",
+    },
+    "rs.baseline_consistency": {
+        "pass": "جميع مشاهد Sentinel-2 من نفس نظام Processing Baseline.",
+        "fail": "المشاهد تخلط بين ما قبل Baseline 04.00 وما بعده (فرق offset قدره -0.1)؛ طبّق offset كل مشهد قبل الدمج أو الطرح.",
+        "not-run": "تعذّر تأكيد اتساق Processing Baseline لغياب البيانات الوصفية.",
+    },
+    "rs.index_formula": {
+        "pass": "كل خلايا المؤشر ودعمها الصالح تطابق المعادلة المعايَرة.",
+        "fail": "المؤشر الناتج لا يطابق المعادلة المعايَرة أو يحمل قيماً بلا دعم صالح.",
+        "warn": "القيم المقارنة متطابقة، لكن في المخرج حجب إضافي يحتاج مراجعة سياسة ضبط الجودة.",
+        "not-run": "تعذّر التحقق من معادلة المؤشر لغياب الحزم أو المعاملات المطلوبة.",
+    },
+    "terrain.slope_consistent": {
+        "pass": "الميل الناتج متسق مع نموذج الارتفاع الرقمي ووحداته.",
+        "fail": "الميل الناتج لا يتسق مع نموذج الارتفاع الرقمي (الوحدات الرأسية أو تباعد البكسلات).",
+        "warn": "الميل لا يطابق الطريقة المتوقعة ولا خطأً معروفاً؛ راجعه.",
+        "not-run": "تعذّرت مقارنة الميل بنموذج الارتفاع.",
+    },
+    "terrain.slope_formula": {
+        "pass": "كل قيم الميل وقناع الحواف تطابق طريقة الفروق المركزية المعلنة.",
+        "fail": "قيم الميل أو قناع الحواف تخالف طريقة الفروق المركزية المعلنة.",
+        "not-run": "تعذّر التحقق من معادلة الميل.",
+    },
+    "sar.value_domain": {
+        "pass": "قيم الارتداد الراداري ضمن المجال المعلن (dB أو خطي).",
+        "fail": "قيم الارتداد الراداري خارج المجال المعلن (احتمال الخلط بين الديسيبل والخطي).",
+        "not-run": "تعذّر تقييم مجال قيم الرادار.",
+    },
+    "sar.geocoded": {
+        "pass": "الراستر يحمل نظام إحداثيات وتحويلاً جغرافياً فعلياً.",
+        "fail": "الراستر غير مصحح جغرافياً (نقاط تحكم فقط أو تحويل وحدة).",
+        "not-run": "تعذّر فحص التصحيح الجغرافي.",
+    },
+    "sar.orbit_consistency": {
+        "pass": "جميع مشاهد الرادار من نفس المدار النسبي واتجاه المسار (صاعد أو هابط).",
+        "fail": "مشاهد الرادار تخلط بين مدارات أو اتجاهات مسار مختلفة؛ الطرح بينها يُظهر تغيّر هندسة الرصد كتغيّر سطحي.",
+        "not-run": "تعذّر التحقق من مدارات الرادار لغياب بيانات المدار.",
+    },
+    "geoai.spatial_leakage": {
+        "pass": "عينات الاختبار مفصولة مكانياً عن عينات التدريب.",
+        "fail": "تسرّب مكاني بين بيانات التدريب والاختبار (تداخل أو مسافة أقل من الحد المعلن).",
+        "warn": "عينات الاختبار متداخلة بإحكام مع عينات التدريب (يُرجَّح تقسيم عشوائي لبيانات مترابطة مكانياً).",
+        "not-run": "تعذّر فحص التسرّب المكاني.",
+    },
+    "stac.provenance": {
+        "pass": "عنصر STAC يسجّل التاريخ ورمز الإسقاط.",
+        "warn": "عنصر STAC ينقصه التاريخ أو رمز الإسقاط.",
+    },
+    "accuracy.sample_design": {
+        "pass": "تصميم عينة الدقة يستوفي الحد الأدنى لكل فئة.",
+        "fail": "تصميم عينة الدقة فيه فئات غير ممثَّلة أو غير صالحة.",
+        "warn": "بعض الفئات دون الحد الأدنى من العينات، أو تنقص مساحات الفئات.",
+        "not-run": "لم تُقدَّم عينات دقة صالحة.",
+    },
+    "accuracy.estimates": {
+        "pass": "حُسبت مصفوفة الالتباس وتقديرات المساحة المعدّلة وفترات الثقة 95%.",
+        "not-run": "تعذّر حساب تقديرات المساحة المعدّلة.",
+    },
+    "provenance.reproducible": {
+        "pass": "بيان المنشأ موثَّق وبصمات ملفاته متطابقة.",
+        "fail": "فشل التحقق من بيان المنشأ (ملفات متغيرة أو مفقودة أو غير مغطاة).",
+        "warn": "تحقق بيان المنشأ مع ملاحظات تحتاج مراجعة.",
+    },
+    "preflight.metric_crs": {
+        "pass": "الخطة تجري العملية المترية في نظام إحداثيات مسقط مناسب.",
+        "fail": "الخطة تجري العملية المترية في نظام غير مناسب (جغرافي أو مركزي أرضي أو Web Mercator).",
+        "warn": "تعذّر تأكيد وحدات نظام الإحداثيات في الخطة.",
+        "not-run": "لم تُقيَّم ملاءمة نظام الإحداثيات في الخطة.",
+    },
+    "lint.static_analysis": {
+        "pass": "الفحص الساكن لسكريبتات بايثون لم يرصد أخطاء جغرافية صامتة.",
+        "warn": "الفحص الساكن رصد ملاحظات تحتاج مراجعة في كود بايثون الجغرافي.",
+        "fail": "الفحص الساكن رصد أخطاء جغرافية صامتة في كود بايثون.",
+    },
+    "audit.discovery": {
+        "fail": "تعذّرت قراءة ملف اكتشفه التدقيق.",
+        "not-run": "ملفات اكتشفها التدقيق تجاوزت الحد الأقصى ولم تُفحص.",
+    },
+}
+
+
+def _arabic_details(check: dict) -> list[str]:
+    evidence = check.get("evidence") or {}
+    details = []
+    distortion = evidence.get("distortion")
+    if isinstance(distortion, dict):
+        details.append(f"Web Mercator: خطأ المسافة نحو {distortion['linear_error_pct']}% والمساحة نحو "
+                       f"{distortion['area_error_pct']}% عند خط العرض {distortion['center_latitude']}")
+    elif evidence.get("web_mercator"):
+        details.append("Web Mercator")
+    for key, label in (("invalid_count", "غير صالح"), ("null_count", "مفقود"), ("empty_count", "فارغ"),
+                       ("duplicate_pair_count", "أزواج مكررة"), ("overlap_pair_count", "أزواج متداخلة"),
+                       ("unmasked_flagged_pixels", "بكسلات مستبعدة غير محجوبة"),
+                       ("mismatched_cells", "خلايا غير متطابقة"), ("leaked_test_count", "عينات اختبار متسرّبة")):
+        if evidence.get(key):
+            details.append(f"{label}: {evidence[key]}")
+    for key, label in (("null_island_suspected", "يُشتبه في Null Island (0,0)"),
+                       ("swapped_axes_suspected", "تبديل خط العرض بخط الطول يضعها داخل النطاق"),
+                       ("outside_aoi", "لا تلامس منطقة الاهتمام"),
+                       ("invalid_geographic_bounds", "حدود خارج مجال الدرجات"),
+                       ("interleaved_split_suspected", "تقسيم متداخل")):
+        if evidence.get(key):
+            details.append(label)
+    if check["id"] == "raster.mass_conservation" and evidence.get("mass_ratio") is not None:
+        details.append(f"نسبة الكمية المحفوظة: {evidence['mass_ratio']}")
+    return details
+
+
+def arabic_message(check: dict) -> str:
+    """The Arabic summary of a check outcome with its numbers, or its English message when none is written."""
+    summary = AR_CHECK_SUMMARIES.get(check["id"], {}).get(check["status"])
+    if summary is None:
+        return check["message"]
+    details = _arabic_details(check)
+    return f"{summary} ({'؛ '.join(details)})" if details else summary
+
+
 def render_markdown(report: dict, lang: str = "en") -> str:
     if lang not in LABELS:
         raise ValueError(f"unsupported language: {lang!r}")
@@ -355,7 +590,7 @@ def render_markdown(report: dict, lang: str = "en") -> str:
                         _cell(_code(check["id"])),
                         _cell(labels["statuses"][check["status"]]),
                         _cell(", ".join(_code(path) for path in paths)),
-                        _cell(check["message"]),
+                        _cell(arabic_message(check) if lang == "ar" else check["message"]),
                     ]
                 )
                 + " |"
