@@ -79,4 +79,9 @@ def main(argv=None):
 
 
 if __name__ == '__main__':
-    raise SystemExit(main())
+    import sys
+    try:
+        raise SystemExit(main())
+    except Exception as error:  # same usage-level boundary as `terraproof workflow`
+        print(f'terraproof workflow: error: {error}', file=sys.stderr)
+        raise SystemExit(1)
