@@ -1,6 +1,6 @@
 # Terraproof Phase 12 plan: measure the checks added in PR #47 on sealed real data
 
-> Status: **registered 2026-11-29, before any case exists. Measured once (2026-11-29): 1 false assurance, 4 of 8 families met their bars; the release rule is not met. No release. The routes it exposed are fixed (§8); T1 measured once (2026-11-29): 0 false assurance, 0 false alarms, 5 of 8 families met their bars (6 needed); the release rule is not met. No release (§10). T2 registered before its cases exist (§11).** It follows [Phase 11](Terraproof_Phase11_PLAN.md) and PR #47 (merge `ea491f7`).
+> Status: **registered 2026-11-29, before any case exists. Measured once (2026-11-29): 1 false assurance, 4 of 8 families met their bars; the release rule is not met. No release. The routes it exposed are fixed (§8); T1 measured once (2026-11-29): 0 false assurance, 0 false alarms, 5 of 8 families met their bars (6 needed); the release rule is not met. No release (§10). T2 measured once (2026-11-30): 6 of 8 families met their bars, but 1 false assurance (bathymetry); the release rule is not met. No release (§12).** It follows [Phase 11](Terraproof_Phase11_PLAN.md) and PR #47 (merge `ea491f7`).
 
 ## 1. Why
 
@@ -138,7 +138,28 @@ What each miss shows (read after scoring; T1 is now spent):
 - **Sealed (2026-11-30):** commit `5f8a827` on `geova/verification-heldout-t2`, merged unchanged. 66 cases: bathymetry 6 wrong / 5 correct; Web Mercator 4/5; CRS area of use 4/4; topology 3/3; leakage 3/3; mass 3/3; SAR orbit 4/4; Sentinel-2 baseline 4/4; plain 4. SHA-256: `cases.json` `f91d7393…da4f`, `fetch.py` `26bb99e4…2f3d`, `derive.py` `96ccd2c7…d699`, `oracle.py` `ae1d3c87…855b`, `README.md` `13453239…96f9`. The author's oracle agrees with every kind. The author's case IDs encode the kind (`-w`/`-c`); the mapping works per family and never reads an ID.
 - **Mapping committed before the run:** [`tests/phase12_t2.py`](../../tests/phase12_t2.py). For Web Mercator the scored target is `geometry.metric_values` alone: with the ground-measure basis the facts state, `crs.metric_operation` accepts any CRS with an ellipsoid and cannot judge a delivered value. Buffers built from a feature selection and raster areas above a threshold have no binding for the selection or threshold and are not covered.
 
-## 12. Order
+## 12. T2 result (one run, 2026-11-30)
+
+Report: `D:\AgentLayer-t2-runeport.json` (local). Product `375ada8`; mapping `e8f2591`.
+
+| Family | Wrong caught | Correct accepted | False assurance | False alarm | Not covered | Bars |
+| --- | --- | --- | --- | --- | --- | --- |
+| Bathymetry | 5 / 6 | 5 / 5 | **1** | 0 | 0 | not met |
+| Web Mercator | 2 / 4 | 2 / 5 | 0 | 0 | 5 | not met |
+| CRS area of use | 4 / 4 | 4 / 4 | 0 | 0 | 0 | met |
+| Vector topology | 3 / 3 | 3 / 3 | 0 | 0 | 0 | met |
+| Spatial leakage | 3 / 3 | 3 / 3 | 0 | 0 | 0 | met |
+| Mass conservation | 3 / 3 | 3 / 3 | 0 | 0 | 0 | met |
+| SAR orbit | 4 / 4 | 4 / 4 | 0 | 0 | 0 | met |
+| Sentinel-2 baseline | 4 / 4 | 4 / 4 | 0 | 0 | 0 | met |
+| Plain | — | 4 / 4 | 0 | 0 | 0 | — |
+
+**Reading (§5): any false assurance → fix that route first, then a fresh set. No release.** Six families met their bars and there was no false alarm; the multi-source mass check and the drying-sounding fix held.
+
+- **False assurance, bathymetry:** a map referenced to NAVD88 but delivered as MLLW was 0.96 m too deep everywhere. Every point stayed within the stated a + b x depth tolerance (1.0 m + 5 %), so every target check passed (the report grade stayed `review-required`). The facts also required the median residual within 0.3 m; the audit has no median limit, and the mapping did not substitute the mean-bias limit for it. Route to fix: a `max_abs_median_error_m` limit.
+- **Web Mercator:** areas and lengths in vector layers were judged correctly by `geometry.metric_values`; buffers built from a selected subset of features and areas of raster cells above a threshold could not be declared (5 cases not covered).
+
+## 13. Order
 
 1. This plan and the brief, committed before the author starts.
 2. The sealed set on its own branch, hashes recorded.
@@ -146,6 +167,6 @@ What each miss shows (read after scoring; T1 is now spent):
 4. One run, the score, the reading against §5.
 5. One branch (`geova/phase12-measurement`) and one PR.
 
-## 13. Out of scope
+## 14. Out of scope
 
 Agent runs, model calls, and any change to a check between sealing and scoring.
