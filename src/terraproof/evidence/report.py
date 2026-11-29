@@ -51,7 +51,8 @@ LABELS = {
         "cols_checks": ("Check", "Status", "Input", "Message"),
         "cols_inputs": ("Role", "Path", "Kind", "SHA-256", "Bytes"),
         "bathymetry_bands": "Bathymetry by reference depth",
-        "cols_bathymetry": ("Depth (m)", "Matched / reference", "Coverage", "MAE (m)", "RMSE (m)", "Bias (m)"),
+        "cols_bathymetry": ("Depth (m)", "Matched / reference", "Coverage", "MAE (m)", "RMSE (m)", "Bias (m)",
+                            "Median (m)"),
         "roles": {
             "input": "input",
             "compare-to": "compare-to",
@@ -118,7 +119,8 @@ LABELS = {
         "cols_checks": ("الفحص", "الحالة", "المدخل", "الرسالة"),
         "cols_inputs": ("الدور", "المسار", "النوع", "SHA-256", "الحجم (بايت)"),
         "bathymetry_bands": "نتائج الأعماق حسب العمق المرجعي",
-        "cols_bathymetry": ("العمق (م)", "المطابق / المرجع", "التغطية", "متوسط الخطأ المطلق (م)", "RMSE (م)", "الانحياز (م)"),
+        "cols_bathymetry": ("العمق (م)", "المطابق / المرجع", "التغطية", "متوسط الخطأ المطلق (م)", "RMSE (م)", "الانحياز (م)",
+                            "الخطأ الوسيط (م)"),
         "roles": {
             "input": "مدخل",
             "compare-to": "مرجع المقارنة",
@@ -623,13 +625,14 @@ def render_markdown(report: dict, lang: str = "en") -> str:
                   if check["id"] == "bathymetry.coverage"), None)
     if bands:
         lines += [f"## {labels['bathymetry_bands']}", "", "| " + " | ".join(labels["cols_bathymetry"]) + " |",
-                  "|---|---|---|---|---|---|"]
+                  "|---|---|---|---|---|---|---|"]
         for band in bands:
             lower, upper = band["min_m"], band["max_m_exclusive"]
             interval = f"{lower:g}+" if upper is None else f"[{lower:g}, {upper:g})"
             counts = f"{band['matched_cells']} / {band['reference_cells']}"
             coverage = f"{band['coverage']:.1%}" if band["coverage"] is not None else "—"
-            errors = [f"{band[key]:.3f}" if band[key] is not None else "—" for key in ("mae_m", "rmse_m", "bias_m")]
+            errors = [f"{band[key]:.3f}" if band[key] is not None else "—"
+                      for key in ("mae_m", "rmse_m", "bias_m", "median_error_m")]
             lines.append("| " + " | ".join([interval, counts, coverage, *errors]) + " |")
         lines.append("")
 

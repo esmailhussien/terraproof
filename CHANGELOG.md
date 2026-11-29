@@ -29,6 +29,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   offset between two datums, which then pass with the transform in the evidence. Optional
   `max_abs_error_m`, `max_error_depth_fraction` and `min_within_fraction` limits report and judge the
   share of matched cells within a + b x depth, overall and by depth band.
+- Bathymetry: `bathymetry.reference_agreement` reports `median_error_m` (prediction minus reference),
+  as `bathymetry.coverage` does by depth band, and an optional `limits.max_abs_median_error_m` fails the check when the
+  absolute median exceeds it. Before, a map off by a constant (a wrong vertical datum) passed when
+  a + b x depth was wider than the offset. Without the limit the outcome is unchanged; the Markdown
+  depth-band table gains a median column.
 - `raster.mass_conservation` takes several sources: `mass_source` is one path or a list, and
   `--mass-source` repeats. A monthly total delivered from daily rasters is compared with the sum of
   their totals (`summed-sources-total`), with each source's total in `source_totals`; a source that
