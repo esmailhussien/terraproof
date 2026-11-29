@@ -1,6 +1,6 @@
 # Terraproof Phase 12 plan: measure the checks added in PR #47 on sealed real data
 
-> Status: **registered 2026-11-29, before any case exists. Measured once (2026-11-29): 1 false assurance, 4 of 8 families met their bars; the release rule is not met. No release.** It follows [Phase 11](Terraproof_Phase11_PLAN.md) and PR #47 (merge `ea491f7`).
+> Status: **registered 2026-11-29, before any case exists. Measured once (2026-11-29): 1 false assurance, 4 of 8 families met their bars; the release rule is not met. No release. The routes it exposed are fixed (§8); a fresh set (T1) is next.** It follows [Phase 11](Terraproof_Phase11_PLAN.md) and PR #47 (merge `ea491f7`).
 
 ## 1. Why
 
@@ -57,7 +57,8 @@ Per family, on covered cases:
 
 ## 7. Result (one run, 2026-11-29)
 
-The first run crashed in the mapping on a stack that lists its STAC items as bare IDs, before any score; that adapter was fixed (`tests/phase12_t0.py`) and the run made once. Report: `D:\AgentLayer-t0-runeport.json` (local).
+The first run crashed in the mapping on a stack that lists its STAC items as bare IDs, before any score; that adapter was fixed (`tests/phase12_t0.py`) and the run made once. Report: `D:\AgentLayer-t0-run
+eport.json` (local).
 
 | Family | Wrong caught | Correct accepted | False assurance | False alarm | Not covered | Bars |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -82,7 +83,20 @@ What each miss shows (read after scoring; the set is now spent):
 - **SAR orbit:** a stack allowed any relative orbit but one pass direction failed, because the check requires one relative orbit as well and has no binding for a required direction.
 - **Web Mercator:** the check grades the CRS a delivered layer is stored in, not the CRS a measurement was made in. Two correct deliveries stored in EPSG:3857 or degrees, measured geodesically or per UTM zone, failed; three deliveries had no spatial file to check.
 
-## 8. Order
+## 8. Fixes after T0 (2026-11-29)
+
+Each fix follows a stated principle and is tested on synthetic fixtures only; the spent T0 set was not used to shape them. Commits `4998036` and `90ed5f2`.
+
+- **`crs.area_of_use`, Null Island:** a vector layer fails when any point or vertex lies at (0, 0) in WGS 84, unless the declared AOI contains (0, 0). This closes the false assurance.
+- **`crs.area_of_use`, transverse Mercator:** bounds up to 3 degrees of longitude past a UTM or TM area of use pass, with the overflow reported; beyond it the earlier rules apply.
+- **`sar.orbit_consistency`:** optional `orbit_direction` and `relative_orbit` (a number or `any`) state what the stack must hold.
+- **`rs.baseline_consistency`:** optional `baseline_rule` (`same-side`, `04.00-or-later`, `before-04.00`).
+- **Bathymetry:** holdout independence fails on reference soundings that duplicate training soundings or share declared groups, not on shared cells; an optional `output_datum_above_reference_m` converts reference depths between datums; optional `max_abs_error_m`, `max_error_depth_fraction` and `min_within_fraction` grade a + b x depth agreement.
+- **`crs.metric_operation`:** optional `metric_basis: geodesic` accepts any CRS with an ellipsoid; the values themselves stay unchecked by this check.
+
+Verification: full suite 2187 passed, 6 skipped; router 0 scenarios failed; registry and repository validation pass. Per §5, these fixes are measured only on a fresh set.
+
+## 9. Order
 
 1. This plan and the brief, committed before the author starts.
 2. The sealed set on its own branch, hashes recorded.
@@ -90,6 +104,6 @@ What each miss shows (read after scoring; the set is now spent):
 4. One run, the score, the reading against §5.
 5. One branch (`geova/phase12-measurement`) and one PR.
 
-## 9. Out of scope
+## 10. Out of scope
 
 Agent runs, model calls, and any change to a check between sealing and scoring.
