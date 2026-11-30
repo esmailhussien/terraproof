@@ -79,13 +79,14 @@ Terraproof at commit `2a9e871`: release 0.13.0 plus the reviewed bathymetry and 
 
 ## 7. Frozen corpus and run script
 
-- **Corpus:** `D:\AgentLayer-p13-corpus\manifest.json`, SHA-256 `07e86c98dba4ad27df42268ff1aa8f73775fb913b2a781c3a1b6b26e0a91b703`, frozen 2026-11-30 with seed 20261130. C 60, S2 30, AI 20 (code: 110 projects, 184 files), D 40 (10 layers that must tile, 10 described as Sentinel-2-derived, 20 other rasters). Pools: C 6,325, S2 5,565, AI 1,124 repositories; 33,598 data candidates.
+- **Corpus:** `D:\AgentLayer-evidence\phase13\corpus\manifest.json`, SHA-256 `07e86c98dba4ad27df42268ff1aa8f73775fb913b2a781c3a1b6b26e0a91b703`, frozen 2026-11-30 with seed 20261130. C 60, S2 30, AI 20 (code: 110 projects, 184 files), D 40 (10 layers that must tile, 10 described as Sentinel-2-derived, 20 other rasters). Pools: C 6,325, S2 5,565, AI 1,124 repositories; 33,598 data candidates.
 - **Selector disclosures:** before the freeze the AI rule was tightened to statements about the code (the first rule also caught "AI-generated images"), and AI and C were redrawn with the same seed; two AI qualifiers are weak and flagged in the manifest. Data labels come from the source query, not the file (two "Sentinel-2-derived" items are Landsat products).
 - **Run script, committed before the run:** [`tests/phase13_run.py`](../../tests/phase13_run.py). Code is linted through its stored `.py` files (notebooks through their code cells); data runs `check --check-area-of-use`, and `--topology` only for layers that must tile, where overlaps and duplicates are an error claim. A flag is a lint finding or a failed check; TP005 is dropped unread.
 
 ## 8. Result (one run, 2026-11-30)
 
-Flags: `D:\AgentLayer-p13-runlags.json`; independent labels: `D:\AgentLayer-p13-runeview\` (local). Product `2a9e871`; corpus `07e86c98…b703`; run script `fd06ad1`.
+Flags: `D:\AgentLayer-evidence\phase13\runlags.json`; independent labels: `D:\AgentLayer-evidence\phase13\run
+eview\` (local). Product `2a9e871`; corpus `07e86c98…b703`; run script `fd06ad1`.
 
 | Stratum | Items | Flags | Real, consequential | Real, harmless | False alarm | Precision | Items with a flagged consequential error |
 | --- | --- | --- | --- | --- | --- | --- | --- |

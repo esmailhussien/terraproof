@@ -57,7 +57,7 @@ Per family, on covered cases:
 
 ## 7. Result (one run, 2026-11-29)
 
-The first run crashed in the mapping on a stack that lists its STAC items as bare IDs, before any score; that adapter was fixed (`tests/phase12_t0.py`) and the run made once. Report: `D:\AgentLayer-t0-run
+The first run crashed in the mapping on a stack that lists its STAC items as bare IDs, before any score; that adapter was fixed (`tests/phase12_t0.py`) and the run made once. Report: `D:\AgentLayer-evidence\runs\t0
 eport.json` (local).
 
 | Family | Wrong caught | Correct accepted | False assurance | False alarm | Not covered | Bars |
@@ -106,7 +106,7 @@ Verification: full suite 2187 passed, 6 skipped; router 0 scenarios failed; regi
 
 ## 10. T1 result (one run, 2026-11-29)
 
-Report: `D:\AgentLayer-t1-run
+Report: `D:\AgentLayer-evidence\runs\t1
 eport.json` (local). Product as of `357908d`; mapping `efb7338`.
 
 | Family | Wrong caught | Correct accepted | False assurance | False alarm | Not covered | Bars |
@@ -140,7 +140,7 @@ What each miss shows (read after scoring; T1 is now spent):
 
 ## 12. T2 result (one run, 2026-11-30)
 
-Report: `D:\AgentLayer-t2-run
+Report: `D:\AgentLayer-evidence\runs\t2
 eport.json` (local). Product `375ada8`; mapping `e8f2591`.
 
 | Family | Wrong caught | Correct accepted | False assurance | False alarm | Not covered | Bars |
@@ -171,7 +171,7 @@ eport.json` (local). Product `375ada8`; mapping `e8f2591`.
 
 ## 14. T3 result (one run, 2026-11-30)
 
-Report: `D:\AgentLayer-t3-run
+Report: `D:\AgentLayer-evidence\runs\t3
 eport.json` (local). Product `da1017a`; mapping `7337a68`.
 
 | Family | Wrong caught | Correct accepted | False assurance | False alarm | Not covered | Bars |
