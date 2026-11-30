@@ -17,6 +17,7 @@ from collections import Counter
 from pathlib import Path
 
 import pytest
+from _heldout_fetch import handle_fetch_result
 
 ROOT = Path(__file__).resolve().parents[2]
 SET = ROOT / "evals" / "verification-heldout-t3"
@@ -86,12 +87,7 @@ def cache(tmp_path_factory) -> Path:
         if not have:
             pytest.skip("no T3 cache and fetch.py timed out")
         raise
-    if r.returncode != 0:
-        if not have:
-            lines = (r.stderr or r.stdout).strip().splitlines()
-            reason = lines[-1] if lines else f"exit {r.returncode}"
-            pytest.skip(f"no T3 cache and fetch.py failed ({reason})")
-        assert r.returncode == 0, r.stdout[-4000:] + r.stderr[-4000:]
+    handle_fetch_result("T3", r, have_cache=have)
     return path
 
 

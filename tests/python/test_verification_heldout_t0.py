@@ -23,6 +23,7 @@ from collections import Counter
 from pathlib import Path
 
 import pytest
+from _heldout_fetch import handle_fetch_result
 
 ROOT = Path(__file__).resolve().parents[2]
 BUNDLE = ROOT / "evals" / "verification-heldout-t0"
@@ -102,12 +103,7 @@ def cache() -> Path:
         if not have:
             pytest.skip("no T0 cache and fetch.py timed out")
         raise
-    if run.returncode != 0:
-        if not have:
-            lines = (run.stderr or run.stdout).strip().splitlines()
-            reason = lines[-1] if lines else f"exit {run.returncode}"
-            pytest.skip(f"no T0 cache and fetch.py failed ({reason})")
-        assert run.returncode == 0, run.stdout + run.stderr
+    handle_fetch_result("T0", run, have_cache=have)
     return cache
 
 
