@@ -67,10 +67,10 @@ The exit code is the grade: `0` decision-grade or checks passed, `2` review requ
 | `manifest write` / `manifest verify` | Record and verify a deterministic run manifest (inputs, outputs, parameters). |
 | `route "TASK" [--data PATH]` | Retrieve the skill sections worth reading, using the task text and inspected datasets. |
 | `audit [PATHS]` | Find the datasets and Python scripts under PATHS and run the checks that need no declaration. |
-| `lint PATHS` | Scan Python scripts statically (never run) for silent geospatial mistakes. |
+| `lint PATHS` | Scan Python scripts and Jupyter notebooks (`.ipynb`) statically (never run) for silent geospatial mistakes (`--include-rule` for opt-in rules). |
 | `demo` | Write a small workspace of deliberate mistakes, audit it, and save the reports. |
 
-Checks cover CRS and units (Web Mercator fails metric operations), geometry validity and GeoJSON winding, record counts, raster nodata and valid support, vertical units, resampling, grid alignment and COG layout, reflectance and index ranges, scale/offset applied once, cloud masking, temporal scope, SAR domain, area-adjusted accuracy, and STAC provenance. A check that does not apply is left out; one that applies but cannot run is reported as `not-run`. Opt-in screens check bounds against the CRS area of use, vector topology, extensive-quantity totals, SAR orbits and Sentinel-2 processing baselines across STAC Items, and train/test spatial leakage; see [opt-in screens, `audit`, `lint` and HTML reports](docs/FRONTIER_CHECKS_AND_AUDIT.md).
+Checks cover CRS and units (Web Mercator fails metric operations), geometry validity and GeoJSON winding, record counts, raster nodata and valid support, vertical units, resampling, grid alignment and COG layout, reflectance and index ranges, scale/offset applied once (including STAC-driven Sentinel-2 baseline-04.00 / catalog BOA offset and DN 0 nodata checks), cloud/SCL class masking, temporal scope, SAR domain, area-adjusted accuracy, and STAC provenance. A check that does not apply is left out; one that applies but cannot run is reported as `not-run`. Opt-in screens check bounds against the CRS area of use, vector topology, extensive-quantity totals, SAR orbits and Sentinel-2 processing baselines across STAC Items, and train/test spatial leakage; see [opt-in screens, `audit`, `lint` and HTML reports](docs/FRONTIER_CHECKS_AND_AUDIT.md) and [Sentinel-2 checks and lint rules](docs/SENTINEL2_CHECKS.md).
 
 | Grade | Arabic label | Meaning |
 |---|---|---|

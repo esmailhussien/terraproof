@@ -60,17 +60,21 @@ report is the usual evidence report, so it is never decision-grade: nothing was 
 python -m terraproof lint scripts/ --format md
 ```
 
-`lint` parses Python files with `ast`; it never imports or runs them. Its rules are heuristics on
-names and literals, so a finding is a line to review, and a clean scan does not show a script is
-correct. Exit 0 clean, 2 warnings, 3 errors.
+`lint` parses Python files and Jupyter notebooks (`.ipynb`) with `ast`; it never imports or runs
+them. Its rules are heuristics on names and literals, so a finding is a line to review, and a clean
+scan does not show a script is correct. Exit 0 clean, 2 warnings, 3 errors.
 
-| Rule | Severity | Flags |
-|---|---|---|
-| `TP001` | error | `.area`, `.length`, `.buffer()` or `.distance()` on data set to EPSG:4326 or EPSG:3857 |
-| `TP002` | error | Bilinear, cubic, average or Lanczos resampling of data named as classes, QA or masks |
-| `TP003` | warning | `set_crs(..., allow_override=True)`, which relabels coordinates without transforming them |
-| `TP004` | error | `mean()` of data named as decibels |
-| `TP005` | error | A URL literal with a signature, token or key in its query, or with credentials |
+| Rule | Severity | Default | Flags |
+|---|---|---|---|
+| `TP001` | error | yes | `.area`, `.length`, `.buffer()` or `.distance()` on data set to EPSG:4326 or EPSG:3857 |
+| `TP002` | error | yes | Bilinear, cubic, average or Lanczos resampling of data named as classes, QA or masks |
+| `TP003` | warning | opt-in (`--include-rule TP003`) | Unexplained `set_crs(..., allow_override=True)` (removed from defaults after Phase 13: 4/4 flags were deliberate CRS label repairs; ignores repairs followed by `to_crs()` or bounds/±180 checks) |
+| `TP004` | error | yes | `mean()` of data named as decibels |
+| `TP005` | error | yes | A URL literal with a signature, token or key in its query, or with credentials |
+| `TP006` | error | yes | Sentinel-2 BOA offset mismatch on an explicitly identified catalog (Earth Search v1 `sentinel-2-l2a` double offset, or Planetary Computer post-04.00 omitted offset); silent when catalog is ambiguous |
+| `TP007` | error | yes | `mean()`/`sum()` on a Sentinel-2 reflectance band read in the same file/notebook without masking DN `0` / nodata |
+
+See [Sentinel-2 checks and lint rules](SENTINEL2_CHECKS.md) for catalog examples and precision boundaries.
 
 ## HTML reports
 
