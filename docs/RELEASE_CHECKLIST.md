@@ -5,6 +5,23 @@ Section 1 records the **v0.4.0 (Phase 4)** release evidence, the post-0.4.0 v5 r
 ---
 
 
+## v0.13.0 release — prepared 2026-11-30
+
+Phases 11 and 12: project-file `verify` (MCP `verify_project`, eight tools), the Landsat scientific
+workflow (experimental), bathymetry and the new opt-in screens, `audit`, `lint`, `demo`, HTML reports
+and `install --with-hooks`. Measured: four sealed real-data sets (T0–T3); on T3, zero false assurance
+and 6 of 8 families met their bars. Bathymetry and Web Mercator are documented as experimental. No agent run.
+
+- [ ] PR CI green on the release head, then merged with a regular merge commit.
+- [ ] Tag the merge commit `v0.13.0` and push the tag (annotated); `publish-python.yml` runs.
+- [ ] Publish the npm tarball (`npm whoami` first; `npm publish --access public`; browser/2FA).
+- [ ] Approve the `pypi` deployment only after the TestPyPI install jobs pass.
+- [ ] GitHub release *Terraproof v0.13.0* with the npm tarball, wheel and sdist, verified against
+  both registries.
+- [ ] Post-release: `npx terraproof@0.13.0 --version` and `route` from a blank directory, and
+  `pip install "terraproof[mcp]==0.13.0"` in a fresh venv (short path) runs `inspect`, `check`, `verify --plan`,
+  `demo`, and lists eight MCP tools.
+
 ## v0.12.0 release — 2026-11-02
 
 Phase 10: declared validity masks verified against the QA layer's no-data, `terrain.slope_consistent`

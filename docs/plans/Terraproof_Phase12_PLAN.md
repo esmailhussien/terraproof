@@ -1,6 +1,6 @@
 # Terraproof Phase 12 plan: measure the checks added in PR #47 on sealed real data
 
-> Status: **registered 2026-11-29, before any case exists. Measured once (2026-11-29): 1 false assurance, 4 of 8 families met their bars; the release rule is not met. No release. The routes it exposed are fixed (§8); T1 measured once (2026-11-29): 0 false assurance, 0 false alarms, 5 of 8 families met their bars (6 needed); the release rule is not met. No release (§10). T2 measured once (2026-11-30): 6 of 8 families met their bars, but 1 false assurance (bathymetry), since fixed; the release rule is not met. No release (§12). T3 measured once (2026-11-30): 0 false assurance, 6 of 8 families met their bars; **the release rule is met** (§14).** It follows [Phase 11](Terraproof_Phase11_PLAN.md) and PR #47 (merge `ea491f7`).
+> Status: **registered 2026-11-29, before any case exists. Measured once (2026-11-29): 1 false assurance, 4 of 8 families met their bars; the release rule is not met. No release. The routes it exposed are fixed (§8); T1 measured once (2026-11-29): 0 false assurance, 0 false alarms, 5 of 8 families met their bars (6 needed); the release rule is not met. No release (§10). T2 measured once (2026-11-30): 6 of 8 families met their bars, but 1 false assurance (bathymetry), since fixed; the release rule is not met. No release (§12). T3 measured once (2026-11-30): 0 false assurance, 6 of 8 families met their bars; **the release rule is met** (§14); 0.13.0 prepared 2026-11-30.** It follows [Phase 11](Terraproof_Phase11_PLAN.md) and PR #47 (merge `ea491f7`).
 
 ## 1. Why
 
@@ -171,7 +171,8 @@ eport.json` (local). Product `375ada8`; mapping `e8f2591`.
 
 ## 14. T3 result (one run, 2026-11-30)
 
-Report: `D:\AgentLayer-t3-runeport.json` (local). Product `da1017a`; mapping `7337a68`.
+Report: `D:\AgentLayer-t3-run
+eport.json` (local). Product `da1017a`; mapping `7337a68`.
 
 | Family | Wrong caught | Correct accepted | False assurance | False alarm | Not covered | Bars |
 | --- | --- | --- | --- | --- | --- | --- |
