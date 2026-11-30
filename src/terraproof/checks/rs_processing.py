@@ -34,6 +34,12 @@ ATOL = 1e-6
 # The check passes when at least this share of samples agrees with the declared formula.
 MIN_MATCH_FRACTION = 0.99
 
+# When a Sentinel-2 baseline >= 04.00 STAC item carries both earthsearch:boa_offset_applied=true
+# and raster:bands offset=-0.1 (the real Earth Search v1 shape), disambiguate from valid non-zero
+# DN pixels: 0 pixels < 1000 => offset -0.1 still in DNs; >= this share < 1000 => offset already
+# removed (expected 0.0); in between => ambiguous (not-run).
+DN_BELOW_1000_MIN_FRACTION = 0.01
+
 # Sentinel-2 L2A: (DN - 1000) / 10000, i.e. DN * 0.0001 with offset -0.1.
 # Landsat 8/9 Collection 2 Level-2 surface reflectance: DN * 0.0000275 - 0.2.
 # A declared unit change after decoding, as an additive constant.
@@ -165,6 +171,73 @@ def _is_sentinel2_stac(stac_item: dict, encoding: str | None) -> bool:
     )
 
 
+def _infer_s2_offset_from_pixels(
+    reference_input: dict | None,
+    *,
+    extra_nodata: float | None = None,
+) -> tuple[float | None, str, dict]:
+    """Disambiguate whether +1000 BOA offset is present in stored Sentinel-2 DN pixels.
+
+    Scans valid non-zero integer DN pixels of band 1 in bounded 256x256 windows:
+    - If a clear share (>= DN_BELOW_1000_MIN_FRACTION) of valid DNs are < 1000, the +1000 offset
+      was already removed from the stored pixels -> expected decode offset is 0.0.
+    - If ALL valid DNs are >= 1000 (0 pixels < 1000), the +1000 offset remains in the stored
+      pixels -> expected decode offset is -0.1.
+    - Otherwise (no valid DNs, non-integer raster, or tiny ambiguous trace < threshold) -> None (not-run).
+    """
+    if not reference_input or reference_input.get("kind") != "raster" or not reference_input.get("path"):
+        return None, "no raster reference_input available to inspect DN pixels", {}
+    try:
+        valid_count = 0
+        below_1000_count = 0
+        with rasterio.open(reference_input["path"]) as src:
+            raw_dtype = np.dtype(src.dtypes[0])
+            if raw_dtype.kind not in "iu":
+                return None, f"reference_input band 1 dtype '{raw_dtype}' is not integer DN", {}
+            for row in range(0, src.height, 256):
+                for col in range(0, src.width, 256):
+                    window = rasterio.windows.Window(col, row, min(256, src.width - col), min(256, src.height - row))
+                    raw = src.read(1, window=window, masked=True)
+                    raw_arr = np.ma.getdata(raw)
+                    valid = ~np.ma.getmaskarray(raw) & np.isfinite(raw_arr) & (raw_arr != 0)
+                    if extra_nodata is not None and extra_nodata != 0.0:
+                        valid = valid & (raw_arr != extra_nodata)
+                    valid_count += int(np.count_nonzero(valid))
+                    if np.any(valid):
+                        below_1000_count += int(np.count_nonzero(valid & (raw_arr < 1000)))
+    except (OSError, ValueError, rasterio.errors.RasterioError) as error:
+        return None, f"cannot read reference_input pixels ({error})", {}
+
+    below_fraction = (below_1000_count / valid_count) if valid_count else None
+    evidence = {
+        "dn_valid_count": valid_count,
+        "dn_below_1000_count": below_1000_count,
+        "dn_below_1000_fraction": below_fraction,
+        "dn_below_1000_min_fraction": DN_BELOW_1000_MIN_FRACTION,
+    }
+    if valid_count == 0:
+        return None, "no valid non-zero DN pixels in reference_input", evidence
+    if below_1000_count == 0:
+        return (
+            -0.1,
+            f"0/{valid_count} (0.00%) valid DNs < 1000; all valid DNs >= 1000 so expected offset is -0.1",
+            evidence,
+        )
+    assert below_fraction is not None
+    if below_fraction >= DN_BELOW_1000_MIN_FRACTION:
+        return (
+            0.0,
+            f"{below_1000_count}/{valid_count} ({below_fraction:.2%}) valid DNs < 1000; BOA offset already removed so expected offset is 0",
+            evidence,
+        )
+    return (
+        None,
+        f"{below_1000_count}/{valid_count} ({below_fraction:.4%}) valid DNs < 1000 is ambiguous "
+        f"(below {DN_BELOW_1000_MIN_FRACTION:.1%} threshold)",
+        evidence,
+    )
+
+
 def _resolve_stac_calibration(
     stac_item: dict,
     stac_asset: str | None,
@@ -291,13 +364,33 @@ def _resolve_stac_calibration(
     stac_offset: float | None = None
     offset_reason: str | None = None
     if boa_applied is True:
-        if asset_offset is not None and not math.isclose(asset_offset, 0.0, abs_tol=1e-9):
+        if asset_offset is not None and math.isclose(asset_offset, -0.1, abs_tol=1e-9):
+            if baseline_post04 is False:
+                return None, (
+                    f"Conflicting Sentinel-2 offset metadata: s2:processing_baseline={baseline_raw} (< 04.00) "
+                    f"contradicts earthsearch:boa_offset_applied=true with asset raster:bands offset {asset_offset:g}."
+                ), meta
+            # Real Earth Search v1 sentinel-2-l2a items carry both earthsearch:boa_offset_applied=true
+            # and raster:bands offset=-0.1 (e.g. baseline >= 04.00). Disambiguate from valid DN pixels.
+            inferred_offset, pixel_reason, pixel_ev = _infer_s2_offset_from_pixels(
+                reference_input, extra_nodata=asset_nodata
+            )
+            meta.update(pixel_ev)
+            if inferred_offset is None:
+                return None, (
+                    f"Cannot disambiguate Sentinel-2 offset for earthsearch:boa_offset_applied=true with "
+                    f"raster:bands offset -0.1 from pixels: {pixel_reason}."
+                ), meta
+            stac_offset = inferred_offset
+            offset_reason = f"earthsearch:boa_offset_applied=true + raster:bands offset -0.1 ({pixel_reason})"
+        elif asset_offset is not None and not math.isclose(asset_offset, 0.0, abs_tol=1e-9):
             return None, (
                 f"Conflicting Sentinel-2 offset metadata: earthsearch:boa_offset_applied is true "
-                f"(stored pixels already shifted) but asset raster:bands declares offset {asset_offset:g}."
+                f"but asset raster:bands declares offset {asset_offset:g}."
             ), meta
-        stac_offset = 0.0
-        offset_reason = "earthsearch:boa_offset_applied=true (BOA offset already applied to stored pixels)"
+        else:
+            stac_offset = 0.0
+            offset_reason = "earthsearch:boa_offset_applied=true (BOA offset already applied to stored pixels)"
     elif boa_applied is False:
         if baseline_post04 is True:
             if asset_offset is not None and not math.isclose(asset_offset, -0.1, abs_tol=1e-9):
@@ -1057,6 +1150,18 @@ def _baseline_regime(item: dict) -> tuple[str | None, str]:
         return "mixed", f"asset raster:bands offsets {sorted(offsets)}"
     asset_offset = next(iter(offsets), None)
     if boa_applied is True:
+        if asset_offset is not None and math.isclose(asset_offset, -0.1, abs_tol=1e-6):
+            stated = item.get("s2_processing_baseline")
+            if stated is not None:
+                version, err = _parse_s2_baseline(stated)
+                if err or version is None:
+                    return None, err or f"unreadable s2:processing_baseline {stated!r}"
+                if version < (4, 0):
+                    return None, (
+                        f"conflicting s2:processing_baseline {stated} (< 04.00) and "
+                        "earthsearch:boa_offset_applied=true with asset raster:bands offset -0.1"
+                    )
+            return "post-04.00", "earthsearch:boa_offset_applied=true with asset raster:bands offset -0.1"
         if asset_offset is not None and not math.isclose(asset_offset, 0.0, abs_tol=1e-6):
             return None, (
                 f"conflicting earthsearch:boa_offset_applied=true and asset raster:bands offset {asset_offset:g}"

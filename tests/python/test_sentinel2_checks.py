@@ -93,24 +93,27 @@ def _one(results, check_id: str):
 
 
 @pytest.mark.parametrize("full_scan", [False, True])
-def test_s2_earth_search_v1_boa_offset_already_applied(tmp_path, evaluate, full_scan):
-    """Earth Search v1 sentinel-2-l2a sets earthsearch:boa_offset_applied=true (stored offset 0)."""
+def test_s2_earth_search_v1_real_shape_offset_removed_in_pixels(tmp_path, evaluate, full_scan):
+    """Real Earth Search v1 shape (earthsearch:boa_offset_applied=true + raster:bands offset=-0.1):
+    when valid non-zero DNs contain a clear share < 1000, the +1000 offset was already removed (expected 0)."""
     dn = np.full((SIDE, SIDE), 2500, dtype="uint16")
-    dn[0, 0] = 0  # Sentinel-2 DN 0 nodata
-    raw_path = _write_tif(tmp_path / "B04.tif", dn, nodata=0)
+    dn[:8, :] = 450   # 25% of pixels < 1000 -> offset already removed from stored pixels
+    dn[0, 0] = 0      # Sentinel-2 DN 0 nodata (must not count toward valid DNs)
+    raw_path = _write_tif(tmp_path / f"B04_es_removed_{full_scan}.tif", dn, nodata=0)
 
     item_path = _write_stac(
-        tmp_path / "es_v1_item.json",
+        tmp_path / f"es_v1_real_removed_{full_scan}.json",
         _s2_stac_doc(
+            item_id="S2B_33UXP_20230115_0_L2A",
             collection="sentinel-2-l2a",
-            properties={"s2:processing_baseline": "05.11", "earthsearch:boa_offset_applied": True},
-            assets={"red": {"href": "B04.tif", "raster:bands": [{"scale": 0.0001, "offset": 0.0, "nodata": 0}]}},
+            properties={"s2:processing_baseline": "05.09", "earthsearch:boa_offset_applied": True},
+            assets={"red": {"href": raw_path.name, "raster:bands": [{"scale": 0.0001, "offset": -0.1, "nodata": 0}]}},
         ),
     )
     stac = inspect_dataset(str(item_path))
     ref = inspect_dataset(str(raw_path))
 
-    # Correct: DN * 0.0001 with DN 0 masked -> PASS
+    # Correct: DN * 0.0001 with DN 0 masked -> PASS (resolved offset 0 from pixels, evidence recorded)
     good_arr = dn.astype("float32") * 0.0001
     good_arr[dn == 0] = np.nan
     good_out = _write_tif(tmp_path / f"es_good_{full_scan}.tif", good_arr, nodata=np.nan)
@@ -120,9 +123,13 @@ def test_s2_earth_search_v1_boa_offset_already_applied(tmp_path, evaluate, full_
     )
     assert res_good.status == "pass"
     assert res_good.evidence["earthsearch_boa_offset_applied"] is True
-    assert res_good.evidence["s2_processing_baseline"] == "05.11"
+    assert res_good.evidence["s2_processing_baseline"] == "05.09"
+    assert res_good.evidence["stac_asset_offset"] == -0.1
+    assert res_good.evidence["dn_valid_count"] == SIDE * SIDE - 1
+    assert res_good.evidence["dn_below_1000_count"] == 8 * SIDE - 1
+    assert res_good.evidence["dn_below_1000_fraction"] == pytest.approx((8 * SIDE - 1) / (SIDE * SIDE - 1))
 
-    # Wrong: user subtracted -1000 DN again on Earth Search v1 -> FAIL (double offset)
+    # Wrong: offset applied twice (-1000 DN subtracted again on real Earth Search v1 item) -> FAIL
     double_arr = (dn.astype("float32") - 1000.0) * 0.0001
     double_arr[dn == 0] = np.nan
     double_out = _write_tif(tmp_path / f"es_double_{full_scan}.tif", double_arr, nodata=np.nan)
@@ -133,6 +140,7 @@ def test_s2_earth_search_v1_boa_offset_already_applied(tmp_path, evaluate, full_
     assert res_double.status == "fail"
     assert "-0.1" in res_double.message
     assert res_double.evidence["matched_extra_boa_offset_fraction"] >= 0.99
+    assert res_double.evidence["dn_below_1000_count"] == 8 * SIDE - 1
 
     # Wrong: raw DN delivered undecoded -> FAIL
     raw_out = _write_tif(tmp_path / f"es_raw_{full_scan}.tif", dn.astype("float32"), nodata=0.0)
@@ -153,6 +161,107 @@ def test_s2_earth_search_v1_boa_offset_already_applied(tmp_path, evaluate, full_
     )
     assert res_twice.status == "fail"
     assert res_twice.evidence["matched_twice_fraction"] >= 0.99
+
+
+@pytest.mark.parametrize("full_scan", [False, True])
+def test_s2_earth_search_v1_real_shape_offset_still_in_pixels(tmp_path, evaluate, full_scan):
+    """Real Earth Search v1 shape (earthsearch:boa_offset_applied=true + raster:bands offset=-0.1):
+    when ALL valid non-zero DNs are >= 1000, the +1000 offset remains in pixels (expected -0.1),
+    and applying the offset twice fails."""
+    dn = np.full((SIDE, SIDE), 2600, dtype="uint16")
+    dn[:8, :] = 1250  # all valid DNs >= 1000
+    dn[0, 0] = 0      # DN 0 nodata is excluded from the < 1000 check
+    raw_path = _write_tif(tmp_path / f"B04_es_kept_{full_scan}.tif", dn, nodata=0)
+
+    item_path = _write_stac(
+        tmp_path / f"es_v1_real_kept_{full_scan}.json",
+        _s2_stac_doc(
+            item_id="S2A_17TLJ_20190415_1_L2A",
+            collection="sentinel-2-l2a",
+            properties={
+                "datetime": "2019-04-15T16:19:01Z",
+                "s2:processing_baseline": "05.00",
+                "earthsearch:boa_offset_applied": True,
+            },
+            assets={"red": {"href": raw_path.name, "raster:bands": [{"scale": 0.0001, "offset": -0.1, "nodata": 0}]}},
+        ),
+    )
+    stac = inspect_dataset(str(item_path))
+    ref = inspect_dataset(str(raw_path))
+
+    # Correct: (DN - 1000) * 0.0001 -> PASS
+    good_arr = (dn.astype("float32") - 1000.0) * 0.0001
+    good_arr[dn == 0] = np.nan
+    good_out = _write_tif(tmp_path / f"es_kept_good_{full_scan}.tif", good_arr, nodata=np.nan)
+    res_good = _one(
+        evaluate([str(good_out)], reference_input=ref, stac_item=stac, stac_asset="red", processing_full_scan=full_scan)[0],
+        "rs.scale_applied_once",
+    )
+    assert res_good.status == "pass"
+    assert res_good.evidence["dn_valid_count"] == SIDE * SIDE - 1
+    assert res_good.evidence["dn_below_1000_count"] == 0
+    assert res_good.evidence["dn_below_1000_fraction"] == 0.0
+
+    # Wrong: offset applied twice ((DN - 2000) * 0.0001) on real Earth Search v1 item -> FAIL
+    double_arr = (dn.astype("float32") - 2000.0) * 0.0001
+    double_arr[dn == 0] = np.nan
+    double_out = _write_tif(tmp_path / f"es_kept_double_{full_scan}.tif", double_arr, nodata=np.nan)
+    res_double = _one(
+        evaluate([str(double_out)], reference_input=ref, stac_item=stac, stac_asset="red", processing_full_scan=full_scan)[0],
+        "rs.scale_applied_once",
+    )
+    assert res_double.status == "fail"
+    assert "-0.1" in res_double.message
+    assert res_double.evidence["matched_extra_boa_offset_fraction"] >= 0.99
+    assert res_double.evidence["dn_below_1000_count"] == 0
+
+    # Wrong: offset omitted (DN * 0.0001) -> FAIL
+    omitted_arr = dn.astype("float32") * 0.0001
+    omitted_arr[dn == 0] = np.nan
+    omitted_out = _write_tif(tmp_path / f"es_kept_omitted_{full_scan}.tif", omitted_arr, nodata=np.nan)
+    res_omitted = _one(
+        evaluate([str(omitted_out)], reference_input=ref, stac_item=stac, stac_asset="red", processing_full_scan=full_scan)[0],
+        "rs.scale_applied_once",
+    )
+    assert res_omitted.status == "fail"
+    assert "+0.1" in res_omitted.message
+    assert res_omitted.evidence["matched_missing_boa_offset_fraction"] >= 0.99
+
+
+def test_s2_earth_search_v1_real_shape_ambiguous_pixels_is_not_run(tmp_path, evaluate):
+    """When only a tiny trace (<1%) of valid DNs are < 1000 (or no valid DNs), return not-run with counts."""
+    dn = np.full((SIDE, SIDE), 2500, dtype="uint16")
+    dn[1, 1] = 850  # 1/1024 (~0.098%) < 1000 -> ambiguous (e.g. negative reflectance outlier)
+    raw_path = _write_tif(tmp_path / "B04_ambig.tif", dn, nodata=0)
+    out_path = _write_tif(tmp_path / "out_ambig.tif", (dn.astype("float32") - 1000.0) * 0.0001, nodata=np.nan)
+    item_path = _write_stac(
+        tmp_path / "es_v1_ambig.json",
+        _s2_stac_doc(
+            properties={"s2:processing_baseline": "05.09", "earthsearch:boa_offset_applied": True},
+            assets={"red": {"href": raw_path.name, "raster:bands": [{"scale": 0.0001, "offset": -0.1, "nodata": 0}]}},
+        ),
+    )
+    res = _one(
+        evaluate([str(out_path)], reference_input=inspect_dataset(str(raw_path)), stac_item=inspect_dataset(str(item_path)), stac_asset="red")[0],
+        "rs.scale_applied_once",
+    )
+    assert res.status == "not-run"
+    assert res.evidence["dn_valid_count"] == SIDE * SIDE
+    assert res.evidence["dn_below_1000_count"] == 1
+    assert res.evidence["dn_below_1000_fraction"] == pytest.approx(1 / (SIDE * SIDE))
+
+    # All-zero DN (no valid non-zero pixels) -> also not-run with dn_valid_count == 0
+    zero_dn = np.zeros((SIDE, SIDE), dtype="uint16")
+    zero_raw = _write_tif(tmp_path / "B04_zero.tif", zero_dn, nodata=0)
+    zero_out = _write_tif(tmp_path / "out_zero.tif", np.full((SIDE, SIDE), np.nan, dtype="float32"), nodata=np.nan)
+    res_zero = _one(
+        evaluate([str(zero_out)], reference_input=inspect_dataset(str(zero_raw)), stac_item=inspect_dataset(str(item_path)), stac_asset="red")[0],
+        "rs.scale_applied_once",
+    )
+    assert res_zero.status == "not-run"
+    assert res_zero.evidence["dn_valid_count"] == 0
+    assert res_zero.evidence["dn_below_1000_count"] == 0
+    assert res_zero.evidence["dn_below_1000_fraction"] is None
 
 
 @pytest.mark.parametrize("full_scan", [False, True])
@@ -275,9 +384,15 @@ def test_s2_dn_zero_must_remain_nodata_even_without_tiff_nodata_tag(tmp_path, ev
     "case_name,props,assets,extra_kwargs",
     [
         (
-            "conflict_boa_true_and_negative_offset",
-            {"s2:processing_baseline": "05.11", "earthsearch:boa_offset_applied": True},
+            "conflict_pre04_baseline_and_boa_true_negative_offset",
+            {"s2:processing_baseline": "03.01", "earthsearch:boa_offset_applied": True},
             {"red": {"href": "B04.tif", "raster:bands": [{"scale": 0.0001, "offset": -0.1}]}},
+            {},
+        ),
+        (
+            "conflict_boa_true_and_unexpected_offset",
+            {"s2:processing_baseline": "05.11", "earthsearch:boa_offset_applied": True},
+            {"red": {"href": "B04.tif", "raster:bands": [{"scale": 0.0001, "offset": -0.5}]}},
             {},
         ),
         (
@@ -331,15 +446,17 @@ def test_s2_conflicting_or_missing_stac_metadata_is_not_run_never_pass(
 
 
 def test_s2_stac_item_cli_and_mcp_exact_parity(tmp_path, capsys):
-    """CLI --stac-item / --stac-asset and MCP run_checks produce identical evidence reports."""
+    """CLI --stac-item / --stac-asset and MCP run_checks produce identical evidence reports on real ES v1 shape."""
     dn = np.full((SIDE, SIDE), 2400, dtype="uint16")
+    dn[:8, :] = 600  # valid DNs < 1000 -> offset already removed
     raw_path = _write_tif(tmp_path / "B04.tif", dn, nodata=0, tiled=True)
     out_path = _write_tif(tmp_path / "refl.tif", dn.astype("float32") * 0.0001, nodata=-9999.0, tiled=True)
     item_path = _write_stac(
         tmp_path / "item.json",
         _s2_stac_doc(
-            properties={"s2:processing_baseline": "05.11", "earthsearch:boa_offset_applied": True},
-            assets={"red": {"href": "B04.tif", "raster:bands": [{"scale": 0.0001, "offset": 0.0, "nodata": 0}]}},
+            item_id="S2B_33UXP_20230115_0_L2A",
+            properties={"s2:processing_baseline": "05.09", "earthsearch:boa_offset_applied": True},
+            assets={"red": {"href": "B04.tif", "raster:bands": [{"scale": 0.0001, "offset": -0.1, "nodata": 0}]}},
         ),
     )
     rc = cli_main([
@@ -361,14 +478,34 @@ def test_s2_stac_item_cli_and_mcp_exact_parity(tmp_path, capsys):
     assert cli_report == mcp_payload["report"]
     check = next(c for c in cli_report["checks"] if c["id"] == "rs.scale_applied_once")
     assert check["status"] == "pass"
+    assert check["evidence"]["dn_below_1000_count"] == 8 * SIDE
+    assert check["evidence"]["dn_below_1000_fraction"] == pytest.approx(0.25)
 
 
 def test_baseline_consistency_detects_earthsearch_vs_planetary_computer_mismatch(tmp_path, evaluate):
-    """Mixing Earth Search v1 (boa_offset_applied=true, offset 0) with PC (baseline 05.09, offset -0.1) fails."""
-    es_item = _write_stac(
-        tmp_path / "es.json",
+    """Real Earth Search v1 post-04.00 items pass together; harmonised offset-0 vs -0.1 fails; conflicts are not-run."""
+    es_real_1 = _write_stac(
+        tmp_path / "es_real_1.json",
         _s2_stac_doc(
-            item_id="ES_V1_0511",
+            item_id="S2A_17TLJ_20190415_1_L2A",
+            properties={"s2:processing_baseline": "05.00", "earthsearch:boa_offset_applied": True},
+            assets={"red": {"href": "red.tif", "raster:bands": [{"scale": 0.0001, "offset": -0.1}]}},
+        ),
+    )
+    es_real_2 = _write_stac(
+        tmp_path / "es_real_2.json",
+        _s2_stac_doc(
+            item_id="S2B_33UXP_20230115_0_L2A",
+            properties={"s2:processing_baseline": "05.09", "earthsearch:boa_offset_applied": True},
+            assets={"red": {"href": "red.tif", "raster:bands": [{"scale": 0.0001, "offset": -0.1}]}},
+        ),
+    )
+    assert _one(evaluate([str(es_real_1), str(es_real_2)], check_baseline=True)[0], "rs.baseline_consistency").status == "pass"
+
+    es_zero = _write_stac(
+        tmp_path / "es_zero.json",
+        _s2_stac_doc(
+            item_id="ES_HARMONISED_0",
             properties={"s2:processing_baseline": "05.11", "earthsearch:boa_offset_applied": True},
             assets={"red": {"href": "red.tif", "raster:bands": [{"scale": 0.0001, "offset": 0.0}]}},
         ),
@@ -381,19 +518,18 @@ def test_baseline_consistency_detects_earthsearch_vs_planetary_computer_mismatch
             assets={"B04": {"href": "B04.tif", "raster:bands": [{"scale": 0.0001, "offset": -0.1}]}},
         ),
     )
-    res = _one(evaluate([str(es_item), str(pc_item)], check_baseline=True)[0], "rs.baseline_consistency")
-    assert res.status == "fail"
+    assert _one(evaluate([str(es_zero), str(pc_item)], check_baseline=True)[0], "rs.baseline_consistency").status == "fail"
 
-    # Conflicting item metadata -> not-run, never pass
+    # Genuine conflict: pre-04.00 baseline with boa_offset_applied=true and offset=-0.1 -> not-run, never pass
     bad_item = _write_stac(
         tmp_path / "conflict.json",
         _s2_stac_doc(
-            item_id="CONFLICT_0511",
-            properties={"s2:processing_baseline": "05.11", "earthsearch:boa_offset_applied": True},
+            item_id="CONFLICT_0301",
+            properties={"s2:processing_baseline": "03.01", "earthsearch:boa_offset_applied": True},
             assets={"red": {"href": "red.tif", "raster:bands": [{"scale": 0.0001, "offset": -0.1}]}},
         ),
     )
-    res_conflict = _one(evaluate([str(es_item), str(bad_item)], check_baseline=True)[0], "rs.baseline_consistency")
+    res_conflict = _one(evaluate([str(es_real_1), str(bad_item)], check_baseline=True)[0], "rs.baseline_consistency")
     assert res_conflict.status == "not-run"
 
 
