@@ -9,7 +9,7 @@ import pyogrio.raw
 import shapely
 from pyproj import CRS, Transformer
 
-from terraproof._common import _horizontal_component, is_web_mercator, web_mercator_distortion
+from terraproof._common import _horizontal_component, is_web_mercator, resolve_vector_source, web_mercator_distortion
 from terraproof.checks.base import FAIL, NOT_RUN, PASS, WARN, CheckResult, result
 from terraproof.inspect.vector import CHUNK_SIZE
 
@@ -267,8 +267,9 @@ def _null_island_coordinates(dataset: dict, crs_wkt: str) -> tuple[int, int]:
     longitude/latitude, read in bounded chunks as the inspector reads them."""
     transformer = Transformer.from_crs(CRS.from_wkt(crs_wkt), "EPSG:4326", always_xy=True)
     at_null = total = offset = 0
+    source, source_layer = resolve_vector_source(dataset["path"], dataset.get("layer"))
     while True:
-        _meta, _fids, wkb, _fields = pyogrio.raw.read(dataset["path"], layer=dataset.get("layer"), columns=[],
+        _meta, _fids, wkb, _fields = pyogrio.raw.read(source, layer=source_layer, columns=[],
                                                        skip_features=offset, max_features=CHUNK_SIZE)
         if wkb is None or not len(wkb):
             break

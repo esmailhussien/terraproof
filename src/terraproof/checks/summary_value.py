@@ -26,6 +26,7 @@ import math
 from decimal import Decimal
 
 import numpy as np
+import pyogrio
 import rasterio
 from rasterio.windows import Window
 
@@ -123,7 +124,7 @@ def _raster(source: dict, statistic: str, mask: dict | None, codes=None, mask_co
 
 
 def _vector(source: dict, statistic: str, feature: str | None, unit: str | None):
-    crs, geoms, fields = _read(source["path"])
+    crs, geoms, fields = _read(source["path"], source.get("layer"))
     chosen = list(range(len(geoms)))
     if feature:
         field, _, wanted = feature.partition("=")
@@ -182,7 +183,8 @@ def check_summary_value(output: dict, key: str | None, statistic: str | None, so
         delivered, rounding = delivered
         expected, used = (_raster(source, statistic, mask, codes, mask_codes, scale, offset) if kind == "raster"
                           else _vector(source, statistic, feature, unit))
-    except (OSError, ValueError, KeyError, rasterio.errors.RasterioError) as error:
+    except (OSError, ValueError, KeyError, rasterio.errors.RasterioError,
+            pyogrio.errors.DataSourceError, pyogrio.errors.DataLayerError) as error:
         return [result(CHECK_ID, NOT_RUN, f"Cannot recompute the summary ({error}).", **evidence)]
     if expected is not None and statistic == "fraction":
         expected *= FRACTION_UNITS[unit]

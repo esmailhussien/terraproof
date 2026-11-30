@@ -6,6 +6,7 @@ from __future__ import annotations
 import pyogrio.raw
 import shapely
 
+from terraproof._common import resolve_vector_source
 from terraproof.checks.base import FAIL, NOT_RUN, PASS, WARN, result
 
 TOPOLOGY_SAMPLE_LIMIT = 10
@@ -117,7 +118,8 @@ def check_topology(dataset: dict) -> list:
     per-feature checks report them. `geometry.overlaps` is omitted for a layer with no polygons."""
     path = dataset["path"]
     try:
-        _meta, _fids, raw, _fields = pyogrio.raw.read(path, layer=dataset.get("layer"), columns=[])
+        source, source_layer = resolve_vector_source(path, dataset.get("layer"))
+        _meta, _fids, raw, _fields = pyogrio.raw.read(source, layer=source_layer, columns=[])
     except Exception as error:
         return [result("geometry.duplicates", NOT_RUN, f"Cannot read geometries from {path}: {error}", input=path),
                 result("geometry.overlaps", NOT_RUN, f"Cannot read geometries from {path}: {error}", input=path)]
