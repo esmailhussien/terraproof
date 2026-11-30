@@ -5,22 +5,22 @@ Section 1 records the **v0.4.0 (Phase 4)** release evidence, the post-0.4.0 v5 r
 ---
 
 
-## v0.13.0 release — prepared 2026-11-30
+## v0.13.0 release — 2026-11-30
 
 Phases 11 and 12: project-file `verify` (MCP `verify_project`, eight tools), the Landsat scientific
 workflow (experimental), bathymetry and the new opt-in screens, `audit`, `lint`, `demo`, HTML reports
 and `install --with-hooks`. Measured: four sealed real-data sets (T0–T3); on T3, zero false assurance
 and 6 of 8 families met their bars. Bathymetry and Web Mercator are documented as experimental. No agent run.
 
-- [ ] PR CI green on the release head, then merged with a regular merge commit.
-- [ ] Tag the merge commit `v0.13.0` and push the tag (annotated); `publish-python.yml` runs.
-- [ ] Publish the npm tarball (`npm whoami` first; `npm publish --access public`; browser/2FA).
-- [ ] Approve the `pypi` deployment only after the TestPyPI install jobs pass.
-- [ ] GitHub release *Terraproof v0.13.0* with the npm tarball, wheel and sdist, verified against
-  both registries.
-- [ ] Post-release: `npx terraproof@0.13.0 --version` and `route` from a blank directory, and
+- [x] PR CI green on the release head, then merged with a regular merge commit. 2026-11-30: #49, 20/20 on `26bb130`, merge `6b0ee91`.
+- [x] Tag the merge commit `v0.13.0` and push the tag (annotated); `publish-python.yml` runs. Run 46331234265 succeeded.
+- [x] Publish the npm tarball (`npm whoami` first; `npm publish --access public`; browser/2FA). Shasum `e25b6dd3…`, `latest`.
+- [x] Approve the `pypi` deployment only after the TestPyPI install jobs pass. 6 clean, 6 TestPyPI and 6 PyPI installs passed; wheel SHA-256 `f287f0f1…`, sdist `e3a7272a…`.
+- [x] GitHub release *Terraproof v0.13.0* with the npm tarball, wheel and sdist, verified against
+  both registries. Marked Latest.
+- [x] Post-release: `npx terraproof@0.13.0 --version` and `route` from a blank directory, and
   `pip install "terraproof[mcp]==0.13.0"` in a fresh venv (short path) runs `inspect`, `check`, `verify --plan`,
-  `demo`, and lists eight MCP tools.
+  `demo`, and lists eight MCP tools. 2026-11-30, Windows: `terraproof v0.13.0`, route exit 0; pip 0.13.0; `demo` 45 checks, 10 seeded failures, advisory-only; `verify --plan` without a file exits 3 with the guide; eight tools.
 
 ## v0.12.0 release — 2026-11-02
 

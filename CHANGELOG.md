@@ -21,6 +21,8 @@ Phase 11 and 12: project files, scientific workflows, bathymetry and new opt-in 
 
 Details are in [the Phase 12 plan](docs/plans/Terraproof_Phase12_PLAN.md).
 
+Released 2026-11-30: tag `v0.13.0` on merge `6b0ee91`; PyPI wheel `f287f0f1…`, sdist `e3a7272a…`; npm shasum `e25b6dd3…`.
+
 ### Fixes from the sealed Phase 12 measurement
 
 - `crs.area_of_use` reads a vector layer's points and vertices in chunks and fails when any lies at
