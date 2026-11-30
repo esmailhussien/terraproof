@@ -66,6 +66,10 @@ def parameters(values, base):
     for key in FILE_PARAMETERS:
         if isinstance(values.get(key), str):
             values[key] = path_key(values[key], base)
+    if isinstance(values.get('mass_source'), list):
+        # Several mass sources are an ordered list of paths; a list of one is that one path.
+        sources = [path_key(p, base) for p in values['mass_source']]
+        values['mass_source'] = sources[0] if len(sources) == 1 else sources
     for key in LIST_FILE_PARAMETERS:
         if values.get(key) is not None:
             if not isinstance(values[key], list):

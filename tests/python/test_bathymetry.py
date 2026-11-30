@@ -293,3 +293,59 @@ def test_drying_soundings_above_the_datum_are_measurements_not_invalid_records(a
     assert coverage["evidence"]["reference_cells"] == 4 and coverage["status"] == "pass"
     assert coverage["evidence"]["depth_bands"][0]["min_m"] == pytest.approx(-0.6)
     assert checks["reference_agreement"]["status"] == "pass"
+
+
+def test_a_median_limit_catches_a_constant_datum_offset_that_a_wide_tolerance_accepts(audit, small_raster, capsys):
+    config, path, depths, _, _, run = audit
+    # A map on the wrong vertical datum: 0.96 m too deep at every cell, inside 1.0 m + 5 % x depth everywhere.
+    raster = small_raster("wrong_datum.tif", depths + 0.96)
+    config["limits"] = {"min_coverage": 0.75, "min_band_coverage": 0.5, "max_abs_error_m": 1.0,
+                        "max_error_depth_fraction": 0.05, "min_within_fraction": 0.95}
+    exit_code, checks, _ = run(raster, capsys)
+    agreement = checks["reference_agreement"]
+    assert exit_code == 0 and agreement["status"] == "pass"  # the gap: every point agrees
+    assert agreement["evidence"]["vertical_accuracy"]["within_fraction"] == 1.0
+    assert agreement["evidence"]["median_error_m"] == pytest.approx(0.96, abs=1e-5)
+    assert [band["median_error_m"] for band in checks["coverage"]["evidence"]["depth_bands"]] == pytest.approx(
+        [0.96, 0.96, 0.96, 0.96, None], abs=1e-5)
+
+    config["limits"]["max_abs_median_error_m"] = 0.3
+    exit_code, checks, _ = run(raster, capsys)
+    agreement = checks["reference_agreement"]
+    assert exit_code == 3 and agreement["status"] == "fail"
+    assert agreement["evidence"]["limits"]["max_abs_median_error_m"] == 0.3
+    assert "Median error +0.960 m exceeds the declared limit of 0.3 m" in agreement["message"]
+
+    path.write_text(json.dumps(config), encoding="utf-8")
+    main(["check", raster, "--bathymetry", str(path), "--format", "md"])
+    markdown = capsys.readouterr().out
+    assert "| MAE (m) | RMSE (m) | Bias (m) | Median (m) |" in markdown
+    assert "| [0, 5) | 1 / 1 | 100.0% | 0.960 | 0.960 | 0.960 | 0.960 |" in markdown
+
+
+def test_a_median_limit_passes_a_correct_map_with_a_few_large_outliers(audit, small_raster, capsys, tmp_path):
+    config, _, _, _, write_points, run = audit
+    depths = np.arange(1, 17, dtype="float32").reshape(4, 4)
+    centres = [(500005 + 10 * col, 4999995 - 10 * row) for row in range(4) for col in range(4)]
+    config["reference"]["path"] = write_points("dense.gpkg", centres, depths.ravel(), ["test"] * 16)
+    errors = np.tile(np.array([0.1, -0.1], dtype="float32"), 8).reshape(4, 4)
+    errors[0, 1] = errors[2, 2] = errors[3, 3] = 5.0  # three gross errors among sixteen cells
+    raster = small_raster("outliers.tif", depths + errors)
+    config["limits"] = {"min_coverage": 0.75, "min_band_coverage": 0.5, "max_abs_median_error_m": 0.3}
+    exit_code, checks, _ = run(raster, capsys)
+    agreement = checks["reference_agreement"]
+    assert exit_code == 0 and agreement["status"] == "pass"  # a supplied median limit judges: no warning
+    assert agreement["evidence"]["bias_m"] > 0.9  # the outliers move the mean
+    assert abs(agreement["evidence"]["median_error_m"]) <= 0.1 + 1e-5
+    assert "is within the declared limit of 0.3 m" in agreement["message"]
+    config["limits"]["max_abs_bias_m"] = 0.3
+    assert run(raster, capsys)[1]["reference_agreement"]["status"] == "fail"
+
+
+@pytest.mark.parametrize("value", [-0.1, float("nan"), float("inf"), "0.3", True])
+def test_an_invalid_median_limit_is_a_config_error(audit, small_raster, capsys, value):
+    config, path, depths, _, _, _ = audit
+    config["limits"]["max_abs_median_error_m"] = value
+    path.write_text(json.dumps(config), encoding="utf-8")
+    assert main(["check", small_raster("depth.tif", depths), "--bathymetry", str(path)]) == 1
+    assert "limits.max_abs_median_error_m must be a finite number" in capsys.readouterr().err

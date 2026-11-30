@@ -23,6 +23,7 @@ python -m terraproof check outputs/depth.tif --bathymetry bathymetry.json --form
   "limits": {
     "max_rmse_m": 1.2,
     "max_abs_bias_m": 0.5,
+    "max_abs_median_error_m": 0.3,
     "min_coverage": 0.6,
     "min_band_coverage": 0.3,
     "max_abs_error_m": 0.25,
@@ -76,7 +77,11 @@ Supplying a manifest requires it to cover the audit file and all supplied operan
 - **Agreement.** Points are transformed horizontally onto the raster grid. Terraproof samples the
   containing pixel, applies band scale and offset, and uses the median reference depth when several
   valid measurements occupy one cell. Errors are prediction minus reference. The JSON report contains
-  MAE, RMSE, bias and the 90th percentile absolute error overall and by depth band.
+  MAE, RMSE, bias (mean error), median error and the 90th percentile absolute error overall and by
+  depth band (the bands are in the coverage evidence). `max_rmse_m`, `max_abs_bias_m` and
+  `max_abs_median_error_m` fail the check when the overall RMSE, |bias| or |median error| exceeds them.
+  The median resists outliers and exposes a constant offset, such as a map on the wrong vertical datum,
+  that a wide per-point tolerance below would accept at every cell.
   The optional per-point vertical accuracy rule, as in IHO S-44 total vertical uncertainty, takes
   `max_abs_error_m` (a) and `max_error_depth_fraction` (b): a matched cell agrees when
   |error| <= a + b x depth, with its median reference depth. S-44 itself combines the two terms as

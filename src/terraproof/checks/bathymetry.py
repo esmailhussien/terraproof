@@ -119,7 +119,7 @@ def load_config(path: str) -> dict:
     config["depth_breaks_m"] = breaks
 
     limits = config.setdefault("limits", {})
-    limit_maxima = {"max_rmse_m": math.inf, "max_abs_bias_m": math.inf,
+    limit_maxima = {"max_rmse_m": math.inf, "max_abs_bias_m": math.inf, "max_abs_median_error_m": math.inf,
                     "min_coverage": 1.0, "min_band_coverage": 1.0,
                     "max_abs_error_m": math.inf, "max_error_depth_fraction": 1.0, "min_within_fraction": 1.0}
     _fields(limits, "limits", (), limit_maxima)
@@ -219,10 +219,11 @@ def _same_grid(first, second):
 
 def _metrics(residual):
     if not len(residual):
-        return {"mae_m": None, "rmse_m": None, "bias_m": None, "p90_absolute_error_m": None}
+        return {"mae_m": None, "rmse_m": None, "bias_m": None, "median_error_m": None, "p90_absolute_error_m": None}
     absolute = np.abs(residual)
     return {"mae_m": float(absolute.mean()), "rmse_m": float(np.sqrt(np.square(residual).mean())),
-            "bias_m": float(residual.mean()), "p90_absolute_error_m": float(np.percentile(absolute, 90))}
+            "bias_m": float(residual.mean()), "median_error_m": float(np.median(residual)),
+            "p90_absolute_error_m": float(np.percentile(absolute, 90))}
 
 
 def _within(residual, depths, limits):
@@ -315,12 +316,22 @@ def _reference_results(raster, config, reference_cells, values, invalid, evidenc
     if not matched.any():
         return output + [result(AGREEMENT, NOT_RUN, "No matched reference cells to estimate depth errors.", **evidence)]
     stats = _metrics(residual[matched])
-    error_limits = {key: limits[key] for key in ("max_rmse_m", "max_abs_bias_m", "max_abs_error_m",
-                                                  "max_error_depth_fraction", "min_within_fraction") if key in limits}
+    error_limits = {key: limits[key] for key in ("max_rmse_m", "max_abs_bias_m", "max_abs_median_error_m",
+                                                  "max_abs_error_m", "max_error_depth_fraction",
+                                                  "min_within_fraction") if key in limits}
     failed = (stats["rmse_m"] > limits.get("max_rmse_m", math.inf)
               or abs(stats["bias_m"]) > limits.get("max_abs_bias_m", math.inf))
     message = (f"Matched-cell MAE {stats['mae_m']:.3f} m, RMSE {stats['rmse_m']:.3f} m and "
                f"bias {stats['bias_m']:+.3f} m (prediction minus reference).")
+    if "max_abs_median_error_m" in limits:
+        # The median exposes a constant offset, such as a wrong vertical datum, that a per-point tolerance hides.
+        median, limit = stats["median_error_m"], limits["max_abs_median_error_m"]
+        message += f" Median error {median:+.3f} m"
+        if abs(median) > limit:
+            failed = True
+            message += f" exceeds the declared limit of {limit:g} m in absolute value."
+        else:
+            message += f" is within the declared limit of {limit:g} m in absolute value."
     accuracy = {}
     if {"max_abs_error_m", "max_error_depth_fraction"} & limits.keys():
         a, b = limits.get("max_abs_error_m", 0.0), limits.get("max_error_depth_fraction", 0.0)
@@ -344,7 +355,7 @@ def _reference_results(raster, config, reference_cells, values, invalid, evidenc
             failed = True
             message += f" That is below the declared minimum share of {limits['min_within_fraction']:.1%}."
     # The a and b of the accuracy rule are reported, but only min_within_fraction judges their share.
-    judged = {"max_rmse_m", "max_abs_bias_m", "min_within_fraction"} & limits.keys()
+    judged = {"max_rmse_m", "max_abs_bias_m", "max_abs_median_error_m", "min_within_fraction"} & limits.keys()
     status = FAIL if failed else PASS if judged else WARN
     if failed:
         message += " At least one declared depth error limit was exceeded."

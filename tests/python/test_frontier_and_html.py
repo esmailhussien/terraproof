@@ -310,6 +310,101 @@ def test_mass_conservation_passes_an_area_weighted_transfer_and_fails_bilinear(t
     assert code == 3 and mass["status"] == "fail" and mass["evidence"]["relative_error"] > 0.5
 
 
+def _daily_rasters(folder: Path, days: int = 31) -> list[Path]:
+    """Daily precipitation on a 4 x 4 grid; day d rains d mm in every cell, 16 * 496 mm over 31 days."""
+    folder.mkdir(exist_ok=True)
+    return [_write_raster(folder / f"precip_{day:02d}.tif", np.full((4, 4), float(day))) for day in range(1, days + 1)]
+
+
+def test_a_monthly_total_is_compared_with_the_sum_of_its_daily_sources(tmp_path, capsys):
+    daily = _daily_rasters(tmp_path / "daily")
+    total = _write_raster(tmp_path / "precip_month.tif", np.full((4, 4), 496.0))
+    flags = [part for path in daily for part in ("--mass-source", str(path))]
+    code, report = _run(["check", str(total), *flags], capsys)
+    mass = _check(report, "raster.mass_conservation")
+    assert code == 0 and mass["status"] == "pass", mass["message"]
+    evidence = mass["evidence"]
+    assert evidence["comparison_mode"] == "summed-sources-total" and evidence["mass_source"] == list(map(str, daily))
+    assert evidence["source_totals"] == [{"path": str(path), "total": 16.0 * day} for day, path in enumerate(daily, 1)]
+    assert evidence["source_total"] == evidence["expected_total"] == evidence["output_total"] == 16 * 496.0
+    assert report["parameters"]["mass_source"] == list(map(str, daily))
+    assert [r["path"] for r in report["inputs"] if r["role"] == "mass-source"] == list(map(str, daily))
+
+    # A delivered daily mean instead of the monthly total keeps 1/31 of the mass.
+    mean = _write_raster(tmp_path / "precip_month_mean.tif", np.full((4, 4), 496.0 / 31))
+    code, report = _run(["check", str(mean), *flags], capsys)
+    mass = _check(report, "raster.mass_conservation")
+    assert code == 3 and mass["status"] == "fail" and mass["evidence"]["mass_ratio"] == round(1 / 31, 6)
+    assert "not their mean" in mass["message"]
+    from terraproof.evidence.report import arabic_message
+    assert "متوسطها لا مجموعها" in arabic_message(mass) and "عدد المصادر المجموعة: 31" in arabic_message(mass)
+
+
+def test_a_source_that_cannot_be_summed_makes_the_check_not_run_naming_it(tmp_path, capsys):
+    daily = _daily_rasters(tmp_path / "daily", days=3)
+    two_band = tmp_path / "daily" / "precip_04.tif"
+    with rasterio.open(two_band, "w", driver="GTiff", height=4, width=4, count=2, dtype="float32", crs="EPSG:32636",
+                       transform=from_origin(320000.0, 3330000.0, 10.0, 10.0)) as dst:
+        dst.write(np.full((2, 4, 4), 4.0, dtype=np.float32))
+    no_crs = _write_raster(tmp_path / "daily" / "precip_05.tif", np.full((4, 4), 5.0), crs=None)
+    total = _write_raster(tmp_path / "precip_month.tif", np.full((4, 4), 15.0))
+    for bad, reason in ((two_band, "is not single-band"), (no_crs, "declares no CRS")):
+        flags = [part for path in (*daily, bad) for part in ("--mass-source", str(path))]
+        code, report = _run(["check", str(total), *flags], capsys)
+        mass = _check(report, "raster.mass_conservation")
+        assert code == 3 and mass["status"] == "not-run"
+        assert mass["message"] == f"Mass source {bad} {reason}.", mass["message"]
+
+
+def test_one_mass_source_is_checked_bound_and_reported_as_before(tmp_path, capsys):
+    from terraproof.inspect import inspect_dataset
+    from terraproof.checks.raster_conservation import check_mass_conservation
+
+    src = _write_raster(tmp_path / "pop_10m.tif", np.full((6, 6), 4.0))
+    dst = _write_raster(tmp_path / "pop_20m.tif", np.full((3, 3), 16.0), transform=from_origin(320000, 3330000, 20, 20))
+    code, report = _run(["check", str(dst), "--mass-source", str(src)], capsys)
+    mass = _check(report, "raster.mass_conservation")
+    assert code == 0 and report["parameters"]["mass_source"] == str(src)
+    assert mass["evidence"]["comparison_mode"] == "same-crs-footprint" and mass["evidence"]["mass_source"] == str(src)
+    assert "source_totals" not in mass["evidence"]
+    output, source = inspect_dataset(str(dst)), inspect_dataset(str(src))
+    assert check_mass_conservation(output, [source]) == check_mass_conservation(output, source)
+    # A contract may declare the one source as a path or as a list of one.
+    for declared in (src.name, [src.name]):
+        contract = _contract(tmp_path, [dst.name], ["raster.mass_conservation"], {"mass_source": declared})
+        code, report = _run(["check", str(dst), "--mass-source", str(src), "--contract", contract], capsys)
+        assert code == 0 and report["verification"]["status"] == "verified", report["verification"]
+
+
+def test_several_mass_sources_through_mcp_a_contract_and_a_project_file(tmp_path, capsys):
+    from terraproof.mcp.server import run_checks as mcp_run_checks
+
+    daily = _daily_rasters(tmp_path / "daily", days=5)
+    total = _write_raster(tmp_path / "precip_month.tif", np.full((4, 4), 15.0))
+    flags = [part for path in daily for part in ("--mass-source", str(path))]
+    code, report = _run(["check", str(total), *flags], capsys)
+    assert code == 0 and mcp_run_checks(paths=[str(total)], mass_source=list(map(str, daily)))["report"] == report
+
+    relative = [f"daily/{path.name}" for path in daily]
+    contract = _contract(tmp_path, [total.name], ["raster.mass_conservation"], {"mass_source": relative})
+    code, report = _run(["check", str(total), *flags, "--contract", contract], capsys)
+    assert code == 0 and report["grade"] == "decision-grade" and report["verification"]["status"] == "verified"
+    code, report = _run(["check", str(total), *flags[:-2], "--contract", contract], capsys)  # one day missing
+    assert report["verification"]["requirements"][0]["parameter_mismatches"] == ["mass_source"]
+
+    project = tmp_path / "terraproof.json"
+    project.write_text(json.dumps({"schema": "terraproof.project/1", "deliverables": [
+        {"name": "monthly", "outputs": [total.name], "checks": ["raster.mass_conservation"], "mass_source": relative},
+        {"name": "one-day", "outputs": [relative[0]],
+         "checks": ["raster.mass_conservation"], "mass_source": relative[0]}]}), encoding="utf-8")
+    assert cli_main(["verify", str(project), "--plan", "--format", "json"]) == 0
+    plan = json.loads(capsys.readouterr().out)
+    assert all(not row["missing_bindings"] for row in plan["deliverables"]), plan
+    assert cli_main(["verify", str(project), "--format", "json"]) == 0
+    rows = json.loads(capsys.readouterr().out)["deliverables"]
+    assert [(row["name"], row["status"]) for row in rows] == [("monthly", "verified"), ("one-day", "verified")]
+
+
 # --- sar.orbit_consistency and rs.baseline_consistency --------------------------------------------------------
 
 def test_orbit_consistency_passes_one_geometry_and_fails_mixed_passes(tmp_path, capsys):

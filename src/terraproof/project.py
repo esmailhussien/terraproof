@@ -66,7 +66,7 @@ def _resolve(bindings: dict, base: Path) -> dict:
                                if isinstance(pair, list) and len(pair) == 2 and pair[1] is not None}
     for key in FILE_PARAMETERS & set(out):
         out[key] = _absolute(out[key], base)
-    for key in LIST_FILE_PARAMETERS:
+    for key in (*LIST_FILE_PARAMETERS, "mass_source"):  # mass_source is one path or a list
         if isinstance(out.get(key), list):
             out[key] = [_absolute(p, base) for p in out[key]]
     if isinstance(out.get("bands"), dict):
@@ -276,6 +276,7 @@ def guide() -> dict:
     bindings["bands"]["value"] = "table of role = path"
     bindings["band_numbers"]["value"] = "table of role = band number"
     bindings["summaries"]["value"] = "list of tables with " + ", ".join(SUMMARY_FIELDS)
+    bindings["mass_source"]["value"] = "string, or list of strings for several sources"
     bindings["index_bands"] = {"value": "table of role = [path, band number]",
                                "meaning": "bands and band_numbers in one table"}
     goals = {name: {"description": entry.get("description", ""), "checks": entry["checks"],

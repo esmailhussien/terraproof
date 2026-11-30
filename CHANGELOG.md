@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.13.0] — 2026-11-30
+
+Phase 11 and 12: project files, scientific workflows, bathymetry and new opt-in screens, measured on sealed real data.
+
+- **Project verification.** `terraproof verify` checks every deliverable a project file declares; a declaration its own sources' metadata contradicts fails (MCP `verify_project`).
+- **New checks.** Bathymetry against held-out soundings, Web Mercator rejection for metric operations, `crs.area_of_use`, `geometry.duplicates`/`overlaps`, `geoai.spatial_leakage`, `raster.mass_conservation`, `sar.orbit_consistency` and `rs.baseline_consistency`; `audit`, `lint`, `demo`, HTML reports and an opt-in verification hook.
+- **Measured (Phase 12).** Four sealed real-data sets from independent authors. The last (T3, 62 cases) had no false assurance, and 6 of 8 families met their bars: CRS area of use, topology, spatial leakage, mass conservation, SAR orbit and Sentinel-2 baseline.
+- **Experimental.** Bathymetry caught every wrong map in T3 but rejected 5 of 6 correct ones (bilinear sampling and depth-limited coverage have no binding yet): trust its failures, review its rejections. Web Mercator values reported from a zipped source cannot be declared. The Landsat scientific workflow is numerical acceptance only; human scientific suitability and absolute accuracy are not established.
+- **No agent run** was measured for this release; Phase 11's agent trials did not meet their value bar.
+
+Details are in [the Phase 12 plan](docs/plans/Terraproof_Phase12_PLAN.md).
+
 ### Fixes from the sealed Phase 12 measurement
 
 - `crs.area_of_use` reads a vector layer's points and vertices in chunks and fails when any lies at
@@ -29,6 +41,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   offset between two datums, which then pass with the transform in the evidence. Optional
   `max_abs_error_m`, `max_error_depth_fraction` and `min_within_fraction` limits report and judge the
   share of matched cells within a + b x depth, overall and by depth band.
+- Bathymetry: `bathymetry.reference_agreement` reports `median_error_m` (prediction minus reference),
+  as `bathymetry.coverage` does by depth band, and an optional `limits.max_abs_median_error_m` fails the check when the
+  absolute median exceeds it. Before, a map off by a constant (a wrong vertical datum) passed when
+  a + b x depth was wider than the offset. Without the limit the outcome is unchanged; the Markdown
+  depth-band table gains a median column.
+- `raster.mass_conservation` takes several sources: `mass_source` is one path or a list, and
+  `--mass-source` repeats. A monthly total delivered from daily rasters is compared with the sum of
+  their totals (`summed-sources-total`), with each source's total in `source_totals`; a source that
+  cannot be summed makes the check not-run and is named. One source is checked, bound and reported
+  as before.
 - The new bindings work in `check`, `propose`, MCP `run_checks`, contracts and project files.
 
 ### Native Landsat scientific workflow core

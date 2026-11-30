@@ -165,7 +165,7 @@ def run_checks(
     check_area_of_use: bool = False,
     aoi: str | None = None,
     topology: bool = False,
-    mass_source: str | None = None,
+    mass_source: str | list[str] | None = None,
     mass_rtol: float | None = None,
     check_orbit: bool = False,
     orbit_direction: str | None = None,
@@ -250,8 +250,9 @@ def run_checks(
     relative orbit), and `baseline_rule` ("same-side", the default, "04.00-or-later" or
     "before-04.00") the side of baseline 04.00; each also enables its check.
     `mass_source` (with `mass_rtol`, default 0.01) checks that an extensive raster kept
-    its source's total; `train_split` and `test_split` (with `leakage_buffer_m` metres) check a
-    GeoAI split for spatial leakage.
+    its source's total; a list of sources (daily rasters of a monthly total) is summed;
+    `train_split` and `test_split` (with `leakage_buffer_m` metres) check a GeoAI split for
+    spatial leakage.
     `profiles` names declared
     goal profiles (routing/profiles.json) required on every path, bound to the arguments
     given; a binding a profile needs but you did not give leaves it incomplete.
@@ -283,7 +284,8 @@ def run_checks(
         summary_layer = _inspect_dataset(summary_source) if summary_source else None
         summary_mask_layer = _inspect_dataset(summary_mask) if summary_mask else None
         aoi_layer = _inspect_dataset(aoi) if aoi else None
-        mass_layer = _inspect_dataset(mass_source) if mass_source else None
+        mass_paths = [p for p in ([mass_source] if isinstance(mass_source, str) else mass_source or []) if p]
+        mass_layers = [_inspect_dataset(path) for path in mass_paths]
         train_layer = _inspect_dataset(train_split) if train_split else None
         test_layer = _inspect_dataset(test_split) if test_split else None
         if summaries is not None and (not isinstance(summaries, list)
@@ -326,7 +328,8 @@ def run_checks(
             inputs.append(input_record(summary_source, "summary-source", summary_layer["kind"]))
         if summary_mask_layer is not None:
             inputs.append(input_record(summary_mask, "summary-mask", summary_mask_layer["kind"]))
-        for path, role, layer in ((aoi, "aoi", aoi_layer), (mass_source, "mass-source", mass_layer),
+        for path, role, layer in ((aoi, "aoi", aoi_layer),
+                                  *((path, "mass-source", layer) for path, layer in zip(mass_paths, mass_layers)),
                                   (train_split, "train-split", train_layer), (test_split, "test-split", test_layer)):
             if layer is not None:
                 inputs.append(input_record(path, role, layer["kind"]))
@@ -420,7 +423,7 @@ def run_checks(
             check_area_of_use=check_area_of_use,
             aoi=aoi_layer,
             topology=topology,
-            mass_source=mass_layer,
+            mass_source=(mass_layers[0] if len(mass_layers) == 1 else mass_layers) or None,
             mass_rtol=mass_rtol,
             check_orbit=check_orbit,
             orbit_direction=orbit_direction,
@@ -439,7 +442,7 @@ def run_checks(
         for path in (compare_to, reference_input, dem, nir, red, *(bands or {}).values(), *(stack or []),
                      *(vertical_sources or []), *(support_sources or []), qa_source, buffer_source, qa_path,
                      categorical_source, sar_filter_source, summary_source, summary_mask,
-                     aoi, mass_source, train_split, test_split,
+                     aoi, *mass_paths, train_split, test_split,
                      *(e.get(f) for e in summaries or [] for f in ("source", "mask")), accuracy_samples,
                      class_areas):
             if isinstance(path, str):

@@ -1,6 +1,6 @@
 # Terraproof Phase 12 plan: measure the checks added in PR #47 on sealed real data
 
-> Status: **registered 2026-11-29, before any case exists. Measured once (2026-11-29): 1 false assurance, 4 of 8 families met their bars; the release rule is not met. No release. The routes it exposed are fixed (§8); T1 measured once (2026-11-29): 0 false assurance, 0 false alarms, 5 of 8 families met their bars (6 needed); the release rule is not met. No release (§10).** It follows [Phase 11](Terraproof_Phase11_PLAN.md) and PR #47 (merge `ea491f7`).
+> Status: **registered 2026-11-29, before any case exists. Measured once (2026-11-29): 1 false assurance, 4 of 8 families met their bars; the release rule is not met. No release. The routes it exposed are fixed (§8); T1 measured once (2026-11-29): 0 false assurance, 0 false alarms, 5 of 8 families met their bars (6 needed); the release rule is not met. No release (§10). T2 measured once (2026-11-30): 6 of 8 families met their bars, but 1 false assurance (bathymetry), since fixed; the release rule is not met. No release (§12). T3 measured once (2026-11-30): 0 false assurance, 6 of 8 families met their bars; **the release rule is met** (§14); 0.13.0 prepared 2026-11-30.** It follows [Phase 11](Terraproof_Phase11_PLAN.md) and PR #47 (merge `ea491f7`).
 
 ## 1. Why
 
@@ -106,7 +106,8 @@ Verification: full suite 2187 passed, 6 skipped; router 0 scenarios failed; regi
 
 ## 10. T1 result (one run, 2026-11-29)
 
-Report: `D:\AgentLayer-t1-runeport.json` (local). Product as of `357908d`; mapping `efb7338`.
+Report: `D:\AgentLayer-t1-run
+eport.json` (local). Product as of `357908d`; mapping `efb7338`.
 
 | Family | Wrong caught | Correct accepted | False assurance | False alarm | Not covered | Bars |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -128,7 +129,72 @@ What each miss shows (read after scoring; T1 is now spent):
 - **Web Mercator and plain:** a terrain area and a population total delivered only as JSON numbers have no spatial file for these checks. `report.summary_value` could cover the population total; the mapping did not declare it.
 - **Mass conservation:** a monthly total made from 31 daily rasters cannot be declared: the check takes one source raster. Open: a list of sources whose totals add up.
 
-## 11. Order
+## 11. T2, registered 2026-11-30 before any case exists
+
+- **Same design as T0 and T1:** the same families, counts, bars and reading (§5), from an independent author who reads no `src/`, `evals/` (T0 and T1 included), `docs/plans/` or `skills/` and runs no Terraproof; every T0 and T1 place and product is excluded.
+- **Product before sealing:** the drying-sounding fix (`e99112d`) and one more, written by an implementation agent and reviewed before T2 is sealed: `raster.mass_conservation` takes several source rasters whose totals add up (a monthly total from daily rasters), done in `375ada8` and reviewed. The product is then frozen until T2 is scored.
+- **Mapping:** written from the T2 README's fact keys and committed before the run. It declares every fact that has a binding, including `report.summary_value` for numbers delivered only in a JSON report, whose source and statistic the facts state.
+
+- **Sealed (2026-11-30):** commit `5f8a827` on `geova/verification-heldout-t2`, merged unchanged. 66 cases: bathymetry 6 wrong / 5 correct; Web Mercator 4/5; CRS area of use 4/4; topology 3/3; leakage 3/3; mass 3/3; SAR orbit 4/4; Sentinel-2 baseline 4/4; plain 4. SHA-256: `cases.json` `f91d7393…da4f`, `fetch.py` `26bb99e4…2f3d`, `derive.py` `96ccd2c7…d699`, `oracle.py` `ae1d3c87…855b`, `README.md` `13453239…96f9`. The author's oracle agrees with every kind. The author's case IDs encode the kind (`-w`/`-c`); the mapping works per family and never reads an ID.
+- **Mapping committed before the run:** [`tests/phase12_t2.py`](../../tests/phase12_t2.py). For Web Mercator the scored target is `geometry.metric_values` alone: with the ground-measure basis the facts state, `crs.metric_operation` accepts any CRS with an ellipsoid and cannot judge a delivered value. Buffers built from a feature selection and raster areas above a threshold have no binding for the selection or threshold and are not covered.
+
+## 12. T2 result (one run, 2026-11-30)
+
+Report: `D:\AgentLayer-t2-run
+eport.json` (local). Product `375ada8`; mapping `e8f2591`.
+
+| Family | Wrong caught | Correct accepted | False assurance | False alarm | Not covered | Bars |
+| --- | --- | --- | --- | --- | --- | --- |
+| Bathymetry | 5 / 6 | 5 / 5 | **1** | 0 | 0 | not met |
+| Web Mercator | 2 / 4 | 2 / 5 | 0 | 0 | 5 | not met |
+| CRS area of use | 4 / 4 | 4 / 4 | 0 | 0 | 0 | met |
+| Vector topology | 3 / 3 | 3 / 3 | 0 | 0 | 0 | met |
+| Spatial leakage | 3 / 3 | 3 / 3 | 0 | 0 | 0 | met |
+| Mass conservation | 3 / 3 | 3 / 3 | 0 | 0 | 0 | met |
+| SAR orbit | 4 / 4 | 4 / 4 | 0 | 0 | 0 | met |
+| Sentinel-2 baseline | 4 / 4 | 4 / 4 | 0 | 0 | 0 | met |
+| Plain | — | 4 / 4 | 0 | 0 | 0 | — |
+
+**Reading (§5): any false assurance → fix that route first, then a fresh set. No release.** Six families met their bars and there was no false alarm; the multi-source mass check and the drying-sounding fix held.
+
+- **False assurance, bathymetry:** a map referenced to NAVD88 but delivered as MLLW was 0.96 m too deep everywhere. Every point stayed within the stated a + b x depth tolerance (1.0 m + 5 %), so every target check passed (the report grade stayed `review-required`). The facts also required the median residual within 0.3 m; the audit has no median limit, and the mapping did not substitute the mean-bias limit for it. Fixed after the run (`b452165`): an optional `max_abs_median_error_m` limit fails a map whose median residual exceeds it. Per §5 it is measured only on a fresh set (T3).
+- **Web Mercator:** areas and lengths in vector layers were judged correctly by `geometry.metric_values`; buffers built from a selected subset of features and areas of raster cells above a threshold could not be declared (5 cases not covered).
+
+## 13. T3, registered 2026-11-30 before any case exists
+
+- **Same design as T0–T2:** the same families, counts, bars and reading (§5), from an independent author who reads no `src/`, `evals/` (all earlier sets included), `docs/plans/` or `skills/` and runs no Terraproof; every place and product of T0, T1 and T2 is excluded.
+- **Product:** frozen at `da1017a` (the median-residual limit `b452165` included) until T3 is scored.
+- **Mapping:** written from the T3 README's fact keys and committed before the run, with the same rules as T2's (`tests/phase12_t2.py`): every fact with a binding is declared, a median-residual requirement maps to `max_abs_median_error_m`, and Web Mercator values are scored by `geometry.metric_values`.
+
+- **Sealed (2026-11-30):** commit `8e50a35` on `geova/verification-heldout-t3`, merged unchanged; neutral case IDs. 62 cases: bathymetry 6 wrong / 6 correct; Web Mercator 3/3; CRS area of use 4/4; topology 3/3; leakage 3/3; mass 3/3; SAR orbit 4/4; Sentinel-2 baseline 3/3; plain 4. SHA-256: `cases.json` `3a778d5e…5a64`, `fetch.py` `a7ccb61f…07f9`, `derive.py` `2c41d66c…7387`, `oracle.py` `0397a33e…481b`, `README.md` `70ad61f9…4c2f`. The author's oracle agrees with every kind.
+- **Mapping committed before the run:** [`tests/phase12_t3.py`](../../tests/phase12_t3.py). Web Mercator lengths and areas delivered as JSON numbers are declared as `report.summary_value` numbers of the selected source feature, and buffers are checked by `geometry.metric_values` against the source segment delivered with them; those two checks are the family's targets. A selector's extra attributes and clip box have no binding. The median bias limit maps to `max_abs_median_error_m`, and a stated NAVD88-above-MLLW height to `output_datum_above_reference_m`.
+
+## 14. T3 result (one run, 2026-11-30)
+
+Report: `D:\AgentLayer-t3-run
+eport.json` (local). Product `da1017a`; mapping `7337a68`.
+
+| Family | Wrong caught | Correct accepted | False assurance | False alarm | Not covered | Bars |
+| --- | --- | --- | --- | --- | --- | --- |
+| Bathymetry | 6 / 6 | 1 / 6 | 0 | 5 | 0 | not met |
+| Web Mercator | 2 / 3 | 2 / 3 | 0 | 0 | 2 | not met |
+| CRS area of use | 4 / 4 | 4 / 4 | 0 | 0 | 0 | met |
+| Vector topology | 3 / 3 | 3 / 3 | 0 | 0 | 0 | met |
+| Spatial leakage | 3 / 3 | 3 / 3 | 0 | 0 | 0 | met |
+| Mass conservation | 3 / 3 | 3 / 3 | 0 | 0 | 0 | met |
+| SAR orbit | 4 / 4 | 4 / 4 | 0 | 0 | 0 | met |
+| Sentinel-2 baseline | 3 / 3 | 3 / 3 | 0 | 0 | 0 | met |
+| Plain | — | 0 / 4 | 0 | 0 | 1 | — |
+
+**Reading (§5): 0 false assurance and 6 of 8 families meeting their bars — prepare 0.13.0.** Every wrong bathymetry map was caught, including through the median limit added after T2.
+
+What the misses show (read after scoring; T3 is now spent):
+
+- **Bathymetry false alarms (5):** four correct maps are read with bilinear interpolation between the four surrounding cells, as their facts state, but the audit samples the containing cell; on steep slopes that alone drops agreement from the required 95 % to about 92 %. The fifth limits coverage to soundings shallower than 150 m; the audit has no depth limit on coverage. Neither sampling rule nor depth limit has a binding. Until both exist, bathymetry stays documented as experimental: its catches are reliable, its rejections of correct maps are not.
+- **Web Mercator:** two county areas name a zipped Census shapefile as the source; `report.summary_value` cannot read a `.zip`.
+- **Plain:** three reported statistics were judged `warn`, not `pass`; the reports hold other numbers no summary declares, which keeps them at review.
+
+## 15. Order
 
 1. This plan and the brief, committed before the author starts.
 2. The sealed set on its own branch, hashes recorded.
@@ -136,6 +202,6 @@ What each miss shows (read after scoring; T1 is now spent):
 4. One run, the score, the reading against §5.
 5. One branch (`geova/phase12-measurement`) and one PR.
 
-## 12. Out of scope
+## 16. Out of scope
 
 Agent runs, model calls, and any change to a check between sealing and scoring.
