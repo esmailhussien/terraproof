@@ -153,8 +153,11 @@ def test_linter_flags_all_five_rules_without_running_the_script(tmp_path, capsys
     bad = tmp_path / "bad_gis.py"
     bad.write_text(BAD_SCRIPT, encoding="utf-8")
     report = lint_paths([bad])
-    assert {f["rule_id"] for f in report["findings"]} == {"TP001", "TP002", "TP003", "TP004", "TP005"}
+    # TP003 is opt-in by default (Phase 13 found 4/4 flags were deliberate CRS label repairs).
+    assert {f["rule_id"] for f in report["findings"]} == {"TP001", "TP002", "TP004", "TP005"}
     assert report["exit_code"] == 3
+    with_tp003 = lint_paths([bad], include_rules=["TP003"])
+    assert {f["rule_id"] for f in with_tp003["findings"]} == {"TP001", "TP002", "TP003", "TP004", "TP005"}
     arabic = render_lint_markdown(report, lang="ar")
     assert "Web Mercator" in arabic and "بالديسيبل" in arabic
 

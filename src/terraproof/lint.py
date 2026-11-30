@@ -5,11 +5,22 @@ and never imported, compiled to bytecode or run. The rules are name and literal 
 finding is a prompt to review the line, not proof of a bug, and a clean scan does not show the
 code is correct.
 
+Default rules:
 - ``TP001`` (error): metric operation (buffer/area/length/distance) on EPSG:4326 or EPSG:3857 data.
 - ``TP002`` (error): continuous resampling (bilinear/cubic/average/lanczos) on categorical/QA/mask data.
-- ``TP003`` (warning): ``set_crs(..., allow_override=True)`` relabels metadata without transforming coordinates.
 - ``TP004`` (error): arithmetic ``mean`` directly on dB backscatter arrays/variables.
 - ``TP005`` (error): credential-bearing or signed URL query strings embedded in source literals.
+- ``TP006`` (error): Sentinel-2 baseline-04.00 BOA offset mismatch for an explicitly identified catalog
+  (subtracting 1000 / 0.1 on Earth Search v1 ``sentinel-2-l2a``, or omitting the offset on Planetary
+  Computer post-04.00 scenes). Silent when the catalog is unknown or ambiguous.
+- ``TP007`` (error): ``mean``/``sum`` statistics on a Sentinel-2 band read in the same file/notebook
+  without masking DN 0 / nodata.
+
+Opt-in rules (enable with ``--include-rule``):
+- ``TP003`` (warning): ``set_crs(..., allow_override=True)`` relabels metadata without transforming
+  coordinates. Removed from the default rule set after Phase 13 (4/4 flags in real public code were
+  deliberate CRS label repairs, 0% precision); even when enabled, intentional repairs (coordinate
+  bounds / +/-180 checks or a subsequent ``to_crs()``) are not flagged.
 """
 
 from __future__ import annotations
@@ -24,6 +35,10 @@ from urllib.parse import parse_qsl, urlsplit
 from terraproof._common import InputError
 
 SCHEMA_VERSION = "terraproof.lint/0.1"
+DEFAULT_RULES = frozenset({"TP001", "TP002", "TP004", "TP005", "TP006", "TP007"})
+OPT_IN_RULES = frozenset({"TP003"})
+ALL_RULES = DEFAULT_RULES | OPT_IN_RULES
+
 # Folders a directory scan never enters (environments, caches, VCS metadata, build output).
 SKIPPED_DIRS = frozenset({".git", ".hg", ".svn", ".venv", "venv", "node_modules", "__pycache__", ".pytest_cache",
                           ".mypy_cache", ".ruff_cache", ".ipynb_checkpoints", "dist", "build"})
@@ -42,12 +57,50 @@ CREDENTIAL_KEYS = frozenset({
 })
 URL_PATTERN = re.compile(r"(?:https?|s3)://[^\s\"'<>]+", flags=re.IGNORECASE)
 
+# Sentinel-2 catalog, band, and date patterns (used only for high-precision TP006 / TP007).
+_ES_V1_RE = re.compile(r"earth-search\.aws\.element84\.com/v1\b", flags=re.IGNORECASE)
+_ES_C1_L2A_RE = re.compile(r"\bsentinel-2-c1-l2a\b", flags=re.IGNORECASE)
+_PC_CATALOG_RE = re.compile(r"planetarycomputer\.microsoft\.com|planetary_computer", flags=re.IGNORECASE)
+_S2_L2A_COLLECTION_RE = re.compile(r"\bsentinel-2-l2a\b", flags=re.IGNORECASE)
+_POST04_DATE_RE = re.compile(
+    r"(?:202[3-9]-\d{2}(?:-\d{2})?|2022-(?:0[2-9]|1[0-2])(?:-\d{2})?"
+    r"|S2[ABC]_MSIL2A_202[3-9]\d{4}|S2[ABC]_MSIL2A_2022(?:0[2-9]|1[0-2])\d{2}"
+    r"|\b0[45]\.\d{2}\b)",
+    flags=re.IGNORECASE,
+)
+_OFFSET_GUARD_TOKENS = (
+    "boa_offset_applied",
+    "boa_add_offset",
+    "processing_baseline",
+    "raster:bands",
+)
+_S2_NON_REFLECTANCE_RE = re.compile(
+    r"(?:^|[^a-z0-9])(?:scl|qa|qa_pixel|mask|aot|wvp|tci|clm|cld|snw|visual|preview|thumbnail)(?:[^a-z0-9]|$)",
+    flags=re.IGNORECASE,
+)
+_S2_RASTER_FILE_RE = re.compile(
+    r"(?:(?:^|[/\\])S2[ABC]_[A-Za-z0-9_.-]+|sentinel[-_]?2|(?:^|[/\\_.-])B(?:0[1-9]|1[0-2]|8A)(?:_(?:10|20|60)m)?)\.(?:tif|tiff|jp2|img|vrt)$",
+    flags=re.IGNORECASE,
+)
+_S2_REFLECTANCE_ASSET_KEYS = frozenset({
+    "b01", "b02", "b03", "b04", "b05", "b06", "b07", "b08", "b8a", "b09", "b11", "b12",
+    "coastal", "blue", "green", "red", "rededge1", "rededge2", "rededge3", "nir", "nir08", "nir09", "swir16", "swir22",
+})
+_S2_VAR_HINTS = (
+    "b01", "b02", "b03", "b04", "b05", "b06", "b07", "b08", "b8a", "b09", "b11", "b12",
+    "red", "green", "blue", "nir", "swir", "band", "bands", "refl", "reflectance", "dn", "s2", "sentinel",
+    "cube", "stack", "data", "arr", "img", "scene", "ds", "da",
+)
+_STAT_METHODS = frozenset({"mean", "nanmean", "sum", "nansum"})
+
 RULE_MESSAGES_AR = {
     "TP001": "عملية قياس مترية على نظام إحداثيات غير مناسب (EPSG:4326 أو Web Mercator EPSG:3857)؛ أعد الإسقاط إلى نظام متري محلي أو متساوي المساحات أولاً.",
     "TP002": "إعادة تشكيل مستمرة (bilinear/cubic/average) على طبقة فئوية أو قناع سحب/جودة؛ استخدم nearest أو mode.",
     "TP003": "استخدام set_crs(..., allow_override=True) يغيّر تعريف الإحداثيات فقط دون تحويل القيم؛ استخدم to_crs() لإعادة الإسقاط.",
     "TP004": "حساب متوسط حسابي مباشر على قيم SAR بالديسيبل (dB)؛ حوّل إلى القدرة الخطية 10**(dB/10) قبل المتوسط ثم أعد التحويل إلى dB.",
     "TP005": "رابط موقّع أو يحتوي بيانات اعتماد/توكن مكتوب مباشرة داخل الكود؛ استخدم رابطاً غير موقّع ووقّعه وقت القراءة فقط.",
+    "TP006": "تعارض في تطبيق إزاحة Sentinel-2 baseline 04.00 (−1000 DN / −0.1): إما أنها طُبّقت على بيانات Earth Search v1 التي أزالت الإزاحة مسبقاً، أو أُهملت مع مشاهد Planetary Computer بعد 04.00.",
+    "TP007": "حساب إحصاء (mean/sum) على نطاق Sentinel-2 مقروء في نفس الملف دون قناع لقيم DN 0 (nodata)؛ احجب القيمة 0 أو اقرأ بـ masked=True قبل الحساب.",
 }
 
 
@@ -134,14 +187,284 @@ def _has_credential_url(text: str) -> bool:
     return False
 
 
+def _normalise_rules(include_rules: set[str] | list[str] | tuple[str, ...] | None) -> frozenset[str]:
+    if not include_rules:
+        return DEFAULT_RULES
+    requested = {str(r).strip().upper() for r in include_rules if str(r).strip()}
+    unknown = sorted(requested - ALL_RULES)
+    if unknown:
+        raise InputError(f"unknown lint rule(s): {', '.join(unknown)}; known: {', '.join(sorted(ALL_RULES))}")
+    return DEFAULT_RULES | frozenset(requested)
+
+
+def _numeric_value(node: ast.AST) -> float | None:
+    if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)) and not isinstance(node.value, bool):
+        return float(node.value)
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.USub, ast.UAdd)):
+        inner = _numeric_value(node.operand)
+        if inner is not None:
+            return -inner if isinstance(node.op, ast.USub) else inner
+    return None
+
+
+def _is_close(value: float | None, target: float, tol: float = 1e-9) -> bool:
+    return value is not None and abs(value - target) <= tol * max(1.0, abs(target))
+
+
+def _has_true_kwarg(call: ast.Call, names: tuple[str, ...]) -> bool:
+    for kw in call.keywords:
+        if kw.arg in names and isinstance(kw.value, ast.Constant) and kw.value.value is True:
+            return True
+    return False
+
+
+def _is_s2_reflectance_path(text: str) -> bool:
+    if not text or _S2_NON_REFLECTANCE_RE.search(text):
+        return False
+    return bool(_S2_RASTER_FILE_RE.search(text))
+
+
+def _is_s2_scale_binop(node: ast.BinOp) -> bool:
+    if isinstance(node.op, ast.Div):
+        return _is_close(_numeric_value(node.right), 10000.0)
+    if isinstance(node.op, ast.Mult):
+        return _is_close(_numeric_value(node.right), 0.0001) or _is_close(_numeric_value(node.left), 0.0001)
+    return False
+
+
+def _is_offset_binop(node: ast.BinOp, magnitude: float) -> bool:
+    if isinstance(node.op, ast.Sub):
+        return _is_close(_numeric_value(node.right), magnitude)
+    if isinstance(node.op, ast.Add):
+        return _is_close(_numeric_value(node.right), -magnitude) or _is_close(_numeric_value(node.left), -magnitude)
+    return False
+
+
+def _is_offset_augassign(node: ast.AugAssign, magnitude: float) -> bool:
+    if isinstance(node.op, ast.Sub):
+        return _is_close(_numeric_value(node.value), magnitude)
+    if isinstance(node.op, ast.Add):
+        return _is_close(_numeric_value(node.value), -magnitude)
+    return False
+
+
+def _is_scale_augassign(node: ast.AugAssign) -> bool:
+    if isinstance(node.op, ast.Div):
+        return _is_close(_numeric_value(node.value), 10000.0)
+    if isinstance(node.op, ast.Mult):
+        return _is_close(_numeric_value(node.value), 0.0001)
+    return False
+
+
+def _expr_has_s2_scale(node: ast.AST) -> bool:
+    return any(isinstance(sub, ast.BinOp) and _is_s2_scale_binop(sub) for sub in ast.walk(node))
+
+
+def _expr_has_s2_hint(node: ast.AST, tracked_vars: set[str]) -> bool:
+    for sub in ast.walk(node):
+        if isinstance(sub, ast.Name):
+            if sub.id in tracked_vars:
+                return True
+            if _has_hint([sub.id.lower()], _S2_VAR_HINTS):
+                return True
+        elif isinstance(sub, ast.Constant) and isinstance(sub.value, str):
+            low = sub.value.lower()
+            if low in _S2_REFLECTANCE_ASSET_KEYS or _is_s2_reflectance_path(sub.value):
+                return True
+    return False
+
+
+def _is_plain_index(slice_node: ast.AST) -> bool:
+    """True for numeric/slice/ellipsis/string-band indexing (e.g. arr[0], arr[:, :]), False for boolean masks."""
+    if isinstance(slice_node, (ast.Slice, ast.Constant)):
+        return True
+    if isinstance(slice_node, ast.UnaryOp) and isinstance(slice_node.op, (ast.UAdd, ast.USub)):
+        return isinstance(slice_node.operand, ast.Constant)
+    if isinstance(slice_node, ast.Tuple):
+        return all(_is_plain_index(elt) for elt in slice_node.elts)
+    return False
+
+
+def _expr_masks_nodata(node: ast.AST) -> bool:
+    """Return True if *node* applies masking or zero/nodata filtering."""
+    for sub in ast.walk(node):
+        if isinstance(sub, ast.Call):
+            func = sub.func
+            attr = func.attr if isinstance(func, ast.Attribute) else (func.id if isinstance(func, ast.Name) else "")
+            if attr in (
+                "where", "masked_equal", "masked_values", "masked_where", "masked_less_equal",
+                "masked_less", "masked_invalid", "masked_inside", "masked_outside", "mask", "notnull", "dropna",
+            ):
+                return True
+            if attr == "array" and any(kw.arg == "mask" for kw in sub.keywords):
+                return True
+            if attr in ("read", "open_rasterio") and _has_true_kwarg(sub, ("masked", "mask_and_scale")):
+                return True
+        elif isinstance(sub, ast.Subscript) and not _is_plain_index(sub.slice):
+            return True
+    return False
+
+
+def _is_boolean_expr(node: ast.AST) -> bool:
+    if isinstance(node, (ast.Compare, ast.BoolOp)):
+        return True
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.Not, ast.Invert)):
+        return True
+    return False
+
+
+def _is_s2_open_arg(node: ast.AST, s2_path_vars: set[str], has_s2_context: bool) -> bool:
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return _is_s2_reflectance_path(node.value)
+    if isinstance(node, ast.Name):
+        return node.id in s2_path_vars
+    if isinstance(node, ast.Call):
+        # Path("S2A_B04.tif") / os.path.join(...) / str(...)
+        if any(_is_s2_open_arg(arg, s2_path_vars, has_s2_context) for arg in node.args):
+            return True
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
+        # base_dir / "S2A_B04.tif"
+        return _is_s2_open_arg(node.right, s2_path_vars, has_s2_context) or _is_s2_open_arg(
+            node.left, s2_path_vars, has_s2_context
+        )
+    if isinstance(node, ast.JoinedStr):
+        joined = "".join(v.value for v in node.values if isinstance(v, ast.Constant) and isinstance(v.value, str))
+        if _is_s2_reflectance_path(joined):
+            return True
+    # STAC item.assets["B04"].href when the file/notebook references Sentinel-2.
+    if has_s2_context and isinstance(node, ast.Attribute) and node.attr == "href":
+        if isinstance(node.value, ast.Subscript) and isinstance(node.value.slice, ast.Constant):
+            key = str(node.value.slice.value).strip().lower()
+            if key in _S2_REFLECTANCE_ASSET_KEYS and not _S2_NON_REFLECTANCE_RE.search(key):
+                return True
+    return False
+
+
+def _collect_doc_context(parsed_cells: list[tuple[int, ast.AST]]) -> dict[str, Any]:
+    """Single pre-pass across a script or all code cells of a notebook to collect catalog and repair context."""
+    has_es_v1_url = False
+    has_es_c1_l2a = False
+    has_pc_marker = False
+    has_s2_l2a_collection = False
+    has_s2_any = False
+    has_post04_evidence = False
+    has_offset_guard = False
+    has_offset_arith = False
+    has_auto_rescale = False
+    has_bounds_repair_check = False
+    to_crs_max_pos: dict[str, tuple[int, int]] = {}
+
+    for cell_idx, tree in parsed_cells:
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                text = node.value
+                low = text.lower()
+                if _ES_V1_RE.search(text):
+                    has_es_v1_url = True
+                if _ES_C1_L2A_RE.search(text):
+                    has_es_c1_l2a = True
+                if _PC_CATALOG_RE.search(text):
+                    has_pc_marker = True
+                if _S2_L2A_COLLECTION_RE.search(text):
+                    has_s2_l2a_collection = True
+                    has_s2_any = True
+                if "sentinel-2" in low or "sentinel_2" in low or re.search(r"\bs2[abc]_", low):
+                    has_s2_any = True
+                if _POST04_DATE_RE.search(text):
+                    has_post04_evidence = True
+                if any(tok in low for tok in _OFFSET_GUARD_TOKENS):
+                    has_offset_guard = True
+            elif isinstance(node, (ast.Import, ast.ImportFrom)):
+                mod = (node.module or "").lower() if isinstance(node, ast.ImportFrom) else ""
+                names = [alias.name.lower() for alias in node.names]
+                if "planetary_computer" in mod or any("planetary_computer" in n for n in names):
+                    has_pc_marker = True
+                if "odc" in mod or any(n == "odc" or n.startswith("odc.") for n in names):
+                    has_auto_rescale = True
+            elif isinstance(node, ast.Name):
+                low = node.id.lower()
+                if "planetary_computer" in low:
+                    has_pc_marker = True
+                if any(tok in low for tok in _OFFSET_GUARD_TOKENS) or low in ("boa_offset", "add_offset", "offset"):
+                    if any(tok in low for tok in _OFFSET_GUARD_TOKENS):
+                        has_offset_guard = True
+                    else:
+                        has_offset_arith = True
+            elif isinstance(node, ast.Attribute):
+                if node.attr in ("total_bounds", "bounds"):
+                    has_bounds_repair_check = True
+                if node.attr == "sign" and isinstance(node.value, ast.Name) and node.value.id.lower() in (
+                    "pc", "planetary_computer"
+                ):
+                    has_pc_marker = True
+            elif isinstance(node, ast.Compare):
+                nums = [_numeric_value(c) for c in (node.left, *node.comparators)]
+                if any(v is not None and abs(v) in (90.0, 180.0) for v in nums):
+                    has_bounds_repair_check = True
+            elif isinstance(node, ast.Call):
+                if _has_true_kwarg(node, ("rescale", "mask_and_scale")):
+                    has_auto_rescale = True
+                if isinstance(node.func, ast.Attribute) and node.func.attr == "to_crs":
+                    var = _name_of(node.func.value)
+                    if var:
+                        pos = (cell_idx, getattr(node, "lineno", 0))
+                        if pos > to_crs_max_pos.get(var, (-1, -1)):
+                            to_crs_max_pos[var] = pos
+            elif isinstance(node, ast.BinOp):
+                if _is_offset_binop(node, 1000.0) or _is_offset_binop(node, 0.1):
+                    has_offset_arith = True
+            elif isinstance(node, ast.AugAssign):
+                if _is_offset_augassign(node, 1000.0) or _is_offset_augassign(node, 0.1):
+                    has_offset_arith = True
+
+    es_v1_harmonised = has_es_v1_url and not has_es_c1_l2a
+    pc_s2 = has_pc_marker and has_s2_l2a_collection
+    if es_v1_harmonised and not pc_s2:
+        catalog: str | None = "earth-search-v1"
+    elif pc_s2 and not es_v1_harmonised:
+        catalog = "planetary-computer"
+    else:
+        catalog = None
+
+    return {
+        "catalog": catalog,
+        "has_s2_context": has_s2_any or catalog is not None,
+        "has_post04_evidence": has_post04_evidence,
+        "has_offset_guard": has_offset_guard,
+        "has_pc_offset_handling": has_offset_guard or has_offset_arith or has_auto_rescale,
+        "has_bounds_repair_check": has_bounds_repair_check,
+        "to_crs_max_pos": to_crs_max_pos,
+    }
+
+
 class _GeoVisitor(ast.NodeVisitor):
-    def __init__(self, path: str, *, cell: int | None = None) -> None:
+    def __init__(
+        self,
+        path: str,
+        *,
+        cell: int | None = None,
+        enabled_rules: frozenset[str] = DEFAULT_RULES,
+        doc_context: dict[str, Any] | None = None,
+    ) -> None:
         self.path = path
         self.cell = cell
+        self.enabled_rules = enabled_rules
+        self.doc_context = doc_context or {}
         self.findings: list[dict[str, Any]] = []
+        self._seen_keys: set[tuple[str, int | None, int]] = set()
         self.unsafe_crs_vars: dict[str, str] = {}
+        self.s2_path_vars: set[str] = set()
+        self.s2_handles: set[str] = set()
+        self.unmasked_s2_vars: set[str] = set()
+        self.s2_scaled_vars: set[str] = set()
 
     def _add(self, rule_id: str, severity: str, lineno: int, message: str) -> None:
+        if rule_id not in self.enabled_rules:
+            return
+        dedup_key = (rule_id, self.cell, lineno)
+        if dedup_key in self._seen_keys:
+            return
+        self._seen_keys.add(dedup_key)
         finding: dict[str, Any] = {
             "rule_id": rule_id,
             "severity": severity,
@@ -174,10 +497,207 @@ class _GeoVisitor(ast.NodeVisitor):
             if crs_val in UNSAFE_METRIC_CRS:
                 self.unsafe_crs_vars[target_name] = crs_val.upper()
 
+    def _is_s2_raster_open_call(self, call: ast.Call) -> tuple[bool, bool]:
+        """Return (is_s2_open, is_masked_read) for rasterio.open / rioxarray.open_rasterio."""
+        func = call.func
+        attr = func.attr if isinstance(func, ast.Attribute) else (func.id if isinstance(func, ast.Name) else "")
+        has_s2_ctx = bool(self.doc_context.get("has_s2_context"))
+        if attr == "open" and isinstance(func, ast.Attribute):
+            mod = func.value.id.lower() if isinstance(func.value, ast.Name) else ""
+            if mod in ("rasterio", "rio") and call.args and _is_s2_open_arg(call.args[0], self.s2_path_vars, has_s2_ctx):
+                return True, False
+        if attr == "open_rasterio" and call.args and _is_s2_open_arg(call.args[0], self.s2_path_vars, has_s2_ctx):
+            return True, _has_true_kwarg(call, ("masked", "mask_and_scale"))
+        return False, False
+
+    def _is_unmasked_s2_read(self, value: ast.AST) -> bool:
+        if isinstance(value, ast.Attribute) and value.attr in ("values", "data"):
+            return self._is_unmasked_s2_read(value.value)
+        if isinstance(value, ast.Subscript) and _is_plain_index(value.slice):
+            return self._is_unmasked_s2_read(value.value)
+        if isinstance(value, ast.Call):
+            is_open, is_masked = self._is_s2_raster_open_call(value)
+            if is_open:
+                func = value.func
+                attr = func.attr if isinstance(func, ast.Attribute) else (func.id if isinstance(func, ast.Name) else "")
+                if attr == "open_rasterio":
+                    return not is_masked
+                return False
+            if isinstance(value.func, ast.Attribute):
+                attr = value.func.attr
+                if attr == "read":
+                    if _has_true_kwarg(value, ("masked",)):
+                        return False
+                    recv = value.func.value
+                    if isinstance(recv, ast.Name) and recv.id in self.s2_handles:
+                        return True
+                    if isinstance(recv, ast.Call):
+                        opened, _ = self._is_s2_raster_open_call(recv)
+                        if opened:
+                            return True
+                if attr in ("astype", "squeeze", "copy", "to_numpy", "compute", "load", "isel", "sel"):
+                    return self._is_unmasked_s2_read(value.func.value)
+                if attr in ("array", "asarray", "float32", "float64") and value.args and not any(
+                    kw.arg == "mask" for kw in value.keywords
+                ):
+                    return self._is_unmasked_s2_read(value.args[0])
+        return False
+
+    def _references_unmasked_s2(self, node: ast.AST) -> bool:
+        if not self.unmasked_s2_vars or _is_boolean_expr(node) or _expr_masks_nodata(node):
+            return False
+        for sub in ast.walk(node):
+            if isinstance(sub, ast.Name) and sub.id in self.unmasked_s2_vars:
+                return True
+        return False
+
+    def _update_s2_var_tracking(self, target_name: str, value: ast.AST) -> None:
+        has_s2_ctx = bool(self.doc_context.get("has_s2_context"))
+        if _is_s2_open_arg(value, self.s2_path_vars, has_s2_ctx):
+            self.s2_path_vars.add(target_name)
+        else:
+            self.s2_path_vars.discard(target_name)
+
+        if isinstance(value, ast.Call):
+            is_open, _ = self._is_s2_raster_open_call(value)
+            func = value.func
+            attr = func.attr if isinstance(func, ast.Attribute) else (func.id if isinstance(func, ast.Name) else "")
+            if is_open and attr == "open":
+                self.s2_handles.add(target_name)
+                return
+
+        if _expr_has_s2_scale(value):
+            self.s2_scaled_vars.add(target_name)
+
+        if self._is_unmasked_s2_read(value):
+            self.unmasked_s2_vars.add(target_name)
+        elif _expr_masks_nodata(value):
+            self.unmasked_s2_vars.discard(target_name)
+        elif self._references_unmasked_s2(value):
+            self.unmasked_s2_vars.add(target_name)
+        else:
+            self.unmasked_s2_vars.discard(target_name)
+
+    def _tp003_is_deliberate_repair(self, call: ast.Call, assigned_target: str | None = None) -> bool:
+        if self.doc_context.get("has_bounds_repair_check"):
+            return True
+        to_crs_max_pos = self.doc_context.get("to_crs_max_pos") or {}
+        cur_pos = (self.cell or 0, getattr(call, "lineno", 0))
+        if assigned_target and to_crs_max_pos.get(assigned_target, (-1, -1)) > cur_pos:
+            return True
+        if isinstance(call.func, ast.Attribute):
+            recv_var = _name_of(call.func.value)
+            if recv_var and to_crs_max_pos.get(recv_var, (-1, -1)) > cur_pos:
+                return True
+        return False
+
+    def visit_With(self, node: ast.With) -> None:
+        for item in node.items:
+            if isinstance(item.context_expr, ast.Call) and isinstance(item.optional_vars, ast.Name):
+                is_open, _ = self._is_s2_raster_open_call(item.context_expr)
+                if is_open:
+                    self.s2_handles.add(item.optional_vars.id)
+        self.generic_visit(node)
+
     def visit_Assign(self, node: ast.Assign) -> None:
+        assigned_name: str | None = None
         for target in node.targets:
             if isinstance(target, ast.Name):
+                assigned_name = target.id
                 self._record_crs_assignment(target.id, node.value)
+                self._update_s2_var_tracking(target.id, node.value)
+            elif isinstance(target, ast.Subscript) and not _is_plain_index(target.slice):
+                # In-place masking such as b04[b04 == 0] = np.nan or b04[mask] = np.nan
+                base = _name_of(target.value)
+                if base:
+                    self.unmasked_s2_vars.discard(base)
+        # Check TP003 with awareness of assigned target variable when needed.
+        if (
+            isinstance(node.value, ast.Call)
+            and isinstance(node.value.func, ast.Attribute)
+            and node.value.func.attr == "set_crs"
+            and assigned_name is not None
+        ):
+            self._check_tp003(node.value, assigned_target=assigned_name)
+            # Visit children except re-triggering TP003 on the same line (dedup guards it anyway).
+        self.generic_visit(node)
+
+    def visit_AugAssign(self, node: ast.AugAssign) -> None:
+        catalog = self.doc_context.get("catalog")
+        if catalog == "earth-search-v1" and not self.doc_context.get("has_offset_guard"):
+            tracked = self.unmasked_s2_vars | self.s2_scaled_vars
+            if _is_offset_augassign(node, 1000.0) and _expr_has_s2_hint(node.target, tracked):
+                self._add(
+                    "TP006",
+                    "error",
+                    node.lineno,
+                    "Subtracting 1000 DN BOA offset on Earth Search v1 sentinel-2-l2a data, whose pixels "
+                    "already have earthsearch:boa_offset_applied=true (double offset shift of -0.1 reflectance).",
+                )
+            elif _is_offset_augassign(node, 0.1) and (
+                (isinstance(node.target, ast.Name) and node.target.id in tracked)
+            ):
+                self._add(
+                    "TP006",
+                    "error",
+                    node.lineno,
+                    "Subtracting 0.1 reflectance BOA offset on Earth Search v1 sentinel-2-l2a data, whose pixels "
+                    "already have earthsearch:boa_offset_applied=true (double offset shift of -0.1 reflectance).",
+                )
+        elif (
+            catalog == "planetary-computer"
+            and self.doc_context.get("has_post04_evidence")
+            and not self.doc_context.get("has_pc_offset_handling")
+            and _is_scale_augassign(node)
+            and _expr_has_s2_hint(node.target, self.unmasked_s2_vars | self.s2_scaled_vars)
+        ):
+            self._add(
+                "TP006",
+                "error",
+                node.lineno,
+                "Scaling Planetary Computer post-04.00 sentinel-2-l2a DN without subtracting the -1000 DN "
+                "(-0.1 reflectance) baseline-04.00 BOA offset.",
+            )
+        self.generic_visit(node)
+
+    def visit_BinOp(self, node: ast.BinOp) -> None:
+        catalog = self.doc_context.get("catalog")
+        tracked = self.unmasked_s2_vars | self.s2_scaled_vars
+        if catalog == "earth-search-v1" and not self.doc_context.get("has_offset_guard"):
+            if _is_offset_binop(node, 1000.0) and _expr_has_s2_hint(node.left, tracked):
+                self._add(
+                    "TP006",
+                    "error",
+                    node.lineno,
+                    "Subtracting 1000 DN BOA offset on Earth Search v1 sentinel-2-l2a data, whose pixels "
+                    "already have earthsearch:boa_offset_applied=true (double offset shift of -0.1 reflectance).",
+                )
+            elif _is_offset_binop(node, 0.1) and (
+                _expr_has_s2_scale(node.left)
+                or (isinstance(node.left, ast.Name) and node.left.id in tracked)
+            ):
+                self._add(
+                    "TP006",
+                    "error",
+                    node.lineno,
+                    "Subtracting 0.1 reflectance BOA offset on Earth Search v1 sentinel-2-l2a data, whose pixels "
+                    "already have earthsearch:boa_offset_applied=true (double offset shift of -0.1 reflectance).",
+                )
+        elif (
+            catalog == "planetary-computer"
+            and self.doc_context.get("has_post04_evidence")
+            and not self.doc_context.get("has_pc_offset_handling")
+            and _is_s2_scale_binop(node)
+        ):
+            operand = node.left if isinstance(node.op, ast.Div) or _is_close(_numeric_value(node.right), 0.0001) else node.right
+            if _expr_has_s2_hint(operand, tracked):
+                self._add(
+                    "TP006",
+                    "error",
+                    node.lineno,
+                    "Scaling Planetary Computer post-04.00 sentinel-2-l2a DN without subtracting the -1000 DN "
+                    "(-0.1 reflectance) baseline-04.00 BOA offset.",
+                )
         self.generic_visit(node)
 
     def visit_Attribute(self, node: ast.Attribute) -> None:
@@ -194,10 +714,34 @@ class _GeoVisitor(ast.NodeVisitor):
                 )
         self.generic_visit(node)
 
+    def _check_tp003(self, node: ast.Call, *, assigned_target: str | None = None, chained_to_crs: bool = False) -> None:
+        if "TP003" not in self.enabled_rules:
+            return
+        for kw in node.keywords:
+            if kw.arg == "allow_override" and isinstance(kw.value, ast.Constant) and kw.value.value is True:
+                if chained_to_crs or self._tp003_is_deliberate_repair(node, assigned_target=assigned_target):
+                    return
+                self._add(
+                    "TP003",
+                    "warning",
+                    node.lineno,
+                    "set_crs(..., allow_override=True) relabels CRS metadata without transforming coordinates; "
+                    "use to_crs() to reproject.",
+                )
+
     def visit_Call(self, node: ast.Call) -> None:
         func = node.func
         if isinstance(func, ast.Attribute):
             method = func.attr
+
+            # Suppress TP003 when set_crs(..., allow_override=True) is immediately chained into .to_crs(...)
+            if (
+                method == "to_crs"
+                and isinstance(func.value, ast.Call)
+                and isinstance(func.value.func, ast.Attribute)
+                and func.value.func.attr == "set_crs"
+            ):
+                self._seen_keys.add(("TP003", self.cell, func.value.lineno))
 
             # TP001: metric method on unsafe CRS var or chained .to_crs(3857/4326).buffer(...)
             if method in METRIC_METHODS:
@@ -226,17 +770,9 @@ class _GeoVisitor(ast.NodeVisitor):
                             "reproject to a local projected or equal-area CRS first.",
                         )
 
-            # TP003: set_crs(..., allow_override=True)
+            # TP003 (opt-in): set_crs(..., allow_override=True)
             if method == "set_crs":
-                for kw in node.keywords:
-                    if kw.arg == "allow_override" and isinstance(kw.value, ast.Constant) and kw.value.value is True:
-                        self._add(
-                            "TP003",
-                            "warning",
-                            node.lineno,
-                            "set_crs(..., allow_override=True) relabels CRS metadata without transforming coordinates; "
-                            "use to_crs() to reproject.",
-                        )
+                self._check_tp003(node)
 
             # TP004: arithmetic mean directly on dB SAR variables
             if method in ("mean", "nanmean"):
@@ -253,6 +789,26 @@ class _GeoVisitor(ast.NodeVisitor):
                         node.lineno,
                         f"Arithmetic '.{method}()' called directly on decibel SAR data; convert to linear power "
                         "(10**(dB/10)), average, then convert back to dB.",
+                    )
+
+            # TP007: mean/sum statistics on an unmasked Sentinel-2 band read in the same file/notebook
+            if method in _STAT_METHODS and not any(kw.arg == "where" for kw in node.keywords):
+                if (
+                    isinstance(func.value, ast.Name)
+                    and func.value.id in ("np", "numpy", "xr", "xarray", "da")
+                    and func.value.id not in self.unmasked_s2_vars
+                    and node.args
+                ):
+                    target_expr = node.args[0]
+                else:
+                    target_expr = func.value
+                if target_expr is not None and self._references_unmasked_s2(target_expr):
+                    self._add(
+                        "TP007",
+                        "error",
+                        node.lineno,
+                        f"Statistic '.{method}()' called on a Sentinel-2 band read without masking DN 0 (nodata); "
+                        "read with masked=True or mask DN 0 / nodata before computing statistics.",
                     )
 
         # TP002: continuous resampling on categorical/QA/mask data
@@ -401,26 +957,40 @@ def _sanitise_notebook_cell(source: str) -> str | None:
     return "\n".join(cleaned) + ("\n" if source.endswith("\n") else "")
 
 
-def lint_source(source: str, path: str = "<string>") -> list[dict[str, Any]]:
+def lint_source(
+    source: str,
+    path: str = "<string>",
+    *,
+    include_rules: set[str] | list[str] | tuple[str, ...] | None = None,
+) -> list[dict[str, Any]]:
     """Lint Python source text and return sorted findings."""
+    enabled = _normalise_rules(include_rules)
     try:
         tree = ast.parse(source, filename=path)
     except SyntaxError as exc:
         raise InputError(f"cannot parse {path}: {exc}") from exc
-    visitor = _GeoVisitor(path)
+    doc_context = _collect_doc_context([(0, tree)])
+    visitor = _GeoVisitor(path, enabled_rules=enabled, doc_context=doc_context)
     visitor.visit(tree)
     return sorted(visitor.findings, key=lambda item: (item["path"], item["line"], item["rule_id"], item["message"]))
 
 
-def lint_notebook(source: str | dict[str, Any], path: str = "<notebook>") -> dict[str, Any]:
+def lint_notebook(
+    source: str | dict[str, Any],
+    path: str = "<notebook>",
+    *,
+    include_rules: set[str] | list[str] | tuple[str, ...] | None = None,
+) -> dict[str, Any]:
     """Lint code cells of a Jupyter notebook (.ipynb) in order without executing any code.
 
     Returns ``{"findings": [...], "cells_skipped": [...]}``.
     ``cell`` is the 1-based index in ``notebook["cells"]`` and ``line`` is the 1-based line
     number inside that cell; findings also include ``location`` formatted as ``cell N, line M``.
     A code cell that fails to parse is recorded in ``cells_skipped`` (with cell number and reason)
-    and linting continues with the remaining cells. CRS variable assignments carry across cells.
+    and linting continues with the remaining cells. CRS, catalog, and Sentinel-2 variable state
+    carries across cells.
     """
+    enabled = _normalise_rules(include_rules)
     if isinstance(source, str):
         try:
             doc = json.loads(source)
@@ -431,7 +1001,7 @@ def lint_notebook(source: str | dict[str, Any], path: str = "<notebook>") -> dic
     if not isinstance(doc, dict) or not isinstance(doc.get("cells"), list):
         raise InputError(f"invalid notebook structure (expected JSON object with 'cells' list): {path}")
 
-    visitor = _GeoVisitor(path)
+    parsed_cells: list[tuple[int, ast.AST]] = []
     cells_skipped: list[dict[str, Any]] = []
     for cell_no, cell in enumerate(doc["cells"], start=1):
         if not isinstance(cell, dict) or cell.get("cell_type") != "code":
@@ -456,6 +1026,11 @@ def lint_notebook(source: str | dict[str, Any], path: str = "<notebook>") -> dic
         except SyntaxError as exc:
             cells_skipped.append({"cell": cell_no, "reason": f"SyntaxError: {exc.msg} (line {exc.lineno})"})
             continue
+        parsed_cells.append((cell_no, tree))
+
+    doc_context = _collect_doc_context(parsed_cells)
+    visitor = _GeoVisitor(path, enabled_rules=enabled, doc_context=doc_context)
+    for cell_no, tree in parsed_cells:
         visitor.cell = cell_no
         visitor.visit(tree)
 
@@ -466,8 +1041,13 @@ def lint_notebook(source: str | dict[str, Any], path: str = "<notebook>") -> dic
     return {"findings": findings, "cells_skipped": cells_skipped}
 
 
-def lint_paths(paths: list[str | Path]) -> dict[str, Any]:
+def lint_paths(
+    paths: list[str | Path],
+    *,
+    include_rules: set[str] | list[str] | tuple[str, ...] | None = None,
+) -> dict[str, Any]:
     """Lint one or more Python scripts, Jupyter notebooks (.ipynb), or directories recursively."""
+    enabled = _normalise_rules(include_rules)
     files: list[Path] = []
     for raw in paths:
         p = Path(raw)
@@ -492,12 +1072,12 @@ def lint_paths(paths: list[str | Path]) -> dict[str, Any]:
         except (OSError, UnicodeDecodeError) as exc:
             raise InputError(f"cannot read {file_path} as UTF-8 text: {exc}") from exc
         if file_path.suffix.lower() == ".ipynb":
-            nb_res = lint_notebook(text, path=str(file_path))
+            nb_res = lint_notebook(text, path=str(file_path), include_rules=enabled)
             findings.extend(nb_res["findings"])
             for skipped in nb_res["cells_skipped"]:
                 cells_skipped.append({"path": str(file_path), **skipped})
         else:
-            findings.extend(lint_source(text, path=str(file_path)))
+            findings.extend(lint_source(text, path=str(file_path), include_rules=enabled))
 
     errors = sum(1 for f in findings if f["severity"] == "error")
     warnings = sum(1 for f in findings if f["severity"] == "warning")
