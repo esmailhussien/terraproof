@@ -20,10 +20,16 @@ python -m terraproof check outputs/depth.tif --bathymetry bathymetry.json --form
     "vertical": {"datum": "EPSG:3855", "unit": "m", "positive": "down"}
   },
   "depth_breaks_m": [5, 10, 15, 20],
+  "sampling": "bilinear",
+  "coverage_max_depth_m": 150,
+  "tvu_formula": "quadrature",
   "limits": {
     "max_rmse_m": 1.2,
     "max_abs_bias_m": 0.5,
     "max_abs_median_error_m": 0.3,
+    "max_p90_abs_error_m": 1.5,
+    "max_band_rmse_m": 1.8,
+    "max_band_abs_bias_m": 0.7,
     "min_coverage": 0.6,
     "min_band_coverage": 0.3,
     "max_abs_error_m": 0.25,
@@ -74,23 +80,32 @@ Supplying a manifest requires it to cover the audit file and all supplied operan
   ```json
   "vertical": {"datum": "MLLW", "unit": "m", "positive": "down", "output_datum_above_reference_m": 0.58}
   ```
-- **Agreement.** Points are transformed horizontally onto the raster grid. Terraproof samples the
-  containing pixel, applies band scale and offset, and uses the median reference depth when several
-  valid measurements occupy one cell. Errors are prediction minus reference. The JSON report contains
+- **Agreement.** Points are transformed horizontally onto the raster grid. By default (`"sampling": "nearest"`),
+  Terraproof samples the containing pixel, applies band scale and offset, and uses the median reference depth
+  when several valid measurements occupy one cell. Declare `"sampling": "bilinear"` to evaluate each valid
+  reference point at its exact continuous raster position using bilinear interpolation across the four
+  surrounding pixel centres (any contributing NoData neighbour leaves the point unmatched rather than
+  extrapolating across NoData). Errors are prediction minus reference. The JSON report contains
   MAE, RMSE, bias (mean error), median error and the 90th percentile absolute error overall and by
-  depth band (the bands are in the coverage evidence). `max_rmse_m`, `max_abs_bias_m` and
-  `max_abs_median_error_m` fail the check when the overall RMSE, |bias| or |median error| exceeds them.
+  depth band (the bands are in the coverage evidence). `max_rmse_m`, `max_abs_bias_m`,
+  `max_abs_median_error_m`, `max_p90_abs_error_m`, `max_band_rmse_m` and `max_band_abs_bias_m` fail
+  the check when overall RMSE, |bias|, |median error|, P90 absolute error, or any populated depth band's
+  RMSE or |bias| exceeds them.
   The median resists outliers and exposes a constant offset, such as a map on the wrong vertical datum,
   that a wide per-point tolerance below would accept at every cell.
   The optional per-point vertical accuracy rule, as in IHO S-44 total vertical uncertainty, takes
-  `max_abs_error_m` (a) and `max_error_depth_fraction` (b): a matched cell agrees when
-  |error| <= a + b x depth, with its median reference depth. S-44 itself combines the two terms as
-  sqrt(a² + (b x depth)²), which allows less; declare a and b for the rule you mean to apply.
-  `vertical_accuracy` in the agreement evidence gives the share of matched cells that agree, overall and
+  `max_abs_error_m` (a) and `max_error_depth_fraction` (b): by default (`"tvu_formula": "linear"`),
+  a matched observation agrees when `|error| <= a + b x depth`. Declare `"tvu_formula": "quadrature"`
+  to enforce the stricter IHO S-44 formula `|error| <= sqrt(a^2 + (b x depth)^2)`.
+  `vertical_accuracy` in the agreement evidence gives the share that agree, overall and
   by depth band, and `min_within_fraction` (which needs a or b) fails the check below that share.
-- **Coverage.** Every cell represented by a valid reference depth counts, including cells outside the
-  raster and cells with NoData. A negative depth is a drying sounding above the datum: it counts, falls in
-  the first depth band, and gets only the depth-independent part `a` of the accuracy rule. Records without
+- **Coverage.** Every cell (or point under `"sampling": "bilinear"`) represented by a valid reference depth
+  counts, including those outside the raster and cells with NoData. Declare optional `coverage_max_depth_m`
+  (and/or `coverage_min_depth_m`) to restrict the coverage denominator and depth bands to reference soundings
+  within that depth range (for example, `coverage_max_depth_m: 150` for shallow-water coverage limits);
+  excluded deeper/shallower reference records are reported in the evidence, while `bathymetry.reference_agreement`
+  still grades every matched prediction the raster delivers. A negative depth is a drying sounding above the
+  datum: it counts, falls in the first depth band, and gets only the depth-independent part `a` of the accuracy rule. Records without
   a usable location or a finite depth are counted separately. Depth intervals are lower-inclusive and
   upper-exclusive with a final open-ended band. Optional coverage
   masks must share the horizontal grid and use `1` for included and `0` or NoData for excluded.

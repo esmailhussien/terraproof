@@ -7,11 +7,11 @@
     },
     "bathymetry.reference_agreement": {
       "family": "bathymetry",
-      "description": "Depth raster samples are compared with held-out point depths and declared error limits, including an optional per-point a + b x depth vertical accuracy share overall and by depth band."
+      "description": "Depth raster samples (nearest pixel or bilinear interpolation) are compared with held-out point depths and declared error limits, including optional median, p90, per-band, and per-point linear or IHO S-44 quadrature vertical accuracy limits."
     },
     "bathymetry.coverage": {
       "family": "bathymetry",
-      "description": "Coverage and errors by reference depth band include cells without a prediction in the coverage denominator."
+      "description": "Coverage and errors by reference depth band (optionally scoped by coverage_min_depth_m / coverage_max_depth_m) include cells without a prediction in the coverage denominator."
     },
     "bathymetry.holdout_independence": {
       "family": "bathymetry",

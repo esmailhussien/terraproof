@@ -15,7 +15,7 @@ import pyogrio.raw
 import pyproj
 import shapely
 
-from terraproof._common import is_web_mercator
+from terraproof._common import is_web_mercator, resolve_vector_source
 from terraproof.checks.base import FAIL, NOT_RUN, PASS, WARN, result
 
 CHECK_ID = "geoai.spatial_leakage"
@@ -32,7 +32,8 @@ def _read(dataset: dict) -> tuple[list[int], list, pyproj.CRS]:
         raise ValueError(f"{dataset.get('path')} is not a vector dataset")
     if dataset.get("crs") is None:
         raise ValueError(f"no CRS defined for {dataset['path']}")
-    _meta, _fids, raw, _fields = pyogrio.raw.read(dataset["path"], layer=dataset.get("layer"), columns=[])
+    source, source_layer = resolve_vector_source(dataset["path"], dataset.get("layer"))
+    _meta, _fids, raw, _fields = pyogrio.raw.read(source, layer=source_layer, columns=[])
     geoms = shapely.from_wkb(raw) if raw is not None else []
     indices = [i for i, g in enumerate(geoms) if g is not None and not shapely.is_empty(g)]
     return indices, [geoms[i] for i in indices], pyproj.CRS.from_wkt(dataset["crs"]["wkt"])

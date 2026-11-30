@@ -12,7 +12,7 @@ from terraproof.inspect.vector import inspect_vector
 
 __all__ = ["inspect_dataset", "inspect_raster", "inspect_stac_item", "inspect_vector"]
 
-VECTOR_SUFFIXES = frozenset({".gpkg", ".geojson", ".json", ".shp", ".fgb", ".parquet"})
+VECTOR_SUFFIXES = frozenset({".gpkg", ".geojson", ".json", ".shp", ".fgb", ".parquet", ".zip"})
 RASTER_SUFFIXES = frozenset({".tif", ".tiff", ".vrt", ".jp2"})
 JSON_SUFFIXES = frozenset({".json", ".geojson"})
 
