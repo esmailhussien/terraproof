@@ -55,6 +55,16 @@ Phase 13 found consequential Sentinel-2 errors in 6 of 30 public Sentinel-2 proj
 - **Product (2026-11-30):** `geova/s2-checks` at `5ecea4c`; full suite 2290 passed, 16 skipped, 0 failed. Frozen from here until scoring.
 - **S2d sealed (2026-11-30):** branch `geova/verification-heldout-s2d` at `57bada9` (clone `D:\AgentLayer-heldout-s2d`), 44 cases: reflectance 10 wrong / 10 correct, no-data 5 / 5, SCL masks 5 / 5, plain 4 correct. Earth Search v1 `sentinel-2-l2a` 27, Earth Search `sentinel-2-c1-l2a` 7, Planetary Computer 10; baselines 03.00–05.11. Copernicus Data Space not used (needs an account). SHA-256 of committed LF content: `cases.json` `0f853f47…7e68`, `fetch.py` `9d371f52…01e6`, `derive.py` `b8e7c83f…040c`, `oracle.py` `d53b3a54…6579`, `README.md` `43874933…3e97`, `fetch_manifest.json` `5df4ef25…238b`. Oracle agrees with every kind (44/44); two fetches and two derives byte-identical.
 - **S2d mapping (fixed before the run, from `sources` and `facts` only):** `tests/phase13b_s2d_run.py`. Reflectance → `rs.scale_applied_once` with the source DN band, the STAC Item and its asset; normalized difference → `rs.index_formula` with the DN bands by role (the product has no STAC-aware index decode, so this check sees the bands as their GeoTIFFs declare them; recorded now, not tuned); SCL mask → `rs.cloud_mask_applied` with the keep classes and `--output-form validity-mask`. Families are scored on their target check.
+- **S2d result (2026-11-30, one run, product `5ecea4c`; output `D:\AgentLayer-evidence\phase13b\s2d\result.json`):**
+
+  | Family | Wrong caught | Correct accepted | False assurance |
+  | --- | --- | --- | --- |
+  | Reflectance | 9 / 10 | 9 / 10 | **1** |
+  | No-data | 5 / 5 | 5 / 5 | 0 |
+  | SCL masks | 4 / 5 | 5 / 5 | 0 |
+  | Plain | — | 4 / 4 | — |
+
+  **False assurance 1: required bar not met.** Per-family bars (≥ 80 %) are all met. Both reflectance misses come from one Earth Search v1 `sentinel-2-l2a` scene, `S2C_33KVQ_20250207_0_L2A` (baseline 05.11), whose Item says `earthsearch:boa_offset_applied: false` with `raster:bands` offset −0.1, while its pixels already have the offset removed: on the same 10 000 B12 pixels, `sentinel-2-c1-l2a` serves exactly 1000 DN more for every one. The check trusts the flag, so it expects −0.1: it rejects the correct product (offset 0) and passes the wrong one (offset applied to pixels that no longer carry it). The SCL miss is a `warn` (kept class masked; no source band to tell over-masking from a gap). **Outcome (§5): no claim; fix the route that failed (a `false` flag on Earth Search v1 cannot be trusted alone), then measure again on a fresh set.**
 
 ## 8. Out of scope
 
