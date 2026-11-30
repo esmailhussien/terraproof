@@ -1,6 +1,6 @@
 # Terraproof Phase 13b plan: do the Sentinel-2 checks find real errors in fresh public work?
 
-> Status: **registered 2026-11-30, before any project or case is collected.** Nothing selected, nothing run. It follows [Phase 13](Terraproof_Phase13_PLAN.md), whose finding it tests.
+> Status: **registered 2026-11-30, before any project or case is collected; product pinned at `5ecea4c`.** Nothing selected, nothing run. It follows [Phase 13](Terraproof_Phase13_PLAN.md), whose finding it tests.
 
 ## 1. Why
 
@@ -52,7 +52,7 @@ Phase 13 found consequential Sentinel-2 errors in 6 of 30 public Sentinel-2 proj
 
 ## 7. Product, corpus and run record
 
-To be filled in order, before each run.
+- **Product (2026-11-30):** `geova/s2-checks` at `5ecea4c`; full suite 2290 passed, 16 skipped, 0 failed. Frozen from here until scoring.
 
 ## 8. Out of scope
 
