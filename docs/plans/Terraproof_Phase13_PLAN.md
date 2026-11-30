@@ -73,7 +73,11 @@ Every measurement so far used cases whose mistakes were made on purpose. They sh
 | Precision met, value not met | The errors are real but rare in this material. Rethink the problem before promoting; record which families were absent. |
 | Precision not met | The noisy rules come first: fix or narrow them, then a fresh corpus. Promote nothing. |
 
-## 6. Order
+## 6. Product under test
+
+Terraproof at commit `2a9e871`: release 0.13.0 plus the reviewed bathymetry and zipped-source branch (`7fe68b9`, merged before the corpus was frozen), so zipped open-data vectors can be read. Nothing changes until scoring.
+
+## 7. Order
 
 1. This plan, committed before any project is selected.
 2. Corpus selection and freeze (hashes), by the selector agent.
@@ -82,6 +86,6 @@ Every measurement so far used cases whose mistakes were made on purpose. They sh
 5. Scoring against §5, and the record in this plan.
 6. One branch and one PR, with no corpus files committed.
 
-## 7. Out of scope
+## 8. Out of scope
 
 Executing any project's code, contacting project owners, filing issues, agent-lift runs, and any change to Terraproof between the corpus freeze and the scoring.
