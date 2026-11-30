@@ -1,6 +1,6 @@
 # Terraproof Phase 13 plan: does Terraproof find real errors in real public work?
 
-> Status: **registered 2026-11-30, before any project is collected; amended the same day, still before collection, to add the Sentinel-2 stratum.** Nothing selected, nothing run. It follows [Phase 12](Terraproof_Phase12_PLAN.md) and release 0.13.0.
+> Status: **measured once (2026-11-30): precision met for data (78 %) but not for code (0 %); value not met (2.5 % of datasets, 0 % of code). Promote nothing (§8).** Nothing selected, nothing run. It follows [Phase 12](Terraproof_Phase12_PLAN.md) and release 0.13.0.
 
 ## 1. Why
 
@@ -83,7 +83,31 @@ Terraproof at commit `2a9e871`: release 0.13.0 plus the reviewed bathymetry and 
 - **Selector disclosures:** before the freeze the AI rule was tightened to statements about the code (the first rule also caught "AI-generated images"), and AI and C were redrawn with the same seed; two AI qualifiers are weak and flagged in the manifest. Data labels come from the source query, not the file (two "Sentinel-2-derived" items are Landsat products).
 - **Run script, committed before the run:** [`tests/phase13_run.py`](../../tests/phase13_run.py). Code is linted through its stored `.py` files (notebooks through their code cells); data runs `check --check-area-of-use`, and `--topology` only for layers that must tile, where overlaps and duplicates are an error claim. A flag is a lint finding or a failed check; TP005 is dropped unread.
 
-## 8. Order
+## 8. Result (one run, 2026-11-30)
+
+Flags: `D:\AgentLayer-p13-runlags.json`; independent labels: `D:\AgentLayer-p13-runeview\` (local). Product `2a9e871`; corpus `07e86c98…b703`; run script `fd06ad1`.
+
+| Stratum | Items | Flags | Real, consequential | Real, harmless | False alarm | Precision | Items with a flagged consequential error |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| C: code | 60 | 3 | 0 | 0 | 3 | **0 %** | 0 / 60 |
+| S2: Sentinel-2 code | 30 | 0 | — | — | — | — | 0 / 30 |
+| AI (reported separately) | 20 | 1 | 0 | 0 | 1 | 0 % | 0 / 20 |
+| D: data | 40 | 18 | 2 | 12 | 4 | **78 %** | **1 / 40 (2.5 %)** |
+
+10 code files (7 in scope) could not be linted: notebooks with IPython magics, which the product under test does not parse.
+
+**Reading (§5): precision is met for data but not for code; value is met in no stratum. Promote nothing.**
+
+What it shows:
+
+- **Code rules are the wrong ones.** All four lint flags were `set_crs(allow_override=True)` used deliberately to repair a wrong label — the opposite of the mistake the rule assumes. The recall sample of 20 unflagged projects found no missed error of the four code families: these families are rare in public code.
+- **The real errors are Sentinel-2's.** 6 of 30 Sentinel-2 projects (20 %) have a consequential error of a Sentinel-2 family, and Terraproof flagged none: the baseline-04.00 offset applied twice or ignored (4 projects, depending on the catalogue), reflectance not decoded (1), SCL or Fmask classes misused (1, weak), DN 0 counted in statistics (2). One more S2 project averages SAR dB arithmetically (unflagged; size undecidable).
+- **Data checks find real but mostly harmless defects.** 14 of 18 data flags were real (slivers, self-touching rings, a duplicate facility, a UTM-north label on southern data), but only one dataset had an error that changes results: an Adams County zoning layer with 29 footprints carrying two zone codes and 1.79 % of excess area. False alarms came from stacked condo parcels, a long-format multi-year layer, a Mars CRS and a non-georeferenced heightmap.
+- **Notebook support matters:** 7 of 150 items in scope were lost to unparsed notebooks (fixed on `geova/after-phase13`, not under test here).
+
+**Next, from §5 and these findings:** narrow or drop TP003 (four of four false alarms); build Sentinel-2 rules for the offset, decoding, SCL and nodata families (the most frequent consequential errors seen); then measure on a fresh corpus. No promotion claim follows from this phase.
+
+## 9. Order
 
 1. This plan, committed before any project is selected.
 2. Corpus selection and freeze (hashes), by the selector agent.
@@ -92,6 +116,6 @@ Terraproof at commit `2a9e871`: release 0.13.0 plus the reviewed bathymetry and 
 5. Scoring against §5, and the record in this plan.
 6. One branch and one PR, with no corpus files committed.
 
-## 9. Out of scope
+## 10. Out of scope
 
 Executing any project's code, contacting project owners, filing issues, agent-lift runs, and any change to Terraproof between the corpus freeze and the scoring.
