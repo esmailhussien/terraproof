@@ -53,6 +53,8 @@ Phase 13 found consequential Sentinel-2 errors in 6 of 30 public Sentinel-2 proj
 ## 7. Product, corpus and run record
 
 - **Product (2026-11-30):** `geova/s2-checks` at `5ecea4c`; full suite 2290 passed, 16 skipped, 0 failed. Frozen from here until scoring.
+- **S2d sealed (2026-11-30):** branch `geova/verification-heldout-s2d` at `57bada9` (clone `D:\AgentLayer-heldout-s2d`), 44 cases: reflectance 10 wrong / 10 correct, no-data 5 / 5, SCL masks 5 / 5, plain 4 correct. Earth Search v1 `sentinel-2-l2a` 27, Earth Search `sentinel-2-c1-l2a` 7, Planetary Computer 10; baselines 03.00–05.11. Copernicus Data Space not used (needs an account). SHA-256 of committed LF content: `cases.json` `0f853f47…7e68`, `fetch.py` `9d371f52…01e6`, `derive.py` `b8e7c83f…040c`, `oracle.py` `d53b3a54…6579`, `README.md` `43874933…3e97`, `fetch_manifest.json` `5df4ef25…238b`. Oracle agrees with every kind (44/44); two fetches and two derives byte-identical.
+- **S2d mapping (fixed before the run, from `sources` and `facts` only):** `tests/phase13b_s2d_run.py`. Reflectance → `rs.scale_applied_once` with the source DN band, the STAC Item and its asset; normalized difference → `rs.index_formula` with the DN bands by role (the product has no STAC-aware index decode, so this check sees the bands as their GeoTIFFs declare them; recorded now, not tuned); SCL mask → `rs.cloud_mask_applied` with the keep classes and `--output-form validity-mask`. Families are scored on their target check.
 
 ## 8. Out of scope
 
