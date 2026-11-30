@@ -34,3 +34,6 @@ tests/python/test_verification_heldout_t0.py text eol=lf
 # Phase 12 T1 held-out verification cases from real data (preserve exact LF hashes across platforms)
 evals/verification-heldout-t1/* text eol=lf
 tests/python/test_verification_heldout_t1.py text eol=lf
+# Phase 12 T3 held-out verification cases from real data (preserve exact LF hashes across platforms)
+evals/verification-heldout-t3/* text eol=lf
+tests/python/test_verification_heldout_t3.py text eol=lf

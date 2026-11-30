@@ -668,3 +668,54 @@ key, requester-pays bucket or signed URL); no raster binary is committed.
   `ne_10m_airports` and `ne_10m_ports` GeoJSON pinned at tag v5.1.2 of
   `https://github.com/nvkelso/natural-earth-vector`. Licence: public domain (no attribution
   required); *"Made with Natural Earth."*
+
+## Phase 12 T3 (verification-heldout-t3) data sources
+
+All fetched by `evals/verification-heldout-t3/fetch.py` from fixed public URLs (no account,
+key, requester-pays bucket or signed URL); no raster binary is committed. Reviewed 2026-11-30.
+
+- **NOAA NCEI NOS hydrographic surveys** - GEODAS CSV soundings of surveys H11018, H11190,
+  H11548, H11605, H11827, H12024, H12025 and H12216 (Puget Sound, Washington), the HYD93 header
+  of H11190 (`data.ngdc.noaa.gov/platforms/ocean/nos/coast/`) and the GEODAS HYD93 format
+  specification (`www.ngdc.noaa.gov/mgg/dat/geodas/docs/hyd93.htm`). Licence: U.S. Government
+  work, public domain. Attribution (requested): *"NOAA National Centers for Environmental
+  Information, NOS Hydrographic Survey Data."*
+- **NOAA CO-OPS tidal datums** - station 9447130 Seattle, WA, metric datums and station record
+  from the CO-OPS Metadata API (`api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/`).
+  Licence: U.S. Government work, public domain. Attribution (requested): *"NOAA Center for
+  Operational Oceanographic Products and Services."*
+- **Copernicus DEM GLO-30** - windows (at most 288 x 288 pixels) of tiles N37 E014 (Etna),
+  N27 E086 (Everest), S04 E037 (Kilimanjaro), S44 E170 (Aoraki / Mount Cook), N19 W157 and
+  N19 W156 (Keahole Point, Hawai'i) and each tile's metadata XML, from the public AWS Open Data
+  bucket (`copernicus-dem-30m.s3.amazonaws.com`). Licence: free use with attribution under the
+  Copernicus DEM licence; *"(c) DLR e.V. 2010-2014 and (c) Airbus Defence and Space GmbH
+  2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved."*
+  Attribution: *"Contains Copernicus DEM data"*.
+- **WorldPop 2020 unconstrained population counts (ppp, 3 arc-second)** - Andorra, Barbados,
+  Malta, Singapore, Liechtenstein and Aruba (`data.worldpop.org/GIS/Population/Global_2000_2020/2020/`).
+  Licence: Creative Commons Attribution 4.0 International. Citation: *WorldPop
+  (www.worldpop.org - School of Geography and Environmental Science, University of Southampton;
+  Department of Geography and Geosciences, University of Louisville; Departement de Geographie,
+  Universite de Namur) and Center for International Earth Science Information Network (CIESIN),
+  Columbia University (2018). Global High Resolution Population Denominators Project - Funded
+  by The Bill and Melinda Gates Foundation (OPP1134076).
+  https://dx.doi.org/10.5258/SOTON/WP00645*
+- **US Census Bureau cartographic boundary files** - `cb_2023_us_county_20m`,
+  `cb_2023_41_tract_500k` and `cb_2019_41_tract_500k` (`www2.census.gov/geo/tiger/`). Licence:
+  U.S. Government work, public domain. Attribution (requested): *"Source: U.S. Census Bureau,
+  Cartographic Boundary Files."*
+- **Natural Earth v5.1.2** - `ne_10m_rivers_lake_centerlines` and
+  `ne_10m_populated_places_simple` GeoJSON pinned at tag v5.1.2 of
+  `https://github.com/nvkelso/natural-earth-vector`. Licence: public domain (no attribution
+  required); *"Made with Natural Earth."*
+- **Sentinel-1 GRD STAC items** - 28 Earth Search v1 (`earth-search.aws.element84.com/v1`)
+  `sentinel-1-grd` items of May-June 2025 over the Volga delta, Lake Geneva, the Sundarbans and
+  the Okavango delta (metadata only; no SAR pixels are fetched).
+- **Sentinel-2 L2A STAC items and COG windows** - 28 Earth Search v1 items of MGRS tiles 33UXP
+  (Vienna), 18TWL (New York) and 54SUE (Tokyo), October 2021 - March 2022, from collections
+  `sentinel-2-l2a` and `sentinel-2-c1-l2a`, with 64 x 64 windows of their B08 (nir) COGs and
+  200 x 200 B04/B08 windows of one Collection 1 scene (`sentinel-cogs` and
+  `e84-earth-search-sentinel-data` public buckets).
+  Sentinel data licence: free and open under the Legal Notice on the use of Copernicus Sentinel
+  Data and Service Information. Attribution: *"Contains modified Copernicus Sentinel data
+  2021-2025."* STAC metadata and COG conversion by Element 84 (Earth Search).
