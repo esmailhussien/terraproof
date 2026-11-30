@@ -29,6 +29,11 @@ def test_uncached_network_fetch_failure_skips(stderr: str):
     "RuntimeError: pinned hash mismatch for https://connect.example.com/data.tif",
     "ValueError: pin check failed for dataset.gpkg",
     "AssertionError: digest mismatch on cached file",
+    "RuntimeError: MISMATCH on scene.tif",
+    "AssertionError: abc123 != pinned def456",
+    "RuntimeError: no pin recorded for asset.tif",
+    "RuntimeError: no pinned hash for asset.tif",
+    "MISMATCH on tile.tif\nrasterio.errors.RasterioIOError: CURL error: Failed to connect to host",
     "KeyError: 'assets'",
     "urllib.error.HTTPError: HTTP Error 404: Not Found",
 ])
@@ -37,6 +42,17 @@ def test_hash_pin_or_non_network_fetch_failure_still_fails(stderr: str):
     proc = subprocess.CompletedProcess(["fetch.py"], returncode=1, stdout="", stderr=stderr)
     with pytest.raises(AssertionError):
         handle_fetch_result("T2", proc, have_cache=False)
+
+
+def test_mixed_mismatch_and_curl_error_in_stdout_and_stderr_fails():
+    proc = subprocess.CompletedProcess(
+        ["fetch.py"],
+        returncode=1,
+        stdout="MISMATCH: expected pinned sha256 for item.tif\n",
+        stderr="CURL error: Failed to connect to data.chc.ucsb.edu port 443\n",
+    )
+    with pytest.raises(AssertionError):
+        handle_fetch_result("T1", proc, have_cache=False)
 
 
 def test_cached_fetch_failure_fails_even_if_message_mentions_network():

@@ -12,7 +12,10 @@ import pytest
 
 _INTEGRITY_ERROR_RE = re.compile(
     r"(?:sha-?256|hash|digest|checksum|pin(?:ned)?)\s*(?:mismatch|does not match|differ|check failed|error)"
-    r"|mismatch(?:ed)?\s+(?:sha-?256|hash|digest|checksum|pin)",
+    r"|mismatch(?:ed)?\s+(?:sha-?256|hash|digest|checksum|pin)"
+    r"|\bMISMATCH\b"
+    r"|!=\s*pinned"
+    r"|\bno\s+pin(?:ned)?\b",
     re.IGNORECASE,
 )
 
