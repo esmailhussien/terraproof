@@ -27,7 +27,7 @@ from acquisition dates**.
 
 | Catalog / distributor | Collection | Stored DNs (`baseline >= 04.00`) | STAC metadata signals | Required pixel decode |
 |---|---|---|---|---|
-| **Element 84 Earth Search v1** | `sentinel-2-l2a` | Depends on item: real items carry **both** `earthsearch:boa_offset_applied: true` and `raster:bands.offset: -0.1` | `s2:processing_baseline >= "04.00"`, `earthsearch:boa_offset_applied: true`, `raster:bands.offset: -0.1` | Resolved from valid non-zero DNs: `>= 1%` below 1000 → `DN * 0.0001` (`0.0`); all `>= 1000` → `(DN - 1000) * 0.0001` (`-0.1`); ambiguous → `not-run` |
+| **Element 84 Earth Search v1** | `sentinel-2-l2a` | Offset **already removed** from stored pixels (stale `raster:bands.offset: -0.1` left un-updated) | `s2:processing_baseline >= "04.00"`, `earthsearch:boa_offset_applied: true`, `raster:bands.offset: -0.1` | `DN * 0.0001` (offset `0.0`; `boa_offset_applied: true` is authoritative, pixels only confirm when `>= 1%` `< 500`) |
 | **Element 84 Earth Search v1** | `sentinel-2-c1-l2a` | Raw ESA Collection 1 DNs (**offset NOT removed**) | `s2:processing_baseline >= "04.00"`, `raster:bands.offset: -0.1` | `(DN - 1000) * 0.0001` (offset `-0.1`) |
 | **Microsoft Planetary Computer** | `sentinel-2-l2a` | Raw ESA DNs (**offset NOT removed**) | `s2:processing_baseline >= "04.00"`, no `earthsearch:boa_offset_applied` | `(DN - 1000) * 0.0001` (offset `-0.1`) |
 | **ESA CDSE / SAFE (post-04.00)** | `sentinel-2-l2a` | Raw ESA DNs (**offset NOT removed**) | `s2:processing_baseline >= "04.00"`, `raster:bands.offset: -0.1` | `(DN - 1000) * 0.0001` (offset `-0.1`) |
@@ -86,17 +86,18 @@ processing_full_scan = true
 - **DN `0` (NO_DATA) preserved:** every pixel with `DN == 0` in an integer Sentinel-2 source band
   (or the STAC band's declared `nodata`) must be nodata/NaN in the delivered output, **even when the
   raw GeoTIFF header omits `nodata=0`**. Leaking DN `0` pixels fail with `unmasked_dn_zero_pixels`.
-- **Earth Search v1 (`earthsearch:boa_offset_applied: true` + `raster:bands.offset: -0.1`)**:
+- **Earth Search v1 (`earthsearch:boa_offset_applied: true` + stale `raster:bands.offset: -0.1`)**:
   real Earth Search v1 `sentinel-2-l2a` items (for example `S2A_17TLJ_20190415_1_L2A` and
-  `S2B_33UXP_20230115_0_L2A`) carry both fields together, so Terraproof does **not** mark this
-  shape `not-run`. Instead, for `baseline >= 04.00` it scans valid non-zero integer DN pixels of
-  `--reference-input` in bounded windows and records `dn_valid_count`, `dn_below_1000_count`, and
-  `dn_below_1000_fraction` in the evidence:
-  - if `>= 1%` of valid DNs (`!= 0`) are `< 1000`, the `+1000` offset was already removed → expected
-    offset `0.0`;
-  - if **all** valid DNs (`!= 0`) are `>= 1000` (`0` pixels `< 1000`), the `+1000` offset remains in
-    the stored pixels → expected offset `-0.1`;
-  - if ambiguous (`0 < fraction < 1%` or no valid DNs), returns **`not-run`**.
+  `S2B_33UXP_20230115_0_L2A`) carry `earthsearch:boa_offset_applied: true` alongside an un-updated
+  `raster:bands.offset: -0.1`. Because `earthsearch:boa_offset_applied: true` is the documented
+  Earth Search v1 flag, expected decode offset is **`0.0`**. Valid non-zero DN pixels of
+  `--reference-input` are scanned solely for confirmatory evidence — **never to invert the flag to
+  `-0.1`**, because bright scenes such as deserts naturally have all DNs `>= 2000` even after the
+  offset is removed. The evidence records `dn_valid_count`, `dn_below_500_fraction`,
+  `dn_below_1000_fraction`, `dn_median`, and `pixel_confirmed_offset_removed` (`true` when `>= 1%`
+  of valid DNs are `< 500`). Conversely, when `earthsearch:boa_offset_applied` is absent on a
+  `baseline >= 04.00` scene (e.g. Planetary Computer dark water with DNs `700..999`), expected offset
+  remains `-0.1`.
 - **Fail-closed on missing or conflicting metadata:** if `s2:processing_baseline < 04.00` declares
   `raster:bands.offset = -0.1`, if `s2:processing_baseline >= 04.00` declares
   `raster:bands.offset = 0` without `boa_offset_applied=true`, if `decode_offset` contradicts STAC,

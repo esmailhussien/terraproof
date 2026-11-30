@@ -16,12 +16,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `terraproof.toml`) so reflectance calibration resolves scale, baseline-04.00 / catalog BOA offset
   (`earthsearch:boa_offset_applied`, `s2:processing_baseline`, STAC 1.0 `raster:bands` and STAC 1.1
   `bands`, `collection`), and DN `0` nodata strictly from real metadata — never from acquisition
-  dates. For real Earth Search v1 items carrying both `earthsearch:boa_offset_applied: true` and
-  `raster:bands.offset: -0.1` (baseline `>= 04.00`), the expected offset (`0.0` vs `-0.1`) is
-  disambiguated from valid non-zero DN pixels (`< 1000` vs all `>= 1000`) with exact pixel counts
-  and fraction recorded in `evidence` (or `not-run` when ambiguous). Missing or genuinely
-  conflicting metadata returns `not-run` (never `pass`). Sentinel-2 DN `0` pixels must remain nodata
-  in delivered outputs even when the raw GeoTIFF header omits `nodata=0`.
+  dates. For real Earth Search v1 items carrying `earthsearch:boa_offset_applied: true` alongside a
+  stale `raster:bands.offset: -0.1` (baseline `>= 04.00`), the documented `boa_offset_applied: true`
+  flag is authoritative (expected offset `0.0`); valid non-zero DN pixels are inspected strictly to
+  confirm removal (`>= 1%` `< 500`, never to invert on bright desert scenes) and record
+  `dn_below_500_fraction`, `dn_below_1000_fraction`, and `dn_median` in `evidence`. Missing or
+  genuinely conflicting metadata returns `not-run` (never `pass`). Sentinel-2 DN `0` pixels must
+  remain nodata in delivered outputs even when the raw GeoTIFF header omits `nodata=0`.
 - **Cross-catalog baseline consistency (`rs.baseline_consistency`).** Respects
   `earthsearch:boa_offset_applied` and flags conflicting baseline/offset metadata as `not-run`.
 - **SCL class mask verification (`rs.cloud_mask_applied`).** `--qa-kind s2-scl` now supports
