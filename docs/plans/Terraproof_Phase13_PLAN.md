@@ -1,6 +1,6 @@
 # Terraproof Phase 13 plan: does Terraproof find real errors in real public work?
 
-> Status: **registered 2026-11-30, before any project is collected.** Nothing selected, nothing run. It follows [Phase 12](Terraproof_Phase12_PLAN.md) and release 0.13.0.
+> Status: **registered 2026-11-30, before any project is collected; amended the same day, still before collection, to add the Sentinel-2 stratum.** Nothing selected, nothing run. It follows [Phase 12](Terraproof_Phase12_PLAN.md) and release 0.13.0.
 
 ## 1. Why
 
@@ -15,6 +15,16 @@ Every measurement so far used cases whose mistakes were made on purpose. They sh
 | **C: code** | Public Python files and notebooks that process geospatial data | `terraproof lint` (static only, never executes the code) | TP001 metric operation in EPSG:4326 or 3857; TP002 continuous resampling of a categorical or QA layer; TP003 `set_crs(allow_override=True)` used as a reprojection; TP004 arithmetic mean of SAR dB values |
 | **D: data** | Public released vector and raster datasets | `terraproof check` with `--check-area-of-use`, `--topology` and the default checks (CRS, nodata, value ranges, geometry validity) | wrong or missing CRS, data outside its CRS area of use or at (0, 0), duplicate or overlapping features where a layer must tile, invalid geometry, undeclared or inconsistent nodata |
 
+| **S2: Sentinel-2 code** | Public Python files and notebooks that read Sentinel-2 L1C or L2A data | `terraproof lint`, as for C | TP002 on SCL or QA bands, TP001 on S2-derived areas, plus the Sentinel-2 families below, reviewed for every project |
+
+**Sentinel-2 families.** Sentinel-2 is the most used optical source and its mistakes are well known. In every S2 project the reviewer looks for each of these, whether or not Terraproof flags anything. Terraproof's static `lint` covers only some of them today, so this stratum measures how often each occurs in real code (prevalence) as well as what Terraproof catches:
+- reflectance not decoded (raw DN used as reflectance) or decoded twice;
+- the processing-baseline 04.00 offset (−1000 DN, `BOA_ADD_OFFSET`) ignored for scenes acquired from 25 January 2022, or applied to earlier scenes;
+- SCL classes used wrongly: clouds, shadows or no-data kept as valid, or a valid class rejected;
+- SCL or another categorical band resampled with a continuous method (TP002);
+- no-data (DN 0) included in statistics or indices;
+- an index computed in integer arithmetic, or bands of different resolutions combined without resampling.
+
 **Out of scope:** TP005 (credentials or signed links in code). Finding secrets in other people's repositories means handling credentials; the study neither collects nor records them, and the rule is disabled for this run.
 
 ## 3. Corpus, fixed before any Terraproof run
@@ -26,7 +36,8 @@ Every measurement so far used cases whose mistakes were made on purpose. They sh
   - At most 3 files per repository, so one project cannot dominate.
   - Notebooks are converted to plain `.py` by taking their code cells in order, with nothing changed.
   - Drawn from the search results with a fixed seed. The seed, queries, result counts and the chosen repository URLs with commit SHAs are frozen and hashed before any lint run.
-  - A second, labelled sub-stratum of up to 20 projects whose README or commits state the code was AI-generated (for example "generated with ChatGPT", "written by Claude", "Copilot"). It is reported separately and is not counted in the main bars.
+  - **Sentinel-2 code (S2), 30 projects,** selected the same way from files that also reference Sentinel-2 (`sentinel-2`, `sentinel2`, `S2A_`/`S2B_`/`S2C_`, `L2A`, `SCL`, `B04`/`B08`, `earth-search`, `planetary-computer`, `sentinelhub`), and disjoint from C.
+- A second, labelled sub-stratum of up to 20 projects whose README or commits state the code was AI-generated (for example "generated with ChatGPT", "written by Claude", "Copilot"). It is reported separately and is not counted in the main bars.
 - **Data (D), 40 datasets:**
   - Open data portals and catalogues that need no account: national and municipal open-data portals, Natural Earth, OpenStreetMap extracts, Zenodo and figshare geospatial releases, and STAC catalogues.
   - Vector layers of administrative units, parcels, land cover and zoning (which must tile), and rasters of elevation, land cover and population.
@@ -51,8 +62,9 @@ Every measurement so far used cases whose mistakes were made on purpose. They sh
 | Measure | Bar |
 | --- | --- |
 | **Precision:** real (consequential + harmless) / decided flags, per stratum | **≥ 70 %. Required.** |
-| **Value:** share of projects (C) and of datasets (D) with at least one real, consequential error that Terraproof flagged | **≥ 10 % in at least one stratum. Required.** |
+| **Value:** share of projects (C, S2) and of datasets (D) with at least one real, consequential error that Terraproof flagged | **≥ 10 % in at least one stratum. Required.** |
 | Misses found in the recall sample | Reported, not thresholded |
+| Sentinel-2 family prevalence: share of S2 projects with each family, and the share of those Terraproof flagged | Reported, not thresholded; it decides which Sentinel-2 rules to build next |
 | The AI-generated sub-stratum | Reported separately, not thresholded |
 
 | Outcome | Next |
