@@ -1,0 +1,59 @@
+# Terraproof Phase 13b plan: do the Sentinel-2 checks find real errors in fresh public work?
+
+> Status: **registered 2026-11-30, before any project or case is collected.** Nothing selected, nothing run. It follows [Phase 13](Terraproof_Phase13_PLAN.md), whose finding it tests.
+
+## 1. Why
+
+Phase 13 found consequential Sentinel-2 errors in 6 of 30 public Sentinel-2 projects (20 %) and Terraproof flagged none of them. The branch `geova/s2-checks` adds checks aimed at exactly those families: the baseline-04.00 offset decided per catalogue (`rs.scale_applied_once` with a STAC Item), DN 0 kept as no-data, SCL keep-code masks (`rs.cloud_mask_applied`), and two static rules (`TP006` catalogue/offset mismatch, `TP007` statistics over undecoded DN 0). They were built from principles and synthetic tests, without the Phase 13 corpus. This phase measures them once on material nobody built for us, before any claim.
+
+**The question:** on fresh public Sentinel-2 work, how often do the new checks flag an error, how often is a flag right, and how many of the real Sentinel-2 errors present do they catch?
+
+## 2. Two strata
+
+| Stratum | Material | What runs | Target families |
+| --- | --- | --- | --- |
+| **S2c: code** | 60 fresh public Python projects or notebooks that read Sentinel-2 L1C/L2A | `terraproof lint` (static; nothing executes), notebooks natively | offset applied twice or ignored for the catalogue (`TP006`); statistics over DN 0 (`TP007`) |
+| **S2d: data** | Sealed cases built by an independent author from real public Sentinel-2 items of several catalogues (Earth Search v1 `sentinel-2-l2a` and `sentinel-2-c1-l2a`, Planetary Computer, Copernicus Data Space where anonymous), each a delivered reflectance or mask product with its source DN band and STAC Item | `terraproof check` with `--reference-input` and `--stac-item` (and SCL keep codes for masks) | offset applied twice or ignored, reflectance not decoded or decoded twice, DN 0 kept as a value, SCL classes misused |
+
+## 3. Corpus and cases, fixed before any run
+
+- **S2c selector:** an agent that never runs Terraproof and does not read `src/terraproof/`, following Phase 13 §3's Sentinel-2 criteria with a new seed. Every repository in the Phase 13 manifest (`07e86c98…b703`) is excluded. The manifest (queries, seed, pinned commits, file hashes) is frozen and hashed before any run.
+- **S2d author:** an independent agent from a brief, as for the Phase 12 sets: no `src/`, `evals/`, `docs/plans/` or `skills/`, no Terraproof runs, new places, metadata kept as found, `fetch.py`/`derive.py`/`oracle.py`. At least 4 wrong and 4 correct cases per family, at least half of them from Earth Search v1, whose items carry `earthsearch:boa_offset_applied: true` with a stale `raster:bands` offset of −0.1.
+- **Reviewer (S2c):** an independent agent, as in Phase 13 §4, labels every flag (`real-consequential`, `real-harmless`, `false-alarm`, `undecidable`) without seeing Terraproof's messages, and checks every S2c project for the target families whether flagged or not.
+
+## 4. Product under test
+
+`geova/s2-checks` at the commit whose full suite passed before the corpus freeze, recorded in §7 before the run. Nothing changes until scoring.
+
+## 5. Bars, registered now
+
+| Measure | Bar |
+| --- | --- |
+| **S2c precision:** real / decided flags of `TP006` and `TP007` | **≥ 70 %. Required.** |
+| **S2c recall:** consequential target-family errors the reviewer finds that Terraproof flagged | **≥ 50 %. Required.** |
+| **S2c value:** share of S2c projects with a flagged consequential error | ≥ 5 %; reported against the Phase 13 prevalence (20 %) |
+| **S2d false assurance:** a wrong case whose target check passes | **0. Required.** |
+| **S2d per family:** wrong caught and correct accepted | ≥ 80 % each |
+
+| Outcome | Next |
+| --- | --- |
+| All required bars met | **The Sentinel-2 checks are shown on real work.** Merge, release them, and use this study as the basis of any claim about them. |
+| Precision or false assurance not met | Fix the route that failed; measure again on a fresh corpus. No claim. |
+| Recall not met, precision met | The rules are right but narrow. Record the missed patterns; widen only from principles, then a fresh corpus. |
+
+## 6. Order
+
+1. This plan, committed before any project or case is selected.
+2. Full suite on the product; its commit recorded.
+3. S2c corpus frozen; S2d set sealed.
+4. Run scripts committed; one run each.
+5. Review of every S2c flag and project.
+6. Scoring against §5 and the record here; one branch and one PR.
+
+## 7. Product, corpus and run record
+
+To be filled in order, before each run.
+
+## 8. Out of scope
+
+Executing project code, contacting owners, agent runs, and any change to Terraproof between the corpus freeze and scoring.
