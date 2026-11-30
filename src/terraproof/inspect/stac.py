@@ -19,10 +19,24 @@ def inspect_stac_item(path: str | os.PathLike) -> dict:
     properties = data.get("properties") or {}
     assets = {}
     for key, asset in sorted((data.get("assets") or {}).items()):
-        bands = [
-            {"scale": band.get("scale"), "offset": band.get("offset")}
-            for band in (asset.get("raster:bands") or [])
-        ]
+        if not isinstance(asset, dict):
+            continue
+        raw_bands = asset.get("raster:bands")
+        prefix = ""
+        if not raw_bands and isinstance(asset.get("bands"), list):
+            raw_bands = asset.get("bands")
+            prefix = "raster:"
+        bands = []
+        for band in raw_bands or []:
+            if not isinstance(band, dict):
+                continue
+            entry = {
+                "scale": band.get(prefix + "scale") if prefix else band.get("scale"),
+                "offset": band.get(prefix + "offset") if prefix else band.get("offset"),
+            }
+            if band.get("nodata") is not None:
+                entry["nodata"] = band.get("nodata")
+            bands.append(entry)
         assets[key] = {
             "href": asset.get("href"),
             "type": asset.get("type"),
@@ -44,5 +58,6 @@ def inspect_stac_item(path: str | os.PathLike) -> dict:
         "sat_orbit_state": properties.get("sat:orbit_state"),
         "sat_relative_orbit": properties.get("sat:relative_orbit"),
         "s2_processing_baseline": properties.get("s2:processing_baseline"),
+        "earthsearch_boa_offset_applied": properties.get("earthsearch:boa_offset_applied"),
         "assets": assets,
     }
