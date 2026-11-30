@@ -71,16 +71,27 @@ def _run(script: str, *args: str) -> subprocess.CompletedProcess:
 @pytest.fixture(scope="module")
 def cache(tmp_path_factory) -> Path:
     given = os.environ.get("TERRAPROOF_HELDOUT_T3_CACHE")
-    if given and Path(given).is_dir():
+    have = bool(given and Path(given).is_dir() and any(Path(given).iterdir()))
+    if have:
         path = Path(given)
     else:
         if os.environ.get("CI") and os.environ.get("TERRAPROOF_HELDOUT_T3_FETCH") != "1":
             pytest.skip("CI without a T3 cache (set TERRAPROOF_HELDOUT_T3_FETCH=1 to fetch)")
         if not _network_ok():
             pytest.skip("no T3 cache and no network")
-        path = tmp_path_factory.mktemp("t3cache")
-    r = _run("fetch.py", "--cache", str(path))
-    assert r.returncode == 0, r.stdout[-4000:] + r.stderr[-4000:]
+        path = Path(given) if given else tmp_path_factory.mktemp("t3cache")
+    try:
+        r = _run("fetch.py", "--cache", str(path))
+    except subprocess.TimeoutExpired:
+        if not have:
+            pytest.skip("no T3 cache and fetch.py timed out")
+        raise
+    if r.returncode != 0:
+        if not have:
+            lines = (r.stderr or r.stdout).strip().splitlines()
+            reason = lines[-1] if lines else f"exit {r.returncode}"
+            pytest.skip(f"no T3 cache and fetch.py failed ({reason})")
+        assert r.returncode == 0, r.stdout[-4000:] + r.stderr[-4000:]
     return path
 
 

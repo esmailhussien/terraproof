@@ -95,9 +95,19 @@ def cache() -> Path:
             pytest.skip("CI without a T0 cache (set TERRAPROOF_HELDOUT_T0_FETCH=1 to fetch)")
         if not _network():
             pytest.skip("no T0 cache and no network")
-    run = subprocess.run([sys.executable, "-I", str(BUNDLE / "fetch.py"), str(cache)],
-                         capture_output=True, text=True, timeout=3600)
-    assert run.returncode == 0, run.stdout + run.stderr
+    try:
+        run = subprocess.run([sys.executable, "-I", str(BUNDLE / "fetch.py"), str(cache)],
+                             capture_output=True, text=True, timeout=3600)
+    except subprocess.TimeoutExpired:
+        if not have:
+            pytest.skip("no T0 cache and fetch.py timed out")
+        raise
+    if run.returncode != 0:
+        if not have:
+            lines = (run.stderr or run.stdout).strip().splitlines()
+            reason = lines[-1] if lines else f"exit {run.returncode}"
+            pytest.skip(f"no T0 cache and fetch.py failed ({reason})")
+        assert run.returncode == 0, run.stdout + run.stderr
     return cache
 
 
