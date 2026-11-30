@@ -300,9 +300,9 @@ def build_parser() -> argparse.ArgumentParser:
     audit_parser.add_argument("--out", metavar="FILE", help="write the report to FILE instead of stdout")
 
     lint_parser = subparsers.add_parser(
-        "lint", help=("statically scan Python scripts for silent geospatial mistakes; they are parsed, never run "
-                      "(exit 0 clean, 2 warnings, 3 errors)"))
-    lint_parser.add_argument("paths", nargs="+", metavar="PATH", help="Python files or folders")
+        "lint", help=("statically scan Python scripts and Jupyter notebooks (.ipynb) for silent geospatial "
+                      "mistakes; they are parsed, never run (exit 0 clean, 2 warnings, 3 errors)"))
+    lint_parser.add_argument("paths", nargs="+", metavar="PATH", help="Python files, notebooks (.ipynb), or folders")
     lint_parser.add_argument("--format", choices=["json", "md"], default="json", help="report format")
     lint_parser.add_argument("--lang", choices=["en", "ar"], default="en", help="language of the Markdown report")
     lint_parser.add_argument("--out", metavar="FILE", help="write the report to FILE instead of stdout")

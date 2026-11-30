@@ -170,6 +170,82 @@ def test_linter_flags_all_five_rules_without_running_the_script(tmp_path, capsys
     assert json.loads(capsys.readouterr().out)["findings"] == []
 
 
+def test_linter_scans_ipynb_cells_in_order_without_executing_code(tmp_path, capsys):
+    nb = {
+        "nbformat": 4,
+        "nbformat_minor": 5,
+        "metadata": {},
+        "cells": [
+            {"cell_type": "markdown", "metadata": {}, "source": ["# Analysis\n", "gdf.buffer(10)\n"]},
+            {
+                "cell_type": "code",
+                "execution_count": None,
+                "metadata": {},
+                "outputs": [],
+                "source": [
+                    "%matplotlib inline\n",
+                    "import geopandas as gpd\n",
+                    "gdf = gpd.read_file('parcels.gpkg').to_crs('EPSG:3857')\n",
+                ],
+            },
+            {
+                "cell_type": "code",
+                "execution_count": None,
+                "metadata": {},
+                "outputs": [],
+                "source": [
+                    "%%time\n",
+                    "# line 2 comment\n",
+                    "buf = gdf.buffer(500)\n",
+                    "reproj = reproject(scl_mask, dst, resampling=Resampling.bilinear)\n",
+                    "raise SystemExit('notebook must never execute')\n",
+                ],
+            },
+            {
+                "cell_type": "code",
+                "execution_count": None,
+                "metadata": {},
+                "outputs": [],
+                "source": ["%%bash\n", "echo not python at all\n"],
+            },
+            {
+                "cell_type": "code",
+                "execution_count": None,
+                "metadata": {},
+                "outputs": [],
+                "source": "gdf = gdf.to_crs('EPSG:32636')\nok_area = gdf.geometry.area\navg = np.mean(sigma0_db)\n",
+            },
+        ],
+    }
+    nb_path = tmp_path / "analysis.ipynb"
+    nb_path.write_text(json.dumps(nb), encoding="utf-8")
+
+    # Checkpoint copy inside .ipynb_checkpoints must be skipped by directory scans
+    ckpt_dir = tmp_path / ".ipynb_checkpoints"
+    ckpt_dir.mkdir()
+    (ckpt_dir / "analysis-checkpoint.ipynb").write_text(json.dumps(nb), encoding="utf-8")
+
+    assert cli_main(["lint", str(tmp_path)]) == 3
+    report = json.loads(capsys.readouterr().out)
+    assert report["files_scanned"] == 1
+    assert [(f["rule_id"], f["cell"], f["line"], f["location"]) for f in report["findings"]] == [
+        ("TP001", 3, 3, "cell 3, line 3"),
+        ("TP002", 3, 4, "cell 3, line 4"),
+        ("TP004", 5, 3, "cell 5, line 3"),
+    ]
+
+    md_en = render_lint_markdown(report, lang="en")
+    assert "cell 3, line 3" in md_en and "cell 5, line 3" in md_en
+    md_ar = render_lint_markdown(report, lang="ar")
+    assert "خلية 3، سطر 3" in md_ar and "خلية 5، سطر 3" in md_ar
+
+    # Invalid notebook JSON produces clean CLI usage error (exit 1)
+    broken = tmp_path / "broken.ipynb"
+    broken.write_text("{not valid json", encoding="utf-8")
+    assert cli_main(["lint", str(broken)]) == 1
+    assert "cannot parse notebook JSON" in capsys.readouterr().err
+
+
 def test_the_linter_only_parses_source():
     """lint.py never imports, compiles to bytecode, or executes what it scans: ast.parse is its only reader."""
     import terraproof.lint as lint
