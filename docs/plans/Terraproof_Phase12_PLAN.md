@@ -166,6 +166,9 @@ eport.json` (local). Product `375ada8`; mapping `e8f2591`.
 - **Product:** frozen at `da1017a` (the median-residual limit `b452165` included) until T3 is scored.
 - **Mapping:** written from the T3 README's fact keys and committed before the run, with the same rules as T2's (`tests/phase12_t2.py`): every fact with a binding is declared, a median-residual requirement maps to `max_abs_median_error_m`, and Web Mercator values are scored by `geometry.metric_values`.
 
+- **Sealed (2026-11-30):** commit `8e50a35` on `geova/verification-heldout-t3`, merged unchanged; neutral case IDs. 62 cases: bathymetry 6 wrong / 6 correct; Web Mercator 3/3; CRS area of use 4/4; topology 3/3; leakage 3/3; mass 3/3; SAR orbit 4/4; Sentinel-2 baseline 3/3; plain 4. SHA-256: `cases.json` `3a778d5e…5a64`, `fetch.py` `a7ccb61f…07f9`, `derive.py` `2c41d66c…7387`, `oracle.py` `0397a33e…481b`, `README.md` `70ad61f9…4c2f`. The author's oracle agrees with every kind.
+- **Mapping committed before the run:** [`tests/phase12_t3.py`](../../tests/phase12_t3.py). Web Mercator lengths and areas delivered as JSON numbers are declared as `report.summary_value` numbers of the selected source feature, and buffers are checked by `geometry.metric_values` against the source segment delivered with them; those two checks are the family's targets. A selector's extra attributes and clip box have no binding. The median bias limit maps to `max_abs_median_error_m`, and a stated NAVD88-above-MLLW height to `output_datum_above_reference_m`.
+
 ## 14. Order
 
 1. This plan and the brief, committed before the author starts.
