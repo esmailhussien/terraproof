@@ -17,6 +17,7 @@ import urllib.request
 from pathlib import Path
 
 import pytest
+from _heldout_fetch import handle_fetch_result
 
 BUNDLE = Path(__file__).resolve().parents[2] / "evals" / "verification-heldout-t2"
 SCRIPTS = ["fetch.py", "derive.py", "oracle.py"]
@@ -88,8 +89,14 @@ def run(*args: str) -> subprocess.CompletedProcess:
 
 
 def test_fetch_derive_twice_and_oracle(cache_dir, tmp_path):
-    fetched = run("fetch.py", str(cache_dir))
-    assert fetched.returncode == 0, fetched.stdout + fetched.stderr
+    have_cache = (cache_dir / "manifest.json").exists()
+    try:
+        fetched = run("fetch.py", str(cache_dir))
+    except subprocess.TimeoutExpired:
+        if not have_cache:
+            pytest.skip("no T2 fetch cache and fetch.py timed out")
+        raise
+    handle_fetch_result("T2", fetched, have_cache=have_cache)
     assert "all pinned hashes match" in fetched.stdout
 
     first, second = tmp_path / "derived-1", tmp_path / "derived-2"

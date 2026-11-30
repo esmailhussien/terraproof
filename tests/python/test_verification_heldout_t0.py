@@ -23,6 +23,7 @@ from collections import Counter
 from pathlib import Path
 
 import pytest
+from _heldout_fetch import handle_fetch_result
 
 ROOT = Path(__file__).resolve().parents[2]
 BUNDLE = ROOT / "evals" / "verification-heldout-t0"
@@ -95,9 +96,14 @@ def cache() -> Path:
             pytest.skip("CI without a T0 cache (set TERRAPROOF_HELDOUT_T0_FETCH=1 to fetch)")
         if not _network():
             pytest.skip("no T0 cache and no network")
-    run = subprocess.run([sys.executable, "-I", str(BUNDLE / "fetch.py"), str(cache)],
-                         capture_output=True, text=True, timeout=3600)
-    assert run.returncode == 0, run.stdout + run.stderr
+    try:
+        run = subprocess.run([sys.executable, "-I", str(BUNDLE / "fetch.py"), str(cache)],
+                             capture_output=True, text=True, timeout=3600)
+    except subprocess.TimeoutExpired:
+        if not have:
+            pytest.skip("no T0 cache and fetch.py timed out")
+        raise
+    handle_fetch_result("T0", run, have_cache=have)
     return cache
 
 
