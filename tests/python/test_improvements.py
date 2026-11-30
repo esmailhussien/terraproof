@@ -246,6 +246,53 @@ def test_linter_scans_ipynb_cells_in_order_without_executing_code(tmp_path, caps
     assert "cannot parse notebook JSON" in capsys.readouterr().err
 
 
+def test_lint_notebook_preserves_continuations_and_records_unparseable_cells(tmp_path, capsys):
+    nb = {
+        "nbformat": 4,
+        "nbformat_minor": 5,
+        "metadata": {},
+        "cells": [
+            # Cell 1: modulo '%' on continuation line inside open parens must NOT be stripped as magic
+            {
+                "cell_type": "code",
+                "metadata": {},
+                "source": "rem = (10\n % 3)\n",
+            },
+            # Cell 2: '!=' on its own line (both in parens and after backslash) must NOT be stripped as shell escape
+            {
+                "cell_type": "code",
+                "metadata": {},
+                "source": "ok1 = (1\n!= 2)\nok2 = 1 \\\n!= 2\ns = '''\n%not_a_magic\n!not_a_shell\n'''\n",
+            },
+            # Cell 3: genuinely broken Python syntax -> recorded in cells_skipped, linting continues!
+            {
+                "cell_type": "code",
+                "metadata": {},
+                "source": "def broken(:\n    pass\n",
+            },
+            # Cell 4: valid cell AFTER broken cell must still be linted cleanly
+            {
+                "cell_type": "code",
+                "metadata": {},
+                "source": "avg = np.mean(sigma0_db)\n",
+            },
+        ],
+    }
+    nb_path = tmp_path / "edge_cases.ipynb"
+    nb_path.write_text(json.dumps(nb), encoding="utf-8")
+
+    assert cli_main(["lint", str(nb_path)]) == 3
+    report = json.loads(capsys.readouterr().out)
+    assert [(f["rule_id"], f["cell"], f["line"], f["location"]) for f in report["findings"]] == [
+        ("TP004", 4, 1, "cell 4, line 1"),
+    ]
+    assert len(report["cells_skipped"]) == 1
+    skipped = report["cells_skipped"][0]
+    assert skipped["path"] == str(nb_path)
+    assert skipped["cell"] == 3
+    assert "SyntaxError" in skipped["reason"]
+
+
 def test_the_linter_only_parses_source():
     """lint.py never imports, compiles to bytecode, or executes what it scans: ast.parse is its only reader."""
     import terraproof.lint as lint

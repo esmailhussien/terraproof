@@ -283,10 +283,90 @@ class _GeoVisitor(ast.NodeVisitor):
             )
 
 
-def _sanitise_notebook_cell(source: str) -> str | None:
-    """Strip IPython magics/shell escapes while preserving exact 1-based line numbers.
+_HELP_QUERY_RE = re.compile(r"^(?:\?{1,2}\s*[A-Za-z_][A-Za-z0-9_.]*|[A-Za-z_][A-Za-z0-9_.]*\?{1,2})$")
 
-    Returns ``None`` for non-Python cell magics (e.g. ``%%bash``, ``%%html``) so they are skipped.
+
+def _advance_line_state(
+    line: str,
+    paren_depth: int,
+    multiline_quote: str | None,
+) -> tuple[int, str | None, bool]:
+    """Track open brackets, triple-quoted strings, and trailing line-continuation backslash."""
+    i = 0
+    n = len(line)
+    in_single: str | None = None
+    saw_comment = False
+
+    while i < n:
+        ch = line[i]
+        if multiline_quote is not None:
+            if ch == "\\":
+                i += 2
+                continue
+            if line.startswith(multiline_quote, i):
+                multiline_quote = None
+                i += 3
+                continue
+            i += 1
+            continue
+
+        if in_single is not None:
+            if ch == "\\":
+                i += 2
+                continue
+            if ch == in_single:
+                in_single = None
+            i += 1
+            continue
+
+        if ch == "#":
+            saw_comment = True
+            break
+        if line.startswith('"""', i) or line.startswith("'''", i):
+            multiline_quote = line[i:i + 3]
+            i += 3
+            continue
+        if ch in ('"', "'"):
+            in_single = ch
+            i += 1
+            continue
+        if ch in "([{":
+            paren_depth += 1
+        elif ch in ")]}":
+            paren_depth = max(0, paren_depth - 1)
+        i += 1
+
+    if multiline_quote is not None or saw_comment:
+        line_continued = False
+    else:
+        trimmed = line.rstrip(" \t\r")
+        trailing_slashes = 0
+        for ch in reversed(trimmed):
+            if ch == "\\":
+                trailing_slashes += 1
+            else:
+                break
+        line_continued = (trailing_slashes % 2) == 1
+
+    return paren_depth, multiline_quote, line_continued
+
+
+def _is_ipython_statement(stripped: str) -> bool:
+    """Whether *stripped* (known to be at statement start) is an IPython magic, shell escape, or help query."""
+    if not stripped or stripped.startswith("#"):
+        return False
+    if stripped.startswith("%"):
+        return True
+    if stripped.startswith("!") and not stripped.startswith("!="):
+        return True
+    return bool(_HELP_QUERY_RE.match(stripped))
+
+
+def _sanitise_notebook_cell(source: str) -> str | None:
+    """Strip IPython magics/shell escapes only at statement boundaries, preserving exact 1-based line numbers.
+
+    Continuation lines (inside open brackets/parens, after a trailing backslash, or inside a
+    triple-quoted string) are never stripped. Non-Python cell magics (e.g. ``%%bash``) return ``None``.
     """
     raw_lines = source.splitlines()
     if not raw_lines:
@@ -302,13 +382,22 @@ def _sanitise_notebook_cell(source: str) -> str | None:
         raw_lines[first_nonempty] = ""
 
     cleaned: list[str] = []
+    paren_depth = 0
+    multiline_quote: str | None = None
+    line_continued = False
+
     for line in raw_lines:
+        at_statement_start = multiline_quote is None and paren_depth == 0 and not line_continued
         stripped = line.lstrip()
-        if stripped.startswith(("%", "!")) or (stripped.endswith("?") and not stripped.startswith("#")):
+        if at_statement_start and _is_ipython_statement(stripped):
             indent = line[:len(line) - len(stripped)]
             cleaned.append(f"{indent}pass" if indent else "")
-        else:
-            cleaned.append(line)
+            line_continued = False
+            continue
+        cleaned.append(line)
+        paren_depth, multiline_quote, line_continued = _advance_line_state(
+            line, paren_depth, multiline_quote
+        )
     return "\n".join(cleaned) + ("\n" if source.endswith("\n") else "")
 
 
@@ -323,12 +412,14 @@ def lint_source(source: str, path: str = "<string>") -> list[dict[str, Any]]:
     return sorted(visitor.findings, key=lambda item: (item["path"], item["line"], item["rule_id"], item["message"]))
 
 
-def lint_notebook(source: str | dict[str, Any], path: str = "<notebook>") -> list[dict[str, Any]]:
+def lint_notebook(source: str | dict[str, Any], path: str = "<notebook>") -> dict[str, Any]:
     """Lint code cells of a Jupyter notebook (.ipynb) in order without executing any code.
 
+    Returns ``{"findings": [...], "cells_skipped": [...]}``.
     ``cell`` is the 1-based index in ``notebook["cells"]`` and ``line`` is the 1-based line
     number inside that cell; findings also include ``location`` formatted as ``cell N, line M``.
-    CRS variable assignments carry across code cells in notebook order.
+    A code cell that fails to parse is recorded in ``cells_skipped`` (with cell number and reason)
+    and linting continues with the remaining cells. CRS variable assignments carry across cells.
     """
     if isinstance(source, str):
         try:
@@ -341,18 +432,21 @@ def lint_notebook(source: str | dict[str, Any], path: str = "<notebook>") -> lis
         raise InputError(f"invalid notebook structure (expected JSON object with 'cells' list): {path}")
 
     visitor = _GeoVisitor(path)
+    cells_skipped: list[dict[str, Any]] = []
     for cell_no, cell in enumerate(doc["cells"], start=1):
         if not isinstance(cell, dict) or cell.get("cell_type") != "code":
             continue
         raw_source = cell.get("source", "")
         if isinstance(raw_source, list):
             if not all(isinstance(part, str) for part in raw_source):
-                raise InputError(f"invalid code cell source in {path} (cell {cell_no})")
+                cells_skipped.append({"cell": cell_no, "reason": "invalid code cell source list"})
+                continue
             cell_text = "".join(raw_source)
         elif isinstance(raw_source, str):
             cell_text = raw_source
         else:
-            raise InputError(f"invalid code cell source in {path} (cell {cell_no})")
+            cells_skipped.append({"cell": cell_no, "reason": "invalid code cell source type"})
+            continue
 
         sanitised = _sanitise_notebook_cell(cell_text)
         if sanitised is None or not sanitised.strip():
@@ -360,14 +454,16 @@ def lint_notebook(source: str | dict[str, Any], path: str = "<notebook>") -> lis
         try:
             tree = ast.parse(sanitised, filename=f"{path} (cell {cell_no})")
         except SyntaxError as exc:
-            raise InputError(f"cannot parse {path} (cell {cell_no}): {exc}") from exc
+            cells_skipped.append({"cell": cell_no, "reason": f"SyntaxError: {exc.msg} (line {exc.lineno})"})
+            continue
         visitor.cell = cell_no
         visitor.visit(tree)
 
-    return sorted(
+    findings = sorted(
         visitor.findings,
         key=lambda item: (item["path"], item.get("cell", 0), item["line"], item["rule_id"], item["message"]),
     )
+    return {"findings": findings, "cells_skipped": cells_skipped}
 
 
 def lint_paths(paths: list[str | Path]) -> dict[str, Any]:
@@ -389,13 +485,17 @@ def lint_paths(paths: list[str | Path]) -> dict[str, Any]:
             raise InputError(f"unsupported path: {raw}")
 
     findings: list[dict[str, Any]] = []
+    cells_skipped: list[dict[str, Any]] = []
     for file_path in files:
         try:
             text = file_path.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError) as exc:
             raise InputError(f"cannot read {file_path} as UTF-8 text: {exc}") from exc
         if file_path.suffix.lower() == ".ipynb":
-            findings.extend(lint_notebook(text, path=str(file_path)))
+            nb_res = lint_notebook(text, path=str(file_path))
+            findings.extend(nb_res["findings"])
+            for skipped in nb_res["cells_skipped"]:
+                cells_skipped.append({"path": str(file_path), **skipped})
         else:
             findings.extend(lint_source(text, path=str(file_path)))
 
@@ -409,6 +509,7 @@ def lint_paths(paths: list[str | Path]) -> dict[str, Any]:
         "warning_count": warnings,
         "exit_code": exit_code,
         "findings": findings,
+        "cells_skipped": cells_skipped,
     }
 
 
@@ -423,25 +524,32 @@ def _format_line(item: dict[str, Any], *, lang: str) -> str:
 def render_lint_markdown(report: dict[str, Any], *, lang: str = "en") -> str:
     if lang not in ("en", "ar"):
         raise InputError(f"unsupported language: {lang!r}")
+    skipped = report.get("cells_skipped") or []
     if lang == "ar":
         lines = [
             "# تقرير فحص الكود الجغرافي Terraproof",
             "",
             f"- الملفات المفحوصة: `{report['files_scanned']}`",
             f"- الأخطاء: `{report['error_count']}` | التحذيرات: `{report['warning_count']}`",
-            "",
         ]
+        if skipped:
+            lines.append(f"- الخلايا المتخطاة لخطأ في التحليل النحوي: `{len(skipped)}`")
+        lines.append("")
         if not report["findings"]:
             lines.append("لم يتم العثور على مشاكل جغرافية ساكنة.")
-            return "\n".join(lines) + "\n"
-        lines += ["| القاعدة | الخطورة | الملف | السطر | الرسالة |", "|---|---|---|---|---|"]
-        sev_ar = {"error": "خطأ", "warning": "تحذير"}
-        for item in report["findings"]:
-            msg = RULE_MESSAGES_AR.get(item["rule_id"], item["message"])
-            lines.append(
-                f"| `{item['rule_id']}` | {sev_ar.get(item['severity'], item['severity'])} "
-                f"| `{item['path']}` | {_format_line(item, lang='ar')} | {msg} |"
-            )
+        else:
+            lines += ["| القاعدة | الخطورة | الملف | السطر | الرسالة |", "|---|---|---|---|---|"]
+            sev_ar = {"error": "خطأ", "warning": "تحذير"}
+            for item in report["findings"]:
+                msg = RULE_MESSAGES_AR.get(item["rule_id"], item["message"])
+                lines.append(
+                    f"| `{item['rule_id']}` | {sev_ar.get(item['severity'], item['severity'])} "
+                    f"| `{item['path']}` | {_format_line(item, lang='ar')} | {msg} |"
+                )
+        if skipped:
+            lines += ["", "## الخلايا المتخطاة", ""]
+            for entry in skipped:
+                lines.append(f"- `{entry['path']}` (خلية {entry['cell']}): {entry['reason']}")
         return "\n".join(lines) + "\n"
 
     lines = [
@@ -449,16 +557,22 @@ def render_lint_markdown(report: dict[str, Any], *, lang: str = "en") -> str:
         "",
         f"- Files scanned: `{report['files_scanned']}`",
         f"- Errors: `{report['error_count']}` | Warnings: `{report['warning_count']}`",
-        "",
     ]
+    if skipped:
+        lines.append(f"- Unparseable notebook cells skipped: `{len(skipped)}`")
+    lines.append("")
     if not report["findings"]:
         lines.append("No geospatial static lint issues found.")
-        return "\n".join(lines) + "\n"
-    lines += ["| Rule | Severity | File | Line | Message |", "|---|---|---|---|---|"]
-    for item in report["findings"]:
-        lines.append(
-            f"| `{item['rule_id']}` | {item['severity']} | `{item['path']}` | {_format_line(item, lang='en')} | {item['message']} |"
-        )
+    else:
+        lines += ["| Rule | Severity | File | Line | Message |", "|---|---|---|---|---|"]
+        for item in report["findings"]:
+            lines.append(
+                f"| `{item['rule_id']}` | {item['severity']} | `{item['path']}` | {_format_line(item, lang='en')} | {item['message']} |"
+            )
+    if skipped:
+        lines += ["", "## Skipped cells", ""]
+        for entry in skipped:
+            lines.append(f"- `{entry['path']}` (cell {entry['cell']}): {entry['reason']}")
     return "\n".join(lines) + "\n"
 
 
