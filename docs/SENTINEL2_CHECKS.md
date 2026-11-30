@@ -86,30 +86,71 @@ processing_full_scan = true
 - **DN `0` (NO_DATA) preserved:** every pixel with `DN == 0` in an integer Sentinel-2 source band
   (or the STAC band's declared `nodata`) must be nodata/NaN in the delivered output, **even when the
   raw GeoTIFF header omits `nodata=0`**. Leaking DN `0` pixels fail with `unmasked_dn_zero_pixels`.
-- **Earth Search v1 (`earthsearch:boa_offset_applied: true` + stale `raster:bands.offset: -0.1`)**:
-  real Earth Search v1 `sentinel-2-l2a` items (for example `S2A_17TLJ_20190415_1_L2A` and
-  `S2B_33UXP_20230115_0_L2A`) carry `earthsearch:boa_offset_applied: true` alongside an un-updated
-  `raster:bands.offset: -0.1`. Because `earthsearch:boa_offset_applied: true` is the documented
-  Earth Search v1 flag, expected decode offset is **`0.0`**. Valid non-zero DN pixels of
-  `--reference-input` are scanned solely for confirmatory evidence — **never to invert the flag to
-  `-0.1`**, because bright scenes such as deserts naturally have all DNs `>= 2000` even after the
-  offset is removed. The evidence records `dn_valid_count`, `dn_below_500_fraction`,
-  `dn_below_1000_fraction`, `dn_median`, and `pixel_confirmed_offset_removed` (`true` when `>= 1%`
-  of valid DNs are `< 500`). Conversely, when `earthsearch:boa_offset_applied` is absent on a
-  `baseline >= 04.00` scene (e.g. Planetary Computer dark water with DNs `700..999`), expected offset
-  remains `-0.1`.
+- **Earth Search v1 `sentinel-2-l2a` (`baseline >= 04.00`)**:
+  identified strictly from the Item's `self`/`collection` links (`earth-search.aws.element84.com/v1`)
+  or `earthsearch:*` properties (never from acquisition date; explicitly excludes `sentinel-2-c1-l2a`).
+  Real Earth Search v1 `sentinel-2-l2a` Items carry a stale `raster:bands.offset: -0.1` alongside
+  `earthsearch:boa_offset_applied: true` — and in some Items, `earthsearch:boa_offset_applied` is
+  `false` or missing even though the stored pixels **still have the `+1000` BOA offset removed**
+  (see [Live public check](#live-public-check-earth-search-v1-boa_offset_applied-false) below).
+  Terraproof therefore applies this exact decision table for Earth Search v1 `sentinel-2-l2a` with
+  `baseline >= 04.00`:
+
+  | `earthsearch:boa_offset_applied` | `--reference-input` valid DN pixels (`!= 0`) | Expected offset |
+  |---|---|---|
+  | `true` | anything (including bright desert `>= 2000`; pixels only confirm when `>= 1%` `< 500`, never invert) | **`0.0`** |
+  | `false` or missing | confirm removal (`>= 1%` of valid DN `< 500`) | **`0.0`**, with `boa_flag_overridden_by_pixels: true` in `evidence` |
+  | `false` or missing | do not confirm (`< 1%` `< 500`, e.g. bright desert) | **`not-run`** (never `pass`, never `fail` assuming `-0.1`) |
+
+  Evidence always records `dn_valid_count`, `dn_below_500_fraction`, `dn_below_1000_fraction`,
+  `dn_median`, and `pixel_confirmed_offset_removed`. Other catalogs (`sentinel-2-c1-l2a`, Planetary
+  Computer, ESA CDSE/SAFE) keep their standard metadata rules (`-0.1` for `baseline >= 04.00`,
+  including Planetary Computer dark water with DNs `700..999`).
 - **Fail-closed on missing or conflicting metadata:** if `s2:processing_baseline < 04.00` declares
   `raster:bands.offset = -0.1`, if `s2:processing_baseline >= 04.00` declares
   `raster:bands.offset = 0` without `boa_offset_applied=true`, if `decode_offset` contradicts STAC,
   or if all offset metadata is absent (even with a 2024 `datetime`), the check returns
   **`not-run`** — never `pass`.
 
+### Live public check: Earth Search v1 `boa_offset_applied: false`
+
+Verified on live public data from `https://earth-search.aws.element84.com/v1/search` (2026-11-30)
+by comparing `red` band `128×128` windows (16,384 valid pixels each) between `sentinel-2-l2a` Items
+having `s2:processing_baseline >= 04.00` and `earthsearch:boa_offset_applied: false` (all carrying
+`raster:bands[0].offset = -0.1`) against the exact same scene in `sentinel-2-c1-l2a`:
+
+| Year | Region | Tile | `sentinel-2-l2a` Item | Baseline | `l2a` median / min (`% < 500`) | `c1 - l2a` (`diff == 1000`) |
+|---|---|---|---|---|---|---|
+| 2025 | Europe | `29SNA` | `S2C_29SNA_20250311_0_L2A` | `05.11` | `160` / `111` (`99.95%`) | `1000` (`100.00%`) |
+| 2025 | East Africa | `36MYD` | `S2C_36MYD_20250311_0_L2A` | `05.11` | `996.5` / `366` (`0.39%`) | `1000` (`100.00%`) |
+| 2025 | East Africa | `37MBU` | `S2B_37MBU_20250303_0_L2A` | `05.11` | `1038` / `221` (`9.92%`) | `1000` (`100.00%`) |
+| 2025 | India | `43PEP` | `S2B_43PEP_20250311_0_L2A` | `05.11` | `347` / `159` (`86.90%`) | `1000` (`100.00%`) |
+| 2025 | East Asia | `50QLK` | `S2C_50QLK_20250311_0_L2A` | `05.11` | `181` / `1` (`82.15%`) | `1000` (`100.00%`) |
+| 2024 | Europe | `31SCV` | `S2C_31SCV_20241219_1_L2A` | `05.11` | `1992` / `446` (`0.11%`) | `1000` (`100.00%`) |
+| 2024 | Europe | `33TUG` | `S2C_33TUG_20241031_1_L2A` | `05.11` | `448` / `1` (`58.72%`) | `1000` (`99.32%`; remaining `0.68%` clamped `max(1, c1-1000)`) |
+| 2024 | East Africa | `36NTF` | `S2C_36NTF_20241217_1_L2A` | `05.11` | `406` / `130` (`79.03%`) | `1000` (`100.00%`) |
+| 2024 | India | `43RGM` | `S2C_43RGM_20241030_1_L2A` | `05.11` | `1422` / `450` (`0.03%`) | `1000` (`100.00%`) |
+| 2024 | India | `45RVP` | `S2C_45RVP_20241217_1_L2A` | `05.11` | `2426` / `1278` (`0.00%`) | `1000` (`100.00%`) |
+| 2024 | East Asia | `52SCC` | `S2C_52SCC_20241219_1_L2A` | `05.11` | `84` / `54` (`100.00%`) | `1000` (`100.00%`) |
+| 2023 | Europe | `30SUG` | `S2A_30SUG_20230322_0_L2A` | `05.09` | `1660` / `225` (`0.31%`) | `1000` (`100.00%`) |
+| 2023 | East Africa | `36NVF` | `S2A_36NVF_20230524_0_L2A` | `05.09` | `732` / `186` (`31.68%`) | `1000` (`100.00%`) |
+| 2023 | East Asia | `52SEA` | `S2B_52SEA_20230710_0_L2A` | `05.09` | `370` / `239` (`99.09%`) | `1000` (`100.00%`) |
+| 2023 | North Africa | `34RFT` | `S2A_34RFT_20230711_0_L2A` | `05.09` | `5208` / `4912` (`0.00%`) | `1000` (`100.00%`) |
+
+**Counts:** **15 / 15** paired `sentinel-2-l2a` vs `sentinel-2-c1-l2a` scenes had the `+1000` DN
+offset already removed in `sentinel-2-l2a` (**14 / 15** exact `diff == 1000` on 100% of valid
+pixels; **1 / 15** `diff == 1000` on 99.32% and `max(1, c1 - 1000)` clamping on 0.68%); **0 / 15**
+still carried the offset. Four additional 2022 `boa_offset_applied: false` scenes
+(`S2B_35TQM_20221228_0_L2A` PB `05.09`, `S2A_32TMN_20221117_0_L2A`, `S2A_32TMP_20221117_0_L2A`,
+`S2B_34SCE_20221117_0_L2A`, all PB `04.00`) also showed `74%–100%` of valid DNs `< 500` (min `1..142`).
+
 ### Multi-scene offset consistency (`rs.baseline_consistency`)
 
 `rs.baseline_consistency` (`--check-baseline`) also accounts for `earthsearch:boa_offset_applied`.
 Mixing an Earth Search v1 scene (`earthsearch:boa_offset_applied: true`, stored offset `0`) with a
-Planetary Computer post-04.00 scene (stored offset `-0.1`) fails, and items with contradictory
-baseline/offset metadata return `not-run`.
+Planetary Computer post-04.00 scene (stored offset `-0.1`) fails; Earth Search v1 `sentinel-2-l2a`
+post-04.00 items with `boa_offset_applied` `false`/missing or contradictory baseline/offset metadata
+return `not-run`.
 
 ---
 
@@ -148,16 +189,27 @@ silent rather than raising false alarms.
 
 Flags **only** when the script or notebook explicitly identifies the catalog:
 
-- **Earth Search v1 (`earth-search.aws.element84.com/v1`, `sentinel-2-l2a`)**: flags unconditional
-  `- 1000` or `- 0.1` offset subtraction on Sentinel-2 bands/reflectance unless the code guards on
-  `earthsearch:boa_offset_applied`, `s2:processing_baseline`, `raster:bands`, or `boa_add_offset`.
-  Does **not** flag `sentinel-2-c1-l2a` (which does not pre-apply the offset).
+- **Earth Search v1 (`earth-search.aws.element84.com/v1`, `sentinel-2-l2a`)**:
+  - flags subtracting `1000` or `0.1` on Sentinel-2 bands/reflectance — **including** when the code's
+    only guard is `earthsearch:boa_offset_applied is True` / `== True` or `s2:processing_baseline`
+    (unsafe because Earth Search v1 `sentinel-2-l2a` sets `boa_offset_applied: false` on scenes
+    whose pixels already have the offset removed);
+  - flags applying STAC metadata offsets (`raster:bands[...]["offset"]`, `.get("offset", ...)`,
+    fallback `-0.1`/`-1000`) to pixels;
+  - flags `mask_and_scale=True` or `rescale=True` on those assets (use `rescale=False` /
+    `mask_and_scale=False` or switch to `sentinel-2-c1-l2a`).
+  - **Silent** on `sentinel-2-c1-l2a` and on code that explicitly branches on the collection
+    (`if item.collection_id == ...` / `if collection == ...`).
 - **Planetary Computer (`planetarycomputer.microsoft.com` / `planetary_computer` + `sentinel-2-l2a`)**:
-  flags `/ 10000` or `* 0.0001` scaling **only** when explicit post-04.00 evidence is present
-  (dates `>= 2022-02` or baseline `04.xx`/`05.xx`) and no offset handling (`- 1000`, `- 0.1`,
+  flags `/ 10000` or `* 0.0001` scaling **only** when post-04.00 evidence is present — either an
+  explicit date `>= 2022-02` / baseline `04.xx`/`05.xx`, **or** a relative recent-scene window built
+  from the current date (`datetime.now()`, `date.today()`, `pd.Timestamp.now()`, `timedelta`,
+  `relativedelta`, or strings such as `"last 30 days"`) — and no offset handling (`- 1000`, `- 0.1`,
   `rescale=True`, `mask_and_scale=True`, `odc.stac`, or metadata check) exists.
-- **Unknown or ambiguous catalog** (local GeoTIFFs, custom STAC URLs, multi-catalog wrappers, or
-  Planetary Computer without post-04.00 date/baseline): **never flagged**.
+  **Silent** on old fixed pre-04.00 ranges (including `datetime(2020, 7, 1) + timedelta(...)`) and
+  when no date/window is given.
+- **Unknown or ambiguous catalog** (local GeoTIFFs, custom STAC URLs, multi-catalog wrappers):
+  **never flagged**.
 
 ### `TP007` (error) — Unmasked Sentinel-2 DN `0` in statistics
 

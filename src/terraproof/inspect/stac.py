@@ -44,6 +44,15 @@ def inspect_stac_item(path: str | os.PathLike) -> dict:
             "bands": bands,
         }
 
+    links = [
+        {"rel": link.get("rel"), "href": link.get("href")}
+        for link in (data.get("links") or [])
+        if isinstance(link, dict) and link.get("rel") in ("self", "collection", "root", "parent")
+    ]
+    earthsearch_properties = sorted(
+        key for key in properties if isinstance(key, str) and key.startswith("earthsearch:")
+    )
+
     return {
         "kind": "stac",
         "path": path,
@@ -59,5 +68,7 @@ def inspect_stac_item(path: str | os.PathLike) -> dict:
         "sat_relative_orbit": properties.get("sat:relative_orbit"),
         "s2_processing_baseline": properties.get("s2:processing_baseline"),
         "earthsearch_boa_offset_applied": properties.get("earthsearch:boa_offset_applied"),
+        "earthsearch_properties": earthsearch_properties,
+        "links": links,
         "assets": assets,
     }

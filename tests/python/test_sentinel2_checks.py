@@ -63,6 +63,7 @@ def _s2_stac_doc(
     collection: str = "sentinel-2-l2a",
     properties: dict | None = None,
     assets: dict | None = None,
+    links: list[dict] | None = None,
     stac_version: str = "1.0.0",
 ) -> dict:
     return {
@@ -77,7 +78,7 @@ def _s2_stac_doc(
         },
         "properties": {"datetime": "2024-06-01T08:30:00Z", "proj:epsg": 32636, **(properties or {})},
         "assets": assets or {},
-        "links": [],
+        "links": links or [],
     }
 
 
@@ -548,6 +549,180 @@ def test_baseline_consistency_detects_earthsearch_vs_planetary_computer_mismatch
     res_conflict = _one(evaluate([str(es_real_1), str(bad_item)], check_baseline=True)[0], "rs.baseline_consistency")
     assert res_conflict.status == "not-run"
 
+    # Unreliable Earth Search v1 sentinel-2-l2a false flag -> not-run in baseline_consistency
+    es_false = _write_stac(
+        tmp_path / "es_false.json",
+        _s2_stac_doc(
+            item_id="S2C_29SNA_20250311_0_L2A",
+            properties={"s2:processing_baseline": "05.11", "earthsearch:boa_offset_applied": False},
+            assets={"red": {"href": "red.tif", "raster:bands": [{"scale": 0.0001, "offset": -0.1}]}},
+        ),
+    )
+    res_unreliable = _one(evaluate([str(es_real_1), str(es_false)], check_baseline=True)[0], "rs.baseline_consistency")
+    assert res_unreliable.status == "not-run"
+
+
+@pytest.mark.parametrize("full_scan", [False, True])
+@pytest.mark.parametrize("flag_mode", ["false_prop", "missing_with_es_link", "missing_with_es_other_prop"])
+def test_s2_earth_search_v1_false_or_missing_flag_overridden_by_confirming_pixels(
+    tmp_path, evaluate, full_scan, flag_mode
+):
+    """Fix 1 table row 2: Earth Search v1 sentinel-2-l2a (baseline >= 04.00) with boa_offset_applied
+    false or missing + pixels confirming removal (>=1% valid DN < 500) -> expected offset 0 with
+    override evidence; correct DN*0.0001 passes and doubly-offset (DN-1000)*0.0001 fails."""
+    dn = np.full((SIDE, SIDE), 1800, dtype="uint16")
+    dn[:8, :] = 320  # 25% of pixels < 500 -> confirms +1000 BOA offset already removed
+    dn[0, 0] = 0
+    raw_path = _write_tif(tmp_path / f"B04_es_{flag_mode}_{full_scan}.tif", dn, nodata=0)
+
+    props: dict = {"datetime": "2025-03-11T11:21:39Z", "s2:processing_baseline": "05.11"}
+    links: list[dict] = []
+    if flag_mode == "false_prop":
+        props["earthsearch:boa_offset_applied"] = False
+    elif flag_mode == "missing_with_es_link":
+        links = [
+            {
+                "rel": "self",
+                "href": "https://earth-search.aws.element84.com/v1/collections/sentinel-2-l2a/items/S2C_29SNA_20250311_0_L2A",
+            },
+            {
+                "rel": "collection",
+                "href": "https://earth-search.aws.element84.com/v1/collections/sentinel-2-l2a",
+            },
+        ]
+    else:
+        props["earthsearch:payload_id"] = "roda-sentinel2/workflow-sentinel2-to-stac/test"
+
+    item_path = _write_stac(
+        tmp_path / f"es_{flag_mode}_{full_scan}.json",
+        _s2_stac_doc(
+            item_id="S2C_29SNA_20250311_0_L2A",
+            collection="sentinel-2-l2a",
+            properties=props,
+            assets={"red": {"href": raw_path.name, "raster:bands": [{"scale": 0.0001, "offset": -0.1, "nodata": 0}]}},
+            links=links,
+        ),
+    )
+    stac = inspect_dataset(str(item_path))
+    ref = inspect_dataset(str(raw_path))
+
+    # Correct: DN * 0.0001 -> PASS with boa_flag_overridden_by_pixels=True
+    good_arr = dn.astype("float32") * 0.0001
+    good_arr[dn == 0] = np.nan
+    good_out = _write_tif(tmp_path / f"es_row2_good_{flag_mode}_{full_scan}.tif", good_arr, nodata=np.nan)
+    res_good = _one(
+        evaluate([str(good_out)], reference_input=ref, stac_item=stac, stac_asset="red", processing_full_scan=full_scan)[0],
+        "rs.scale_applied_once",
+    )
+    assert res_good.status == "pass"
+    assert res_good.evidence["earthsearch_v1_s2_l2a"] is True
+    assert res_good.evidence["boa_flag_overridden_by_pixels"] is True
+    assert res_good.evidence["pixel_confirmed_offset_removed"] is True
+    assert res_good.evidence["dn_below_500_fraction"] >= 0.01
+
+    # Wrong: doubly-offset (DN - 1000) * 0.0001 -> FAIL (must NOT pass!)
+    double_arr = (dn.astype("float32") - 1000.0) * 0.0001
+    double_arr[dn == 0] = np.nan
+    double_out = _write_tif(tmp_path / f"es_row2_double_{flag_mode}_{full_scan}.tif", double_arr, nodata=np.nan)
+    res_double = _one(
+        evaluate([str(double_out)], reference_input=ref, stac_item=stac, stac_asset="red", processing_full_scan=full_scan)[0],
+        "rs.scale_applied_once",
+    )
+    assert res_double.status == "fail"
+    assert res_double.evidence["boa_flag_overridden_by_pixels"] is True
+    assert res_double.evidence["matched_extra_boa_offset_fraction"] >= 0.99
+
+
+@pytest.mark.parametrize("flag_mode", ["false_prop", "missing_with_es_link"])
+def test_s2_earth_search_v1_false_or_missing_flag_unconfirmed_pixels_is_not_run(tmp_path, evaluate, flag_mode):
+    """Fix 1 table row 3: Earth Search v1 sentinel-2-l2a (baseline >= 04.00) with boa_offset_applied
+    false or missing + pixels do NOT confirm removal (bright scene, all DN >= 2000) -> NOT_RUN
+    (never pass, never fail assuming -0.1)."""
+    rng = np.random.default_rng(99)
+    dn = rng.integers(2200, 4800, size=(SIDE, SIDE), dtype=np.uint16)
+    dn[0, 0] = 0
+    raw_path = _write_tif(tmp_path / f"B04_bright_{flag_mode}.tif", dn, nodata=0)
+
+    props: dict = {"datetime": "2025-03-11T09:00:00Z", "s2:processing_baseline": "05.11"}
+    links: list[dict] = []
+    if flag_mode == "false_prop":
+        props["earthsearch:boa_offset_applied"] = False
+    else:
+        links = [
+            {
+                "rel": "collection",
+                "href": "https://earth-search.aws.element84.com/v1/collections/sentinel-2-l2a",
+            }
+        ]
+    item_path = _write_stac(
+        tmp_path / f"es_bright_{flag_mode}.json",
+        _s2_stac_doc(
+            item_id="S2A_34RFT_20250311_0_L2A",
+            collection="sentinel-2-l2a",
+            properties=props,
+            assets={"red": {"href": raw_path.name, "raster:bands": [{"scale": 0.0001, "offset": -0.1, "nodata": 0}]}},
+            links=links,
+        ),
+    )
+    stac = inspect_dataset(str(item_path))
+    ref = inspect_dataset(str(raw_path))
+
+    # Neither DN*0.0001 nor (DN-1000)*0.0001 may pass or fail: BOTH must be not-run!
+    out_zero_arr = dn.astype("float32") * 0.0001
+    out_zero_arr[dn == 0] = np.nan
+    out_zero = _write_tif(tmp_path / f"bright_zero_{flag_mode}.tif", out_zero_arr, nodata=np.nan)
+    res_zero = _one(
+        evaluate([str(out_zero)], reference_input=ref, stac_item=stac, stac_asset="red")[0],
+        "rs.scale_applied_once",
+    )
+    assert res_zero.status == "not-run"
+    assert res_zero.evidence["earthsearch_v1_s2_l2a"] is True
+    assert res_zero.evidence["boa_flag_overridden_by_pixels"] is False
+    assert res_zero.evidence["dn_below_500_fraction"] == 0.0
+
+    out_minus_arr = (dn.astype("float32") - 1000.0) * 0.0001
+    out_minus_arr[dn == 0] = np.nan
+    out_minus = _write_tif(tmp_path / f"bright_minus_{flag_mode}.tif", out_minus_arr, nodata=np.nan)
+    res_minus = _one(
+        evaluate([str(out_minus)], reference_input=ref, stac_item=stac, stac_asset="red")[0],
+        "rs.scale_applied_once",
+    )
+    assert res_minus.status == "not-run"
+
+
+def test_s2_earth_search_v1_c1_l2a_keeps_standard_minus_0_1_logic(tmp_path, evaluate):
+    """Earth Search v1 sentinel-2-c1-l2a keeps its standard -0.1 offset logic (unaffected by Fix 1)."""
+    dn = np.full((SIDE, SIDE), 2600, dtype="uint16")
+    dn[0, 0] = 0
+    raw_path = _write_tif(tmp_path / "B04_c1.tif", dn, nodata=0)
+    item_path = _write_stac(
+        tmp_path / "es_c1_item.json",
+        _s2_stac_doc(
+            item_id="S2C_T29SNA_20250311T112034_L2A",
+            collection="sentinel-2-c1-l2a",
+            properties={"datetime": "2025-03-11T11:21:39Z", "s2:processing_baseline": "05.11"},
+            assets={"red": {"href": raw_path.name, "raster:bands": [{"scale": 0.0001, "offset": -0.1, "nodata": 0}]}},
+            links=[
+                {
+                    "rel": "collection",
+                    "href": "https://earth-search.aws.element84.com/v1/collections/sentinel-2-c1-l2a",
+                }
+            ],
+        ),
+    )
+    stac = inspect_dataset(str(item_path))
+    ref = inspect_dataset(str(raw_path))
+
+    good_arr = (dn.astype("float32") - 1000.0) * 0.0001
+    good_arr[dn == 0] = np.nan
+    good_out = _write_tif(tmp_path / "c1_good.tif", good_arr, nodata=np.nan)
+    assert _one(evaluate([str(good_out)], reference_input=ref, stac_item=stac, stac_asset="red")[0], "rs.scale_applied_once").status == "pass"
+
+    bad_arr = dn.astype("float32") * 0.0001
+    bad_arr[dn == 0] = np.nan
+    bad_out = _write_tif(tmp_path / "c1_bad.tif", bad_arr, nodata=np.nan)
+    assert _one(evaluate([str(bad_out)], reference_input=ref, stac_item=stac, stac_asset="red")[0], "rs.scale_applied_once").status == "fail"
+
 
 # ==============================================================================
 # 2. SCL mask check extensions (rs.cloud_mask_applied with s2-scl + qa_keep_codes)
@@ -672,6 +847,58 @@ def test_scl_keep_codes_catches_unmasked_rejected_classes_and_overmasked_valid_c
             "nir = nir / 10000\n",
         ),
         (
+            "es_v1_applies_raster_bands_offset_subscript",
+            'url = "https://earth-search.aws.element84.com/v1"\n'
+            'col = "sentinel-2-l2a"\n'
+            'band = item.assets["red"].extra_fields["raster:bands"][0]\n'
+            'refl = b04 * band["scale"] + band["offset"]\n',
+        ),
+        (
+            "es_v1_applies_raster_bands_get_offset_fallback",
+            'url = "https://earth-search.aws.element84.com/v1"\n'
+            'col = "sentinel-2-l2a"\n'
+            'band = item.assets["red"].extra_fields["raster:bands"][0]\n'
+            'offset = band.get("offset", -0.1)\n'
+            "refl = b04 * 0.0001 + offset\n",
+        ),
+        (
+            "es_v1_fallback_constant_offset_var",
+            'url = "https://earth-search.aws.element84.com/v1"\n'
+            'col = "sentinel-2-l2a"\n'
+            "boa_offset = -1000\n"
+            "refl = (b04 + boa_offset) / 10000.0\n",
+        ),
+        (
+            "es_v1_rioxarray_mask_and_scale_true",
+            'url = "https://earth-search.aws.element84.com/v1"\n'
+            'col = "sentinel-2-l2a"\n'
+            'da = rioxarray.open_rasterio(item.assets["red"].href, mask_and_scale=True)\n',
+        ),
+        (
+            "es_v1_stackstac_rescale_true",
+            'url = "https://earth-search.aws.element84.com/v1"\n'
+            'col = "sentinel-2-l2a"\n'
+            "cube = stackstac.stack(items, rescale=True)\n",
+        ),
+        (
+            "es_v1_unsafe_boa_offset_applied_guard_only",
+            'url = "https://earth-search.aws.element84.com/v1"\n'
+            'col = "sentinel-2-l2a"\n'
+            'if item.properties.get("earthsearch:boa_offset_applied") is not True:\n'
+            '    if float(item.properties["s2:processing_baseline"]) >= 4.0:\n'
+            "        b04 = b04 - 1000\n"
+            "refl = b04 / 10000.0\n",
+        ),
+        (
+            "es_v1_unsafe_boa_offset_applied_eq_true_else",
+            'url = "https://earth-search.aws.element84.com/v1"\n'
+            'col = "sentinel-2-l2a"\n'
+            'if item.properties.get("earthsearch:boa_offset_applied") == True:\n'
+            "    refl = b04 / 10000.0\n"
+            "else:\n"
+            "    refl = (b04 - 1000) / 10000.0\n",
+        ),
+        (
             "pc_post04_omits_offset",
             "import planetary_computer as pc\n"
             'url = "https://planetarycomputer.microsoft.com/api/stac/v1"\n'
@@ -684,6 +911,39 @@ def test_scl_keep_codes_catches_unmasked_rejected_classes_and_overmasked_valid_c
             'col = "sentinel-2-l2a"\n'
             'baseline = "05.09"\n'
             "red_refl = red * 0.0001\n",
+        ),
+        (
+            "pc_relative_datetime_now_timedelta_omits_offset",
+            "from datetime import datetime, timedelta\n"
+            "import planetary_computer as pc\n"
+            "end = datetime.now()\n"
+            "start = end - timedelta(days=30)\n"
+            'search = client.search(collections=["sentinel-2-l2a"], datetime=f"{start:%Y-%m-%d}/{end:%Y-%m-%d}")\n'
+            "refl = b04 / 10000.0\n",
+        ),
+        (
+            "pc_relative_date_today_relativedelta_omits_offset",
+            "from datetime import date\n"
+            "from dateutil.relativedelta import relativedelta\n"
+            "import planetary_computer as pc\n"
+            "start = date.today() - relativedelta(months=2)\n"
+            'search = client.search(collections=["sentinel-2-l2a"], datetime=f"{start}/..")\n'
+            "refl = b04 * 0.0001\n",
+        ),
+        (
+            "pc_relative_pd_timestamp_now_omits_offset",
+            "import pandas as pd\n"
+            "import planetary_computer as pc\n"
+            "now = pd.Timestamp.now()\n"
+            'search = client.search(collections=["sentinel-2-l2a"], datetime=str(now.date()))\n'
+            "refl = b04 / 10000.0\n",
+        ),
+        (
+            "pc_relative_string_last_n_days_omits_offset",
+            "import planetary_computer as pc\n"
+            'window = "last 14 days"\n'
+            'search = client.search(collections=["sentinel-2-l2a"])\n'
+            "refl = b04 / 10000.0\n",
         ),
     ],
 )
@@ -702,26 +962,47 @@ def test_tp006_positive_cases_flag(label, code):
             "refl = b04 / 10000.0\n",
         ),
         (
-            "es_v1_guarded_on_boa_offset_applied",
+            "es_v1_rescale_false_safe",
             'url = "https://earth-search.aws.element84.com/v1"\n'
             'col = "sentinel-2-l2a"\n'
-            'if not item.properties.get("earthsearch:boa_offset_applied"):\n'
-            "    b04 = b04 - 1000\n"
-            "refl = b04 / 10000.0\n",
+            "cube = stackstac.stack(items, rescale=False) / 10000.0\n",
         ),
         (
-            "es_v1_guarded_on_processing_baseline",
+            "es_v1_open_rasterio_masked_only_safe",
             'url = "https://earth-search.aws.element84.com/v1"\n'
             'col = "sentinel-2-l2a"\n'
-            'if float(item.properties["s2:processing_baseline"]) >= 4.0:\n'
-            "    b04 = b04 - 1000\n"
-            "refl = b04 / 10000.0\n",
+            'da = rioxarray.open_rasterio(item.assets["red"].href, masked=True, mask_and_scale=False)\n'
+            "refl = da / 10000.0\n",
         ),
         (
             "es_v1_c1_l2a_collection_keeps_offset",
             'url = "https://earth-search.aws.element84.com/v1"\n'
             'col = "sentinel-2-c1-l2a"\n'
             "refl = (b04 - 1000) / 10000.0\n",
+        ),
+        (
+            "es_v1_c1_l2a_rescale_true_and_metadata_offset_safe",
+            'url = "https://earth-search.aws.element84.com/v1"\n'
+            'col = "sentinel-2-c1-l2a"\n'
+            "cube = stackstac.stack(items, rescale=True)\n"
+            'band = item.assets["red"].extra_fields["raster:bands"][0]\n'
+            'refl = b04 * band["scale"] + band["offset"]\n',
+        ),
+        (
+            "es_v1_collection_branching_by_collection_id_silent",
+            'url = "https://earth-search.aws.element84.com/v1"\n'
+            'if item.collection_id == "sentinel-2-l2a":\n'
+            "    refl = b04 / 10000.0\n"
+            "else:\n"
+            "    refl = (b04 - 1000) / 10000.0\n",
+        ),
+        (
+            "es_v1_collection_branching_metadata_offset_silent",
+            'url = "https://earth-search.aws.element84.com/v1"\n'
+            'if collection == "sentinel-2-l2a":\n'
+            "    cube = stackstac.stack(items, rescale=False) / 10000.0\n"
+            "else:\n"
+            "    cube = stackstac.stack(items, rescale=True)\n",
         ),
         (
             "pc_post04_correct_subtracts_1000",
@@ -736,9 +1017,26 @@ def test_tp006_positive_cases_flag(label, code):
             "refl = b04 * 0.0001 - 0.1\n",
         ),
         (
+            "pc_relative_window_with_offset_handled",
+            "from datetime import datetime, timedelta\n"
+            "import planetary_computer as pc\n"
+            "start = datetime.now() - timedelta(days=30)\n"
+            'search = client.search(collections=["sentinel-2-l2a"], datetime=f"{start:%Y-%m-%d}/..")\n'
+            "refl = (b04 - 1000) / 10000.0\n",
+        ),
+        (
             "pc_pre04_2020_scene_no_offset_needed",
             "import planetary_computer as pc\n"
             'search = client.search(collections=["sentinel-2-l2a"], datetime="2020-07-01/2020-07-31")\n'
+            "refl = b04 / 10000.0\n",
+        ),
+        (
+            "pc_pre04_fixed_datetime_plus_timedelta_silent",
+            "from datetime import datetime, timedelta\n"
+            "import planetary_computer as pc\n"
+            "start = datetime(2020, 7, 1)\n"
+            "end = start + timedelta(days=15)\n"
+            'search = client.search(collections=["sentinel-2-l2a"], datetime=f"{start:%Y-%m-%d}/{end:%Y-%m-%d}")\n'
             "refl = b04 / 10000.0\n",
         ),
         (
@@ -759,6 +1057,12 @@ def test_tp006_positive_cases_flag(label, code):
             'with rasterio.open("S2A_MSIL2A_20240601_B04.tif") as src:\n'
             "    b04 = src.read(1, masked=True)\n"
             "refl = (b04 - 1000) / 10000.0\n",
+        ),
+        (
+            "unknown_catalog_metadata_offset_and_mask_and_scale_silent",
+            'band = item.assets["red"].extra_fields["raster:bands"][0]\n'
+            'da = rioxarray.open_rasterio(item.assets["red"].href, mask_and_scale=True)\n'
+            'refl = b04 * band["scale"] + band["offset"]\n',
         ),
         (
             "unknown_catalog_local_file_never_flagged_without_offset",

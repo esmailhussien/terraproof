@@ -167,9 +167,32 @@ def _is_sentinel2_stac(stac_item: dict, encoding: str | None) -> bool:
         encoding == "s2-l2a"
         or stac_item.get("s2_processing_baseline") is not None
         or stac_item.get("earthsearch_boa_offset_applied") is not None
+        or bool(stac_item.get("earthsearch_properties"))
         or "sentinel-2" in collection
         or item_id.startswith(("s2a_", "s2b_", "s2c_"))
     )
+
+
+def _is_earthsearch_v1_s2_l2a(stac_item: dict) -> bool:
+    """Identify an Earth Search v1 `sentinel-2-l2a` Item from its `self`/`collection` link
+    or `earthsearch:*` properties (never from date). Explicitly excludes `sentinel-2-c1-l2a`."""
+    collection = (stac_item.get("collection") or "").strip().lower()
+    if collection == "sentinel-2-c1-l2a":
+        return False
+    link_hrefs = [
+        str(link.get("href") or "").lower()
+        for link in (stac_item.get("links") or [])
+        if isinstance(link, dict) and link.get("rel") in ("self", "collection")
+    ]
+    if any("earth-search.aws.element84.com/v1" in href and "/collections/sentinel-2-c1-l2a" in href for href in link_hrefs):
+        return False
+    if any("earth-search.aws.element84.com/v1" in href and "/collections/sentinel-2-l2a" in href for href in link_hrefs):
+        return True
+    has_es_v1_link = any("earth-search.aws.element84.com/v1" in href for href in link_hrefs)
+    has_es_props = bool(stac_item.get("earthsearch_properties")) or (
+        stac_item.get("earthsearch_boa_offset_applied") is not None
+    )
+    return collection == "sentinel-2-l2a" and (has_es_v1_link or has_es_props)
 
 
 def _inspect_s2_dn_pixels(
@@ -396,6 +419,10 @@ def _resolve_stac_calibration(
 
     stac_offset: float | None = None
     offset_reason: str | None = None
+    is_es_v1_l2a = _is_earthsearch_v1_s2_l2a(stac_item)
+    if is_es_v1_l2a:
+        meta["earthsearch_v1_s2_l2a"] = True
+
     if boa_applied is True:
         if asset_offset is not None and math.isclose(asset_offset, -0.1, abs_tol=1e-9):
             if baseline_post04 is False:
@@ -434,6 +461,37 @@ def _resolve_stac_calibration(
                 )
             else:
                 offset_reason = "earthsearch:boa_offset_applied=true (BOA offset already applied to stored pixels)"
+    elif is_es_v1_l2a and baseline_post04 is True:
+        # Earth Search v1 sentinel-2-l2a Items with baseline >= 04.00 and earthsearch:boa_offset_applied
+        # false or missing frequently still serve pixels with the +1000 BOA offset already removed
+        # (even when raster:bands declares offset -0.1). Trust pixels only when they confirm removal
+        # (>= 1% valid DN < 500); otherwise return not-run (never pass, never fail assuming -0.1).
+        if asset_offset is not None and not (
+            math.isclose(asset_offset, -0.1, abs_tol=1e-9) or math.isclose(asset_offset, 0.0, abs_tol=1e-9)
+        ):
+            return None, (
+                f"Conflicting Sentinel-2 offset metadata: Earth Search v1 sentinel-2-l2a item declares "
+                f"unexpected asset raster:bands offset {asset_offset:g}."
+            ), meta
+        if pixel_ev.get("pixel_confirmed_offset_removed"):
+            stac_offset = 0.0
+            meta["boa_flag_overridden_by_pixels"] = True
+            flag_label = "false" if boa_applied is False else "missing"
+            offset_reason = (
+                f"earthsearch v1 sentinel-2-l2a: earthsearch:boa_offset_applied={flag_label} overridden by "
+                f"pixels ({pixel_ev['dn_below_500_count']}/{pixel_ev['dn_valid_count']} "
+                f"({pixel_ev['dn_below_500_fraction']:.2%}) valid DNs < 500, median {pixel_ev['dn_median']:g}; "
+                "expected offset 0)"
+            )
+        else:
+            meta["boa_flag_overridden_by_pixels"] = False
+            flag_label = "false" if boa_applied is False else "missing"
+            return None, (
+                f"Unreliable Sentinel-2 offset metadata: Earth Search v1 sentinel-2-l2a item (baseline "
+                f"{baseline_raw}) has earthsearch:boa_offset_applied={flag_label}, where stored pixels "
+                "often already have the +1000 BOA offset removed despite raster:bands offset -0.1, and "
+                "the reference DN pixels do not confirm removal (< 1% valid DNs < 500); offset cannot be decided."
+            ), meta
     elif boa_applied is False:
         if baseline_post04 is True:
             if asset_offset is not None and not math.isclose(asset_offset, -0.1, abs_tol=1e-9):
@@ -1216,6 +1274,12 @@ def _baseline_regime(item: dict) -> tuple[str | None, str]:
         if err or version is None:
             return None, err or f"unreadable s2:processing_baseline {stated!r}"
         regime = "post-04.00" if version >= (4, 0) else "pre-04.00"
+        if regime == "post-04.00" and _is_earthsearch_v1_s2_l2a(item):
+            flag_label = "false" if boa_applied is False else "missing"
+            return None, (
+                f"unreliable earthsearch:boa_offset_applied={flag_label} on Earth Search v1 sentinel-2-l2a "
+                f"(baseline {stated}); inspect pixels via rs.scale_applied_once"
+            )
         expected_offset = -0.1 if regime == "post-04.00" else 0.0
         if asset_offset is not None and not math.isclose(asset_offset, expected_offset, abs_tol=1e-6):
             return None, (

@@ -11,8 +11,10 @@ Default rules:
 - ``TP004`` (error): arithmetic ``mean`` directly on dB backscatter arrays/variables.
 - ``TP005`` (error): credential-bearing or signed URL query strings embedded in source literals.
 - ``TP006`` (error): Sentinel-2 baseline-04.00 BOA offset mismatch for an explicitly identified catalog
-  (subtracting 1000 / 0.1 on Earth Search v1 ``sentinel-2-l2a``, or omitting the offset on Planetary
-  Computer post-04.00 scenes). Silent when the catalog is unknown or ambiguous.
+  (subtracting 1000 / 0.1, applying STAC ``raster:bands`` offset, ``rescale=True`` / ``mask_and_scale=True``,
+  or relying on an unsafe ``boa_offset_applied`` guard on Earth Search v1 ``sentinel-2-l2a``; or omitting
+  the offset on Planetary Computer post-04.00 / relative recent-window scenes). Silent for ``sentinel-2-c1-l2a``,
+  collection-branching code, old fixed ranges, or when the catalog/period is unknown or ambiguous.
 - ``TP007`` (error): ``mean``/``sum`` statistics on a Sentinel-2 band read in the same file/notebook
   without masking DN 0 / nodata.
 
@@ -68,12 +70,26 @@ _POST04_DATE_RE = re.compile(
     r"|\b0[45]\.\d{2}\b)",
     flags=re.IGNORECASE,
 )
+_PRE04_DATE_RE = re.compile(
+    r"(?:201[5-9]-\d{2}(?:-\d{2})?|202[01]-\d{2}(?:-\d{2})?|2022-01(?:-\d{2})?"
+    r"|S2[ABC]_MSIL2A_20(?:1[5-9]|2[01])\d{4}|S2[ABC]_MSIL2A_202201\d{2}"
+    r"|\b0[123]\.\d{2}\b)",
+    flags=re.IGNORECASE,
+)
+_RELATIVE_RECENT_RE = re.compile(
+    r"\b(?:last|past)\s+(?:\d+\s+)?(?:day|days|week|weeks|month|months|year|years)\b",
+    flags=re.IGNORECASE,
+)
 _OFFSET_GUARD_TOKENS = (
     "boa_offset_applied",
     "boa_add_offset",
     "processing_baseline",
     "raster:bands",
 )
+_OFFSET_META_KEYS = frozenset({"offset", "raster:offset", "boa_add_offset"})
+_NOW_TODAY_METHODS = frozenset({"now", "utcnow", "today"})
+_NOW_TODAY_RECEIVERS = frozenset({"datetime", "date", "dt", "timestamp", "pd", "pandas", "pendulum", "arrow"})
+_TIMEDELTA_NAMES = frozenset({"timedelta", "relativedelta"})
 _S2_NON_REFLECTANCE_RE = re.compile(
     r"(?:^|[^a-z0-9])(?:scl|qa|qa_pixel|mask|aot|wvp|tci|clm|cld|snw|visual|preview|thumbnail)(?:[^a-z0-9]|$)",
     flags=re.IGNORECASE,
@@ -340,6 +356,81 @@ def _is_s2_open_arg(node: ast.AST, s2_path_vars: set[str], has_s2_context: bool)
     return False
 
 
+def _is_collection_branch_test(test: ast.AST) -> bool:
+    """Return True if an `if` / ternary condition branches on STAC collection identity."""
+    for sub in ast.walk(test):
+        if isinstance(sub, ast.Constant) and isinstance(sub.value, str):
+            low = sub.value.lower()
+            if "sentinel-2-c1-l2a" in low or "sentinel-2-l2a" in low or "c1-l2a" in low or low == "c1":
+                return True
+        elif isinstance(sub, ast.Attribute) and sub.attr.lower() in ("collection", "collection_id", "collections"):
+            return True
+        elif isinstance(sub, ast.Name) and sub.id.lower() in ("collection", "collection_id", "col", "collections"):
+            return True
+    return False
+
+
+def _is_offset_meta_expr(node: ast.AST) -> bool:
+    """Return True if *node* reads an offset from STAC/band metadata (e.g. band['offset'], .get('offset', ...))
+    or uses a fallback constant of -0.1 / -1000."""
+    for sub in ast.walk(node):
+        if isinstance(sub, ast.Subscript) and isinstance(sub.slice, ast.Constant) and isinstance(sub.slice.value, str):
+            if sub.slice.value.strip().lower() in _OFFSET_META_KEYS:
+                return True
+        elif isinstance(sub, ast.Call) and isinstance(sub.func, ast.Attribute) and sub.func.attr == "get":
+            if sub.args and isinstance(sub.args[0], ast.Constant) and isinstance(sub.args[0].value, str):
+                if sub.args[0].value.strip().lower() in _OFFSET_META_KEYS:
+                    return True
+    return False
+
+
+def _is_offset_fallback_constant(node: ast.AST) -> bool:
+    """Return True if *node* evaluates to or falls back to +/-0.1 or +/-1000 (BOA offset constants)."""
+    val = _numeric_value(node)
+    if val is not None and (_is_close(abs(val), 0.1) or _is_close(abs(val), 1000.0)):
+        return True
+    if isinstance(node, ast.BoolOp) and isinstance(node.op, ast.Or):
+        return any(_is_offset_fallback_constant(v) for v in node.values)
+    if isinstance(node, ast.IfExp):
+        return _is_offset_fallback_constant(node.body) or _is_offset_fallback_constant(node.orelse)
+    return False
+
+
+def _is_now_or_today_call(call: ast.Call) -> bool:
+    func = call.func
+    if isinstance(func, ast.Attribute) and func.attr in _NOW_TODAY_METHODS:
+        recv = func.value
+        if isinstance(recv, ast.Name) and recv.id.lower() in _NOW_TODAY_RECEIVERS:
+            return True
+        if isinstance(recv, ast.Attribute) and recv.attr.lower() in _NOW_TODAY_RECEIVERS:
+            return True
+    return False
+
+
+def _is_timedelta_call(call: ast.Call) -> bool:
+    func = call.func
+    if isinstance(func, ast.Name) and func.id.lower() in _TIMEDELTA_NAMES:
+        return True
+    if isinstance(func, ast.Attribute) and func.attr.lower() in _TIMEDELTA_NAMES:
+        return True
+    return False
+
+
+def _is_pre04_date_constructor(call: ast.Call) -> bool:
+    """Return True for explicit pre-04.00 date/datetime constructor calls like datetime(2020, 7, 1)."""
+    func = call.func
+    name = func.attr.lower() if isinstance(func, ast.Attribute) else (func.id.lower() if isinstance(func, ast.Name) else "")
+    if name not in ("date", "datetime", "timestamp") or not call.args:
+        return False
+    year = _numeric_value(call.args[0])
+    if year is None or not (2015 <= year <= 2022):
+        return False
+    if year < 2022:
+        return True
+    month = _numeric_value(call.args[1]) if len(call.args) >= 2 else None
+    return month == 1.0
+
+
 def _collect_doc_context(parsed_cells: list[tuple[int, ast.AST]]) -> dict[str, Any]:
     """Single pre-pass across a script or all code cells of a notebook to collect catalog and repair context."""
     has_es_v1_url = False
@@ -347,7 +438,12 @@ def _collect_doc_context(parsed_cells: list[tuple[int, ast.AST]]) -> dict[str, A
     has_pc_marker = False
     has_s2_l2a_collection = False
     has_s2_any = False
-    has_post04_evidence = False
+    has_post04_literal = False
+    has_pre04_literal = False
+    has_now_or_today = False
+    has_timedelta = False
+    has_relative_recent_str = False
+    has_collection_branch = False
     has_offset_guard = False
     has_offset_arith = False
     has_auto_rescale = False
@@ -371,9 +467,16 @@ def _collect_doc_context(parsed_cells: list[tuple[int, ast.AST]]) -> dict[str, A
                 if "sentinel-2" in low or "sentinel_2" in low or re.search(r"\bs2[abc]_", low):
                     has_s2_any = True
                 if _POST04_DATE_RE.search(text):
-                    has_post04_evidence = True
+                    has_post04_literal = True
+                if _PRE04_DATE_RE.search(text):
+                    has_pre04_literal = True
+                if _RELATIVE_RECENT_RE.search(text):
+                    has_relative_recent_str = True
                 if any(tok in low for tok in _OFFSET_GUARD_TOKENS):
                     has_offset_guard = True
+            elif isinstance(node, (ast.If, ast.IfExp)):
+                if _is_collection_branch_test(node.test):
+                    has_collection_branch = True
             elif isinstance(node, (ast.Import, ast.ImportFrom)):
                 mod = (node.module or "").lower() if isinstance(node, ast.ImportFrom) else ""
                 names = [alias.name.lower() for alias in node.names]
@@ -404,6 +507,12 @@ def _collect_doc_context(parsed_cells: list[tuple[int, ast.AST]]) -> dict[str, A
             elif isinstance(node, ast.Call):
                 if _has_true_kwarg(node, ("rescale", "mask_and_scale")):
                     has_auto_rescale = True
+                if _is_now_or_today_call(node):
+                    has_now_or_today = True
+                if _is_timedelta_call(node):
+                    has_timedelta = True
+                if _is_pre04_date_constructor(node):
+                    has_pre04_literal = True
                 if isinstance(node.func, ast.Attribute) and node.func.attr == "to_crs":
                     var = _name_of(node.func.value)
                     if var:
@@ -426,10 +535,18 @@ def _collect_doc_context(parsed_cells: list[tuple[int, ast.AST]]) -> dict[str, A
     else:
         catalog = None
 
+    has_post04_evidence = (
+        has_post04_literal
+        or has_now_or_today
+        or has_relative_recent_str
+        or (has_timedelta and not has_pre04_literal)
+    )
+
     return {
         "catalog": catalog,
         "has_s2_context": has_s2_any or catalog is not None,
         "has_post04_evidence": has_post04_evidence,
+        "has_collection_branch": has_collection_branch,
         "has_offset_guard": has_offset_guard,
         "has_pc_offset_handling": has_offset_guard or has_offset_arith or has_auto_rescale,
         "has_bounds_repair_check": has_bounds_repair_check,
@@ -457,6 +574,8 @@ class _GeoVisitor(ast.NodeVisitor):
         self.s2_handles: set[str] = set()
         self.unmasked_s2_vars: set[str] = set()
         self.s2_scaled_vars: set[str] = set()
+        self.s2_offset_vars: set[str] = set()
+        self.s2_scale_vars: set[str] = set()
 
     def _add(self, rule_id: str, severity: str, lineno: int, message: str) -> None:
         if rule_id not in self.enabled_rules:
@@ -568,6 +687,31 @@ class _GeoVisitor(ast.NodeVisitor):
 
         if _expr_has_s2_scale(value):
             self.s2_scaled_vars.add(target_name)
+        else:
+            # Also track expressions multiplied/divided by a tracked STAC scale variable.
+            if self.s2_scale_vars and isinstance(value, ast.BinOp) and isinstance(value.op, (ast.Mult, ast.Div)):
+                if any(isinstance(sub, ast.Name) and sub.id in self.s2_scale_vars for sub in ast.walk(value)):
+                    self.s2_scaled_vars.add(target_name)
+
+        low_name = target_name.lower()
+        if _is_offset_meta_expr(value) or (
+            ("offset" in low_name or "boa" in low_name) and _is_offset_fallback_constant(value)
+        ):
+            self.s2_offset_vars.add(target_name)
+        else:
+            self.s2_offset_vars.discard(target_name)
+
+        if (
+            ("scale" in low_name and (_is_close(_numeric_value(value), 0.0001) or _is_close(_numeric_value(value), 10000.0)))
+            or any(
+                isinstance(sub, ast.Constant) and isinstance(sub.value, str)
+                and sub.value.strip().lower() in ("scale", "raster:scale")
+                for sub in ast.walk(value)
+            )
+        ):
+            self.s2_scale_vars.add(target_name)
+        else:
+            self.s2_scale_vars.discard(target_name)
 
         if self._is_unmasked_s2_read(value):
             self.unmasked_s2_vars.add(target_name)
@@ -622,17 +766,36 @@ class _GeoVisitor(ast.NodeVisitor):
             # Visit children except re-triggering TP003 on the same line (dedup guards it anyway).
         self.generic_visit(node)
 
+    def _is_tracked_offset_expr(self, node: ast.AST) -> bool:
+        if _is_offset_meta_expr(node):
+            return True
+        if isinstance(node, ast.Name) and node.id in self.s2_offset_vars:
+            return True
+        if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.USub, ast.UAdd)):
+            return self._is_tracked_offset_expr(node.operand)
+        return False
+
+    def _is_scaled_or_s2_expr(self, node: ast.AST, tracked: set[str]) -> bool:
+        if _expr_has_s2_scale(node) or _expr_has_s2_hint(node, tracked):
+            return True
+        for sub in ast.walk(node):
+            if isinstance(sub, ast.Name) and sub.id in self.s2_scale_vars:
+                return True
+            if isinstance(sub, ast.Constant) and isinstance(sub.value, str) and sub.value.strip().lower() in ("scale", "raster:scale"):
+                return True
+        return False
+
     def visit_AugAssign(self, node: ast.AugAssign) -> None:
         catalog = self.doc_context.get("catalog")
-        if catalog == "earth-search-v1" and not self.doc_context.get("has_offset_guard"):
-            tracked = self.unmasked_s2_vars | self.s2_scaled_vars
+        tracked = self.unmasked_s2_vars | self.s2_scaled_vars
+        if catalog == "earth-search-v1" and not self.doc_context.get("has_collection_branch"):
             if _is_offset_augassign(node, 1000.0) and _expr_has_s2_hint(node.target, tracked):
                 self._add(
                     "TP006",
                     "error",
                     node.lineno,
                     "Subtracting 1000 DN BOA offset on Earth Search v1 sentinel-2-l2a data, whose pixels "
-                    "already have earthsearch:boa_offset_applied=true (double offset shift of -0.1 reflectance).",
+                    "already have the +1000 offset removed (double offset shift of -0.1 reflectance).",
                 )
             elif _is_offset_augassign(node, 0.1) and (
                 (isinstance(node.target, ast.Name) and node.target.id in tracked)
@@ -642,14 +805,22 @@ class _GeoVisitor(ast.NodeVisitor):
                     "error",
                     node.lineno,
                     "Subtracting 0.1 reflectance BOA offset on Earth Search v1 sentinel-2-l2a data, whose pixels "
-                    "already have earthsearch:boa_offset_applied=true (double offset shift of -0.1 reflectance).",
+                    "already have the +1000 offset removed (double offset shift of -0.1 reflectance).",
+                )
+            elif isinstance(node.op, (ast.Add, ast.Sub)) and self._is_tracked_offset_expr(node.value) and self._is_scaled_or_s2_expr(node.target, tracked):
+                self._add(
+                    "TP006",
+                    "error",
+                    node.lineno,
+                    "Applying STAC/metadata BOA offset on Earth Search v1 sentinel-2-l2a pixels, whose "
+                    "raster:bands offset (-0.1) is stale and already removed from stored pixels.",
                 )
         elif (
             catalog == "planetary-computer"
             and self.doc_context.get("has_post04_evidence")
             and not self.doc_context.get("has_pc_offset_handling")
             and _is_scale_augassign(node)
-            and _expr_has_s2_hint(node.target, self.unmasked_s2_vars | self.s2_scaled_vars)
+            and _expr_has_s2_hint(node.target, tracked)
         ):
             self._add(
                 "TP006",
@@ -663,14 +834,14 @@ class _GeoVisitor(ast.NodeVisitor):
     def visit_BinOp(self, node: ast.BinOp) -> None:
         catalog = self.doc_context.get("catalog")
         tracked = self.unmasked_s2_vars | self.s2_scaled_vars
-        if catalog == "earth-search-v1" and not self.doc_context.get("has_offset_guard"):
+        if catalog == "earth-search-v1" and not self.doc_context.get("has_collection_branch"):
             if _is_offset_binop(node, 1000.0) and _expr_has_s2_hint(node.left, tracked):
                 self._add(
                     "TP006",
                     "error",
                     node.lineno,
                     "Subtracting 1000 DN BOA offset on Earth Search v1 sentinel-2-l2a data, whose pixels "
-                    "already have earthsearch:boa_offset_applied=true (double offset shift of -0.1 reflectance).",
+                    "already have the +1000 offset removed (double offset shift of -0.1 reflectance).",
                 )
             elif _is_offset_binop(node, 0.1) and (
                 _expr_has_s2_scale(node.left)
@@ -681,8 +852,20 @@ class _GeoVisitor(ast.NodeVisitor):
                     "error",
                     node.lineno,
                     "Subtracting 0.1 reflectance BOA offset on Earth Search v1 sentinel-2-l2a data, whose pixels "
-                    "already have earthsearch:boa_offset_applied=true (double offset shift of -0.1 reflectance).",
+                    "already have the +1000 offset removed (double offset shift of -0.1 reflectance).",
                 )
+            elif isinstance(node.op, (ast.Add, ast.Sub)):
+                if (
+                    (self._is_tracked_offset_expr(node.right) and self._is_scaled_or_s2_expr(node.left, tracked))
+                    or (isinstance(node.op, ast.Add) and self._is_tracked_offset_expr(node.left) and self._is_scaled_or_s2_expr(node.right, tracked))
+                ):
+                    self._add(
+                        "TP006",
+                        "error",
+                        node.lineno,
+                        "Applying STAC/metadata BOA offset on Earth Search v1 sentinel-2-l2a pixels, whose "
+                        "raster:bands offset (-0.1) is stale and already removed from stored pixels.",
+                    )
         elif (
             catalog == "planetary-computer"
             and self.doc_context.get("has_post04_evidence")
@@ -810,6 +993,21 @@ class _GeoVisitor(ast.NodeVisitor):
                         f"Statistic '.{method}()' called on a Sentinel-2 band read without masking DN 0 (nodata); "
                         "read with masked=True or mask DN 0 / nodata before computing statistics.",
                     )
+
+        # TP006: Earth Search v1 sentinel-2-l2a automatic metadata rescaling (mask_and_scale=True / rescale=True)
+        if (
+            self.doc_context.get("catalog") == "earth-search-v1"
+            and not self.doc_context.get("has_collection_branch")
+            and _has_true_kwarg(node, ("rescale", "mask_and_scale"))
+        ):
+            self._add(
+                "TP006",
+                "error",
+                node.lineno,
+                "Using rescale=True / mask_and_scale=True on Earth Search v1 sentinel-2-l2a assets applies "
+                "their stale raster:bands offset (-0.1) to pixels that already have the BOA offset removed "
+                "(use rescale=False or switch to sentinel-2-c1-l2a).",
+            )
 
         # TP002: continuous resampling on categorical/QA/mask data
         resampling_method: str | None = None
