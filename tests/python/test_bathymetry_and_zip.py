@@ -222,6 +222,49 @@ def test_bathymetry_coverage_max_depth_scopes_coverage_without_hiding_deep_error
     assert checks_empty["coverage"]["status"] == "not-run"
 
 
+@pytest.mark.parametrize("sampling", ["nearest", "bilinear"])
+def test_bathymetry_coverage_depth_bounds_are_inclusive_at_exact_boundary(tmp_path: Path, capsys, sampling):
+    # Four cells with reference depths: 4.999 m (below min=5), 5.0 m (exact min),
+    # 150.0 m (exact max), and 150.001 m (above max=150).
+    centres = [(500005.0, 4999995.0), (500015.0, 4999995.0), (500005.0, 4999985.0), (500015.0, 4999985.0)]
+    pts = _write_points_gpkg(tmp_path / f"boundary_{sampling}.gpkg", centres, [4.999, 5.0, 150.0, 150.001])
+    vertical = {"datum": "EPSG:3855", "unit": "m", "positive": "down"}
+
+    # Raster predicts at exact boundaries (5.0 and 150.0) and is NoData outside them (4.999 and 150.001)
+    raster_ok = _write_raster(
+        tmp_path / f"boundary_ok_{sampling}.tif",
+        np.array([[-9999.0, 5.0], [150.0, -9999.0]], dtype=np.float32),
+    )
+    cfg = {
+        "output_vertical": vertical,
+        "sampling": sampling,
+        "coverage_min_depth_m": 5.0,
+        "coverage_max_depth_m": 150.0,
+        "reference": {"path": pts.name, "field": "depth", "vertical": vertical},
+        "limits": {"max_rmse_m": 0.5, "min_coverage": 1.0},
+    }
+    code_ok, checks_ok, _ = _run_bathy(tmp_path, raster_ok, cfg, capsys)
+    assert code_ok == 0
+    cov = checks_ok["coverage"]["evidence"]
+    assert cov["reference_cells"] == 2
+    assert cov["matched_cells"] == 2
+    assert cov["coverage"] == 1.0
+    assert cov["excluded_outside_coverage_depth"] == 2
+
+    # Dropping the exact-boundary 150.0 m sounding to NoData MUST drop coverage from 2/2 to 1/2 and FAIL,
+    # proving depth == coverage_max_depth_m is included (<=), not excluded (<).
+    raster_miss_exact_max = _write_raster(
+        tmp_path / f"boundary_miss_{sampling}.tif",
+        np.array([[-9999.0, 5.0], [-9999.0, -9999.0]], dtype=np.float32),
+    )
+    code_miss, checks_miss, _ = _run_bathy(tmp_path, raster_miss_exact_max, cfg, capsys)
+    assert code_miss == 3
+    assert checks_miss["coverage"]["status"] == "fail"
+    assert checks_miss["coverage"]["evidence"]["reference_cells"] == 2
+    assert checks_miss["coverage"]["evidence"]["matched_cells"] == 1
+    assert checks_miss["coverage"]["evidence"]["coverage"] == pytest.approx(0.5)
+
+
 # ---------------------------------------------------------------------------
 # 3. IHO S-44 Quadrature TVU + Per-band & P90 limits + config validation
 # ---------------------------------------------------------------------------

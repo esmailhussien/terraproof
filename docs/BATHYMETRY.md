@@ -102,8 +102,12 @@ Supplying a manifest requires it to cover the audit file and all supplied operan
 - **Coverage.** Every cell (or point under `"sampling": "bilinear"`) represented by a valid reference depth
   counts, including those outside the raster and cells with NoData. Declare optional `coverage_max_depth_m`
   (and/or `coverage_min_depth_m`) to restrict the coverage denominator and depth bands to reference soundings
-  within that depth range (for example, `coverage_max_depth_m: 150` for shallow-water coverage limits);
-  excluded deeper/shallower reference records are reported in the evidence, while `bathymetry.reference_agreement`
+  within that depth range (for example, `coverage_max_depth_m: 150` for shallow-water coverage limits).
+  Both bounds are **inclusive**: a reference sounding with `depth == coverage_max_depth_m` (or
+  `depth == coverage_min_depth_m`) is included in the coverage denominator; soundings strictly deeper than
+  `coverage_max_depth_m` (`depth > coverage_max_depth_m`) or strictly shallower than `coverage_min_depth_m`
+  (`depth < coverage_min_depth_m`) are excluded.
+  Excluded deeper/shallower reference records are reported in the evidence, while `bathymetry.reference_agreement`
   still grades every matched prediction the raster delivers. A negative depth is a drying sounding above the
   datum: it counts, falls in the first depth band, and gets only the depth-independent part `a` of the accuracy rule. Records without
   a usable location or a finite depth are counted separately. Depth intervals are lower-inclusive and
