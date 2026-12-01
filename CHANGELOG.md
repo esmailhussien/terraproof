@@ -9,6 +9,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Sentinel-2 data checks and high-precision lint rules
+
+- **STAC-driven Sentinel-2 reflectance verification (`rs.scale_applied_once`).** Added `--stac-item`
+  and `--stac-asset` (matching `stac_item` / `stac_asset` in MCP `run_checks`, contracts, and
+  `terraproof.toml`) so reflectance calibration resolves scale, baseline-04.00 / catalog BOA offset
+  (`earthsearch:boa_offset_applied`, `s2:processing_baseline`, STAC 1.0 `raster:bands` and STAC 1.1
+  `bands`, `collection`), and DN `0` nodata strictly from real metadata — never from acquisition
+  dates. For real Earth Search v1 items carrying `earthsearch:boa_offset_applied: true` alongside a
+  stale `raster:bands.offset: -0.1` (baseline `>= 04.00`), the documented `boa_offset_applied: true`
+  flag is authoritative (expected offset `0.0`); valid non-zero DN pixels are inspected strictly to
+  confirm removal (`>= 1%` `< 500`, never to invert on bright desert scenes) and record
+  `dn_below_500_fraction`, `dn_below_1000_fraction`, and `dn_median` in `evidence`. Missing or
+  genuinely conflicting metadata returns `not-run` (never `pass`). Sentinel-2 DN `0` pixels must
+  remain nodata in delivered outputs even when the raw GeoTIFF header omits `nodata=0`.
+- **Cross-catalog baseline consistency (`rs.baseline_consistency`).** Respects
+  `earthsearch:boa_offset_applied` and flags conflicting baseline/offset metadata as `not-run`.
+- **SCL class mask verification (`rs.cloud_mask_applied`).** `--qa-kind s2-scl` now supports
+  declared `--qa-keep-code` lists with `--qa-source` (ignoring Sentinel-2 source DN `0` gaps) in a
+  bounded full-grid scan, reporting per-class counts (`unmasked_by_code`, `over_masked_by_code`)
+  with ESA SCL class names when rejected classes survive or valid classes are wrongly masked.
+- **High-precision Sentinel-2 static lint rules (`TP006`, `TP007`).** `TP006` flags Sentinel-2
+  baseline-04.00 BOA offset mismatches only when the catalog is explicitly identified (Earth Search
+  v1 `sentinel-2-l2a` double offset, or Planetary Computer post-04.00 omitted offset; silent when
+  ambiguous). `TP007` flags `mean`/`sum` on Sentinel-2 reflectance bands read in the same file or
+  notebook without DN `0` / nodata masking.
+- **`TP003` moved to opt-in (`--include-rule TP003`).** Removed `TP003` (`set_crs(..., allow_override=True)`)
+  from the default lint rule set after Phase 13 found 4/4 flags in real public code were intentional
+  CRS label repairs (0% precision); even when opted in, deliberate repairs (followed by `to_crs()`
+  or accompanied by bounds/±180 checks) are suppressed.
+- **Jupyter notebook (`.ipynb`) linting and held-out fetch skip.** `terraproof lint` scans `.ipynb`
+  code cells in order with `cell N, line M` locations and records unparseable cells in `cells_skipped`.
+  Documented in [`docs/SENTINEL2_CHECKS.md`](docs/SENTINEL2_CHECKS.md).
+
 ## [0.13.0] — 2026-11-30
 
 Phase 11 and 12: project files, scientific workflows, bathymetry and new opt-in screens, measured on sealed real data.

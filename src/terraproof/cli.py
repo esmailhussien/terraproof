@@ -70,6 +70,11 @@ def build_parser() -> argparse.ArgumentParser:
                               help="declared scale of --reference-input DN (for example from a STAC item)")
     bindings.add_argument("--decode-offset", type=float, metavar="O",
                               help="declared offset of --reference-input DN")
+    bindings.add_argument("--stac-item", metavar="PATH",
+                              help="local STAC Item JSON for --reference-input; resolves scale, baseline-04.00 / "
+                                   "catalog BOA offset, and DN 0 nodata strictly from STAC metadata (never dates)")
+    bindings.add_argument("--stac-asset", metavar="KEY",
+                              help="asset key inside --stac-item matching --reference-input (for example B04 or red)")
     bindings.add_argument("--unit-conversion", choices=sorted(UNIT_CONVERSIONS),
                               help="declared unit change after decoding, for the scale check")
     bindings.add_argument("--index-formula", choices=sorted(FORMULAS),
@@ -129,10 +134,10 @@ def build_parser() -> argparse.ArgumentParser:
         "--qa-kind", choices=["s2-scl", "landsat-qa-pixel", "keep-codes"], help="kind of QA raster supplied with --qa"
     )
     bindings.add_argument("--qa-source", metavar="PATH",
-                              help="source band the QA rule masks; tells over-masking from source gaps for keep-codes")
+                              help="source band the QA rule masks; tells over-masking from source gaps for keep-codes or s2-scl with --qa-keep-code")
     bindings.add_argument("--qa-keep-code", action="append", type=int, default=[], metavar="CODE",
-                              help="QA code your quality rule accepts, for --qa-kind keep-codes (every other code "
-                                   "must be nodata); repeatable; needs --processing-full-scan")
+                              help="QA or SCL class code your quality rule accepts (every other code must be nodata; "
+                                   "repeatable; for --qa-kind keep-codes needs --processing-full-scan, for s2-scl runs full scan)")
     bindings.add_argument("--time-range", nargs=2, metavar=("START", "END"), help="ISO 8601 bounds for STAC items")
     bindings.add_argument(
         "--sar-expect", choices=["sigma0-db", "sigma0-linear"], help="declared SAR backscatter scale"
@@ -300,9 +305,11 @@ def build_parser() -> argparse.ArgumentParser:
     audit_parser.add_argument("--out", metavar="FILE", help="write the report to FILE instead of stdout")
 
     lint_parser = subparsers.add_parser(
-        "lint", help=("statically scan Python scripts for silent geospatial mistakes; they are parsed, never run "
-                      "(exit 0 clean, 2 warnings, 3 errors)"))
-    lint_parser.add_argument("paths", nargs="+", metavar="PATH", help="Python files or folders")
+        "lint", help=("statically scan Python scripts and Jupyter notebooks (.ipynb) for silent geospatial "
+                      "mistakes; they are parsed, never run (exit 0 clean, 2 warnings, 3 errors)"))
+    lint_parser.add_argument("paths", nargs="+", metavar="PATH", help="Python files, notebooks (.ipynb), or folders")
+    lint_parser.add_argument("--include-rule", action="append", default=[], metavar="RULE",
+                             help="also enable an opt-in lint rule (for example TP003); repeatable")
     lint_parser.add_argument("--format", choices=["json", "md"], default="json", help="report format")
     lint_parser.add_argument("--lang", choices=["en", "ar"], default="en", help="language of the Markdown report")
     lint_parser.add_argument("--out", metavar="FILE", help="write the report to FILE instead of stdout")
@@ -409,6 +416,8 @@ def _binding_parameters(args: argparse.Namespace) -> dict:
         "encoding": args.encoding,
         "decode_scale": args.decode_scale,
         "decode_offset": args.decode_offset,
+        "stac_item": args.stac_item,
+        "stac_asset": args.stac_asset,
         "unit_conversion": args.unit_conversion,
         "dem": args.dem,
         "dem_vertical_unit": args.dem_vertical_unit,
@@ -487,6 +496,7 @@ def check_report(args: argparse.Namespace) -> dict:
     inspections = [inspect_dataset(path) for path in args.paths]
     compare = _inspect_if_exists(args.compare_to)
     reference_input = _inspect_if_exists(args.reference_input)
+    stac_item = _inspect_if_exists(args.stac_item)
     dem = _inspect_if_exists(args.dem)
     nir = _inspect_if_exists(args.nir)
     red = _inspect_if_exists(args.red)
@@ -514,6 +524,7 @@ def check_report(args: argparse.Namespace) -> dict:
     inputs: list[dict] = [input_record(path, "input", ds["kind"]) for path, ds in zip(args.paths, inspections)]
     _record_input(inputs, args.compare_to, "compare-to", compare["kind"] if compare else "unknown")
     _record_input(inputs, args.reference_input, "reference-input", reference_input["kind"] if reference_input else "unknown")
+    _record_input(inputs, args.stac_item, "stac-item", stac_item["kind"] if stac_item else "unknown")
     _record_input(inputs, args.dem, "dem", dem["kind"] if dem else "unknown")
     _record_input(inputs, args.nir, "nir", nir["kind"] if nir else "unknown")
     _record_input(inputs, args.red, "red", red["kind"] if red else "unknown")
@@ -568,6 +579,8 @@ def check_report(args: argparse.Namespace) -> dict:
         encoding=args.encoding,
         decode_scale=args.decode_scale,
         decode_offset=args.decode_offset,
+        stac_item=stac_item,
+        stac_asset=args.stac_asset,
         unit_conversion=args.unit_conversion,
         qa_path=args.qa_path,
         qa_kind=args.qa_kind,
@@ -641,7 +654,7 @@ def check_report(args: argparse.Namespace) -> dict:
     checked_paths = list(args.paths) + [e[f] for e in summary_entries for f in ("source", "mask") if e.get(f)]
     if bathymetry is not None:
         checked_paths.extend([args.bathymetry, *(path for path, _, _ in bathymetry_files)])
-    for path in (args.compare_to, args.reference_input, args.dem, args.nir, args.red, *band_paths.values(), *args.stack,
+    for path in (args.compare_to, args.reference_input, args.stac_item, args.dem, args.nir, args.red, *band_paths.values(), *args.stack,
                  *args.vertical_source, *args.support_source, args.qa_source, args.buffer_source,
                  args.categorical_source, args.sar_filter_source, args.summary_source, args.summary_mask,
                  args.aoi, *(args.mass_source or []), args.train_split, args.test_split,
@@ -750,7 +763,7 @@ def _cmd_audit(args: argparse.Namespace) -> int:
 def _cmd_lint(args: argparse.Namespace) -> int:
     from terraproof.lint import lint_paths, render_lint_markdown, to_lint_json
 
-    report = lint_paths(args.paths)
+    report = lint_paths(args.paths, include_rules=args.include_rule or None)
     _write(to_lint_json(report) if args.format == "json" else render_lint_markdown(report, lang=args.lang), args.out)
     return report["exit_code"]
 

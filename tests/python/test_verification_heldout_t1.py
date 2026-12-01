@@ -15,6 +15,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from _heldout_fetch import handle_fetch_result
 
 SET = Path(__file__).resolve().parents[2] / "evals" / "verification-heldout-t1"
 
@@ -46,8 +47,11 @@ def cache(tmp_path_factory) -> Path:
     if not _online():
         pytest.skip("no T1 cache and no network")
     target = Path(given) if given else tmp_path_factory.mktemp("t1-cache")
-    proc = _run("fetch.py", str(target))
-    assert proc.returncode == 0, proc.stdout[-2000:] + proc.stderr[-2000:]
+    try:
+        proc = _run("fetch.py", str(target))
+    except subprocess.TimeoutExpired:
+        pytest.skip("no T1 cache and fetch.py timed out")
+    handle_fetch_result("T1", proc, have_cache=False)
     return target
 
 

@@ -31,6 +31,8 @@ def run_checks(
     encoding: str | None = None,
     decode_scale: float | None = None,
     decode_offset: float | None = None,
+    stac_item: dict | None = None,
+    stac_asset: str | None = None,
     unit_conversion: str | None = None,
     qa_path: str | None = None,
     qa_kind: str | None = None,
@@ -160,11 +162,12 @@ def run_checks(
 
     # Processing-level checks (§3.3). Each one is emitted only when its own input was supplied:
     # a check that applies but cannot run reports not-run itself rather than being omitted.
-    if reference_input is not None or encoding is not None:
+    if reference_input is not None or encoding is not None or stac_item is not None:
         for dataset in rasters:
             results += rs_processing.check_scale_applied_once(dataset, reference_input, encoding, decode_scale,
                                                               decode_offset, full_scan=processing_full_scan,
-                                                              unit_conversion=unit_conversion)
+                                                              unit_conversion=unit_conversion,
+                                                              stac_item=stac_item, stac_asset=stac_asset)
     if qa_path is not None or qa_kind is not None:
         for dataset in rasters:
             results += rs_processing.check_cloud_mask_applied(dataset, qa_path, qa_kind, full_scan=processing_full_scan,

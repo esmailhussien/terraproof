@@ -153,8 +153,11 @@ def test_linter_flags_all_five_rules_without_running_the_script(tmp_path, capsys
     bad = tmp_path / "bad_gis.py"
     bad.write_text(BAD_SCRIPT, encoding="utf-8")
     report = lint_paths([bad])
-    assert {f["rule_id"] for f in report["findings"]} == {"TP001", "TP002", "TP003", "TP004", "TP005"}
+    # TP003 is opt-in by default (Phase 13 found 4/4 flags were deliberate CRS label repairs).
+    assert {f["rule_id"] for f in report["findings"]} == {"TP001", "TP002", "TP004", "TP005"}
     assert report["exit_code"] == 3
+    with_tp003 = lint_paths([bad], include_rules=["TP003"])
+    assert {f["rule_id"] for f in with_tp003["findings"]} == {"TP001", "TP002", "TP003", "TP004", "TP005"}
     arabic = render_lint_markdown(report, lang="ar")
     assert "Web Mercator" in arabic and "بالديسيبل" in arabic
 
@@ -168,6 +171,129 @@ def test_linter_flags_all_five_rules_without_running_the_script(tmp_path, capsys
     ]) + "\n", encoding="utf-8")
     assert cli_main(["lint", str(clean)]) == 0
     assert json.loads(capsys.readouterr().out)["findings"] == []
+
+
+def test_linter_scans_ipynb_cells_in_order_without_executing_code(tmp_path, capsys):
+    nb = {
+        "nbformat": 4,
+        "nbformat_minor": 5,
+        "metadata": {},
+        "cells": [
+            {"cell_type": "markdown", "metadata": {}, "source": ["# Analysis\n", "gdf.buffer(10)\n"]},
+            {
+                "cell_type": "code",
+                "execution_count": None,
+                "metadata": {},
+                "outputs": [],
+                "source": [
+                    "%matplotlib inline\n",
+                    "import geopandas as gpd\n",
+                    "gdf = gpd.read_file('parcels.gpkg').to_crs('EPSG:3857')\n",
+                ],
+            },
+            {
+                "cell_type": "code",
+                "execution_count": None,
+                "metadata": {},
+                "outputs": [],
+                "source": [
+                    "%%time\n",
+                    "# line 2 comment\n",
+                    "buf = gdf.buffer(500)\n",
+                    "reproj = reproject(scl_mask, dst, resampling=Resampling.bilinear)\n",
+                    "raise SystemExit('notebook must never execute')\n",
+                ],
+            },
+            {
+                "cell_type": "code",
+                "execution_count": None,
+                "metadata": {},
+                "outputs": [],
+                "source": ["%%bash\n", "echo not python at all\n"],
+            },
+            {
+                "cell_type": "code",
+                "execution_count": None,
+                "metadata": {},
+                "outputs": [],
+                "source": "gdf = gdf.to_crs('EPSG:32636')\nok_area = gdf.geometry.area\navg = np.mean(sigma0_db)\n",
+            },
+        ],
+    }
+    nb_path = tmp_path / "analysis.ipynb"
+    nb_path.write_text(json.dumps(nb), encoding="utf-8")
+
+    # Checkpoint copy inside .ipynb_checkpoints must be skipped by directory scans
+    ckpt_dir = tmp_path / ".ipynb_checkpoints"
+    ckpt_dir.mkdir()
+    (ckpt_dir / "analysis-checkpoint.ipynb").write_text(json.dumps(nb), encoding="utf-8")
+
+    assert cli_main(["lint", str(tmp_path)]) == 3
+    report = json.loads(capsys.readouterr().out)
+    assert report["files_scanned"] == 1
+    assert [(f["rule_id"], f["cell"], f["line"], f["location"]) for f in report["findings"]] == [
+        ("TP001", 3, 3, "cell 3, line 3"),
+        ("TP002", 3, 4, "cell 3, line 4"),
+        ("TP004", 5, 3, "cell 5, line 3"),
+    ]
+
+    md_en = render_lint_markdown(report, lang="en")
+    assert "cell 3, line 3" in md_en and "cell 5, line 3" in md_en
+    md_ar = render_lint_markdown(report, lang="ar")
+    assert "خلية 3، سطر 3" in md_ar and "خلية 5، سطر 3" in md_ar
+
+    # Invalid notebook JSON produces clean CLI usage error (exit 1)
+    broken = tmp_path / "broken.ipynb"
+    broken.write_text("{not valid json", encoding="utf-8")
+    assert cli_main(["lint", str(broken)]) == 1
+    assert "cannot parse notebook JSON" in capsys.readouterr().err
+
+
+def test_lint_notebook_preserves_continuations_and_records_unparseable_cells(tmp_path, capsys):
+    nb = {
+        "nbformat": 4,
+        "nbformat_minor": 5,
+        "metadata": {},
+        "cells": [
+            # Cell 1: modulo '%' on continuation line inside open parens must NOT be stripped as magic
+            {
+                "cell_type": "code",
+                "metadata": {},
+                "source": "rem = (10\n % 3)\n",
+            },
+            # Cell 2: '!=' on its own line (both in parens and after backslash) must NOT be stripped as shell escape
+            {
+                "cell_type": "code",
+                "metadata": {},
+                "source": "ok1 = (1\n!= 2)\nok2 = 1 \\\n!= 2\ns = '''\n%not_a_magic\n!not_a_shell\n'''\n",
+            },
+            # Cell 3: genuinely broken Python syntax -> recorded in cells_skipped, linting continues!
+            {
+                "cell_type": "code",
+                "metadata": {},
+                "source": "def broken(:\n    pass\n",
+            },
+            # Cell 4: valid cell AFTER broken cell must still be linted cleanly
+            {
+                "cell_type": "code",
+                "metadata": {},
+                "source": "avg = np.mean(sigma0_db)\n",
+            },
+        ],
+    }
+    nb_path = tmp_path / "edge_cases.ipynb"
+    nb_path.write_text(json.dumps(nb), encoding="utf-8")
+
+    assert cli_main(["lint", str(nb_path)]) == 3
+    report = json.loads(capsys.readouterr().out)
+    assert [(f["rule_id"], f["cell"], f["line"], f["location"]) for f in report["findings"]] == [
+        ("TP004", 4, 1, "cell 4, line 1"),
+    ]
+    assert len(report["cells_skipped"]) == 1
+    skipped = report["cells_skipped"][0]
+    assert skipped["path"] == str(nb_path)
+    assert skipped["cell"] == 3
+    assert "SyntaxError" in skipped["reason"]
 
 
 def test_the_linter_only_parses_source():
