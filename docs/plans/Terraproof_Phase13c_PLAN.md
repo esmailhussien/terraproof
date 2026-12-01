@@ -1,0 +1,88 @@
+# Terraproof Phase 13c plan: do the corrected Sentinel-2 checks hold on fresh material?
+
+> Status: **registered 2026-12-01, before any project or case is collected.** Nothing selected, nothing run. The product is pinned in §7 before the corpus freeze. It follows [Phase 13b](Terraproof_Phase13b_PLAN.md), whose two failed routes it re-measures.
+
+## 1. Why
+
+Phase 13b failed both required bars:
+
+- **S2d:** one false assurance. Some Earth Search v1 `sentinel-2-l2a` Items say `earthsearch:boa_offset_applied: false` while their pixels already have the offset removed.
+- **S2c:** `TP006` raised no flags and missed all 3 real offset errors. Two took the offset from STAC metadata on Earth Search v1; one chose Planetary Computer scenes by a window relative to the current date.
+
+Branch `geova/s2-checks-v2` changes both routes, from principles and live public checks, without the Phase 13b material:
+
+- An Earth Search v1 flag that is not `true` is decided by pixels, or else returns `not-run`. Of 19 live scenes with a false flag, all had the offset removed.
+- `TP006` now recognises metadata-driven offsets, `stackstac` default rescaling, and relative date windows passed to a search.
+
+This phase measures the corrected checks once, on material that neither Phase 13 nor 13b used.
+
+**The question:** on fresh Sentinel-2 work, do the corrected checks give no false assurance on real data, and do the code rules catch at least half of the real offset errors, with flags that are mostly right?
+
+## 2. Two strata
+
+| Stratum | Material | What runs | Target families |
+| --- | --- | --- | --- |
+| **S2c: code** | 80 fresh public Python projects or notebooks that read Sentinel-2 L2A **from an explicitly named catalogue** (Earth Search or Planetary Computer) | `terraproof lint`, notebooks natively | `TP006` (offset applied twice or ignored for the catalogue); `TP007` (statistics over DN 0) |
+| **S2d: data** | Sealed cases by a new independent author from real public Sentinel-2 Items, built the same way as Phase 13b's S2d | `terraproof check`, same mapping as Phase 13b (`tests/phase13b_s2d_run.py` logic, re-pinned to the new hash) | offset applied twice or ignored, reflectance not decoded or decoded twice, DN 0 kept as a value, SCL classes misused |
+
+S2c is limited to catalogue-named code because `TP006` is silent by design when the catalogue is unknown. Recall is therefore measured on the population the rule claims to cover. The share of all Sentinel-2 code this covers is reported, not claimed.
+
+## 3. Corpus and cases, fixed before any run
+
+- **S2c selector:**
+  - An agent that never runs Terraproof and does not read `src/terraproof/`. It uses Phase 13b's mechanical criteria and draw method, with a new seed.
+  - Each stored file must also contain `earth-search.aws.element84.com`, `earth-search`, `planetarycomputer` or `planetary_computer`. It must not be screened for errors.
+  - Every repository in the Phase 13 manifest (`07e86c98…b703`) and the Phase 13b manifest (`bd6fe1fd…ee0c`) is excluded.
+  - The manifest is frozen and hashed before any run.
+- **S2d author:**
+  - A new independent agent, from the Phase 13b brief updated only for places and these requirements.
+  - At least 40 cases; at least 4 wrong and 4 correct per family (reflectance, no-data, SCL masks), plus at least 4 plain.
+  - At least half from Earth Search v1 `sentinel-2-l2a`. At least 6 of those use scenes of baseline ≥ 04.00 whose Item flag is `false` or missing.
+  - New places: not the Nile delta, the Namib coast, Lake Tahoe, Patagonia, central Iowa, or any tile named in `docs/SENTINEL2_CHECKS.md`.
+  - The author must not read `docs/SENTINEL2_CHECKS.md`. The excluded tiles are given in the brief.
+- **Reviewer (S2c):**
+  - An independent agent, as in Phase 13b.
+  - Labels every flag (`real-consequential`, `real-harmless`, `false-alarm`, `undecidable`) without seeing Terraproof's messages.
+  - Checks every project for the target families, flagged or not.
+  - Its brief states the catalogue facts, including the false-flag fact measured live in §1.
+
+## 4. Product under test
+
+`geova/s2-checks-v2` at the commit whose full suite passed before the corpus freeze, recorded in §7 before the run. Nothing changes until scoring.
+
+## 5. Bars, registered now
+
+| Measure | Bar |
+| --- | --- |
+| **S2c precision:** real flags / decided flags of `TP006` and `TP007` | **≥ 70 %. Required.** |
+| **S2c recall:** share of the consequential target-family errors found by the reviewer that Terraproof flagged | **≥ 50 %. Required**, if the reviewer finds at least 4 such errors. With fewer, recall is reported as *not decided* and no recall claim is made. |
+| **S2c value:** share of S2c projects with a flagged consequential error | reported |
+| **S2d false assurance:** a wrong case whose target check passes | **0. Required.** |
+| **S2d per family:** wrong caught and correct accepted | ≥ 80 % each |
+
+| Outcome | Next |
+| --- | --- |
+| All required bars met, recall decided | **The Sentinel-2 checks are shown on real work.** Merge, release, and base any claim on this study, limited to catalogue-named code and the measured catalogues. |
+| All required bars met, recall not decided | Merge and release the data checks; the lint rules ship with no recall claim. |
+| Precision or false assurance not met | Fix the route that failed, then measure again on a fresh corpus. No claim. |
+| Recall decided and not met, precision met | Record the missed patterns. Widen only from principles, then use a fresh corpus. |
+
+## 6. Order
+
+1. Commit this plan before any project or case is selected.
+2. Pass the full suite on the product and record its commit.
+3. Freeze the S2c corpus and seal the S2d set.
+4. Commit the run scripts, then run each stratum once.
+5. Review every S2c flag and project.
+6. Score against §5 and record the result here, on one branch with one PR.
+
+## 7. Product, corpus and run record
+
+(empty)
+
+## 8. Out of scope
+
+- Executing project code.
+- Contacting owners.
+- Agent runs.
+- Any change to Terraproof between the corpus freeze and scoring.
