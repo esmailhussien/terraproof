@@ -13,9 +13,10 @@ Default rules:
 - ``TP006`` (error): Sentinel-2 baseline-04.00 BOA offset mismatch for an explicitly identified catalog
   (subtracting 1000 / 0.1, applying STAC ``raster:bands`` offset, ``rescale=True`` or default
   ``stackstac.stack(...)``, or relying on an unsafe ``boa_offset_applied`` guard on Earth Search v1
-  ``sentinel-2-l2a``; or omitting the offset on Planetary Computer post-04.00 / relative recent-window
-  searches). Silent for ``mask_and_scale=True`` (GeoTIFF header only), ``sentinel-2-c1-l2a``,
-  collection-branched blocks, old fixed ranges, or when the catalog/period is unknown or ambiguous.
+  ``sentinel-2-l2a``; or omitting the offset when scaling or computing raw-DN normalized indices on
+  Planetary Computer post-04.00 / relative recent-window searches). Silent for ``mask_and_scale=True``
+  (GeoTIFF header only), ``sentinel-2-c1-l2a``, collection-branched blocks, fixed pre-2022-01-25 search
+  ranges, or when the catalog/period is unknown or ambiguous.
 - ``TP007`` (error): ``mean``/``sum`` statistics on a Sentinel-2 band read in the same file/notebook
   without masking DN 0 / nodata.
 
@@ -66,17 +67,28 @@ _ES_C1_L2A_RE = re.compile(r"\bsentinel-2-c1-l2a\b", flags=re.IGNORECASE)
 _PC_CATALOG_RE = re.compile(r"planetarycomputer\.microsoft\.com|planetary_computer", flags=re.IGNORECASE)
 _S2_L2A_COLLECTION_RE = re.compile(r"\bsentinel-2-l2a\b", flags=re.IGNORECASE)
 _POST04_DATE_RE = re.compile(
-    r"(?:202[3-9]-\d{2}(?:-\d{2})?|2022-(?:0[2-9]|1[0-2])(?:-\d{2})?"
-    r"|S2[ABC]_MSIL2A_202[3-9]\d{4}|S2[ABC]_MSIL2A_2022(?:0[2-9]|1[0-2])\d{2}"
+    r"(?:202[3-9]-\d{2}(?:-\d{2})?"
+    r"|2022-(?:0[2-9]|1[0-2])(?:-\d{2})?"
+    r"|2022-01-(?:2[5-9]|3[01])"
+    r"|S2[ABC]_MSIL2A_202[3-9]\d{4}"
+    r"|S2[ABC]_MSIL2A_2022(?:0[2-9]|1[0-2])\d{2}"
+    r"|S2[ABC]_MSIL2A_202201(?:2[5-9]|3[01])"
     r"|\b0[45]\.\d{2}\b)",
     flags=re.IGNORECASE,
 )
 _PRE04_DATE_RE = re.compile(
-    r"(?:201[5-9]-\d{2}(?:-\d{2})?|202[01]-\d{2}(?:-\d{2})?|2022-01(?:-\d{2})?"
-    r"|S2[ABC]_MSIL2A_20(?:1[5-9]|2[01])\d{4}|S2[ABC]_MSIL2A_202201\d{2}"
+    r"(?:201[5-9]-\d{2}(?:-\d{2})?"
+    r"|202[01]-\d{2}(?:-\d{2})?"
+    r"|2022-01-(?:0[1-9]|1\d|2[0-4])"
+    r"|S2[ABC]_MSIL2A_20(?:1[5-9]|2[01])\d{4}"
+    r"|S2[ABC]_MSIL2A_202201(?:0[1-9]|1\d|2[0-4])"
     r"|\b0[123]\.\d{2}\b)",
     flags=re.IGNORECASE,
 )
+_PRE04_YEAR_ONLY_RE = re.compile(
+    r"^\s*(?:201[5-9]|202[01])(?:\s*/\s*(?:201[5-9]|202[01]))?\s*$"
+)
+_OPEN_ENDED_RANGE_RE = re.compile(r"/\s*(?:\.\.)?\s*$")
 _RELATIVE_RECENT_RE = re.compile(
     r"\b(?:last|past)\s+(?:\d+\s+)?(?:day|days|week|weeks|month|months|year|years)\b",
     flags=re.IGNORECASE,
@@ -221,6 +233,16 @@ def _numeric_value(node: ast.AST) -> float | None:
         inner = _numeric_value(node.operand)
         if inner is not None:
             return -inner if isinstance(node.op, ast.USub) else inner
+    if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Div, ast.Mult, ast.Pow)):
+        left = _numeric_value(node.left)
+        right = _numeric_value(node.right)
+        if left is not None and right is not None:
+            if isinstance(node.op, ast.Div):
+                return (left / right) if right != 0.0 else None
+            if isinstance(node.op, ast.Mult):
+                return left * right
+            if isinstance(node.op, ast.Pow) and abs(left) <= 1e6 and abs(right) <= 12:
+                return float(left ** right)
     return None
 
 
@@ -348,12 +370,30 @@ def _is_s2_open_arg(node: ast.AST, s2_path_vars: set[str], has_s2_context: bool)
         joined = "".join(v.value for v in node.values if isinstance(v, ast.Constant) and isinstance(v.value, str))
         if _is_s2_reflectance_path(joined):
             return True
-    # STAC item.assets["B04"].href when the file/notebook references Sentinel-2.
+    # STAC item.assets["B04"].href, item.assets.get("B04").href, or item.assets[band].href
     if has_s2_context and isinstance(node, ast.Attribute) and node.attr == "href":
-        if isinstance(node.value, ast.Subscript) and isinstance(node.value.slice, ast.Constant):
-            key = str(node.value.slice.value).strip().lower()
-            if key in _S2_REFLECTANCE_ASSET_KEYS and not _S2_NON_REFLECTANCE_RE.search(key):
+        base = node.value
+        if isinstance(base, ast.Name) and base.id in s2_path_vars:
+            return True
+        if isinstance(base, ast.Subscript):
+            if isinstance(base.slice, ast.Constant) and isinstance(base.slice.value, str):
+                key = base.slice.value.strip().lower()
+                if key in _S2_REFLECTANCE_ASSET_KEYS and not _S2_NON_REFLECTANCE_RE.search(key):
+                    return True
+            elif isinstance(base.value, ast.Attribute) and base.value.attr == "assets":
                 return True
+        elif isinstance(base, ast.Call) and isinstance(base.func, ast.Attribute) and base.func.attr == "get":
+            if base.args and isinstance(base.args[0], ast.Constant) and isinstance(base.args[0].value, str):
+                key = base.args[0].value.strip().lower()
+                if key in _S2_REFLECTANCE_ASSET_KEYS and not _S2_NON_REFLECTANCE_RE.search(key):
+                    return True
+    # STAC asset lookup itself: asset = item.assets["B04"]
+    if has_s2_context and isinstance(node, ast.Subscript):
+        if isinstance(node.value, ast.Attribute) and node.value.attr == "assets":
+            if isinstance(node.slice, ast.Constant) and isinstance(node.slice.value, str):
+                key = node.slice.value.strip().lower()
+                if key in _S2_REFLECTANCE_ASSET_KEYS and not _S2_NON_REFLECTANCE_RE.search(key):
+                    return True
     return False
 
 
@@ -397,6 +437,26 @@ def _stackstac_uses_rescale(call: ast.Call) -> bool:
     return True
 
 
+def _is_odc_stac_load_call(
+    call: ast.Call,
+    odc_root_aliases: set[str],
+    odc_stac_aliases: set[str],
+    odc_load_fn_aliases: set[str],
+) -> bool:
+    """Return True if *call* invokes `odc.stac.load(...)` (including imported aliases)."""
+    func = call.func
+    if isinstance(func, ast.Attribute) and func.attr == "load":
+        recv = func.value
+        if isinstance(recv, ast.Name) and recv.id in odc_stac_aliases:
+            return True
+        if isinstance(recv, ast.Attribute) and recv.attr == "stac":
+            if isinstance(recv.value, ast.Name) and recv.value.id in odc_root_aliases:
+                return True
+    if isinstance(func, ast.Name) and func.id in odc_load_fn_aliases:
+        return True
+    return False
+
+
 def _expr_has_now_or_today(node: ast.AST) -> bool:
     return any(isinstance(sub, ast.Call) and _is_now_or_today_call(sub) for sub in ast.walk(node))
 
@@ -407,8 +467,9 @@ def _expr_has_timedelta(node: ast.AST) -> bool:
 
 def _expr_has_pre04(node: ast.AST, fixed_pre04_vars: set[str]) -> bool:
     for sub in ast.walk(node):
-        if isinstance(sub, ast.Constant) and isinstance(sub.value, str) and _PRE04_DATE_RE.search(sub.value):
-            return True
+        if isinstance(sub, ast.Constant) and isinstance(sub.value, str):
+            if _PRE04_DATE_RE.search(sub.value) or _PRE04_YEAR_ONLY_RE.match(sub.value):
+                return True
         if isinstance(sub, ast.Call) and _is_pre04_date_constructor(sub):
             return True
         if isinstance(sub, ast.Name) and sub.id in fixed_pre04_vars:
@@ -420,7 +481,22 @@ def _expr_has_post04(node: ast.AST, fixed_post04_vars: set[str]) -> bool:
     for sub in ast.walk(node):
         if isinstance(sub, ast.Constant) and isinstance(sub.value, str) and _POST04_DATE_RE.search(sub.value):
             return True
+        if isinstance(sub, ast.Call) and _is_post04_date_constructor(sub):
+            return True
         if isinstance(sub, ast.Name) and sub.id in fixed_post04_vars:
+            return True
+    return False
+
+
+def _expr_is_open_ended(node: ast.AST, open_ended_vars: set[str]) -> bool:
+    if isinstance(node, (ast.List, ast.Tuple)) and len(node.elts) == 2:
+        end = node.elts[1]
+        if isinstance(end, ast.Constant) and (end.value is None or str(end.value).strip() in ("", "..")):
+            return True
+    for sub in ast.walk(node):
+        if isinstance(sub, ast.Constant) and isinstance(sub.value, str) and _OPEN_ENDED_RANGE_RE.search(sub.value):
+            return True
+        if isinstance(sub, ast.Name) and sub.id in open_ended_vars:
             return True
     return False
 
@@ -436,30 +512,52 @@ def _expr_references_any(node: ast.AST, names: set[str]) -> bool:
     return bool(names) and any(isinstance(sub, ast.Name) and sub.id in names for sub in ast.walk(node))
 
 
-def _search_datetime_nodes(tree: ast.AST) -> list[ast.AST]:
-    """Extract `datetime=` expressions from STAC `search(...)` calls and STAC search dicts."""
+_STAC_SEARCH_KWARGS = frozenset({"collections", "bbox", "intersects", "ids", "max_items", "query", "filter", "datetime"})
+
+
+def _search_datetime_nodes(tree: ast.AST) -> tuple[list[ast.AST], bool]:
+    """Extract `datetime=` expressions from STAC `search(...)` calls and STAC search dicts.
+
+    Also returns *has_unbounded* = True if any STAC search call omits `datetime=`.
+    """
     nodes: list[ast.AST] = []
+    has_unbounded = False
     for sub in ast.walk(tree):
         if isinstance(sub, ast.Call):
             func = sub.func
-            is_search = (
+            is_re_search = (
+                isinstance(func, ast.Attribute)
+                and func.attr == "search"
+                and isinstance(func.value, ast.Name)
+                and func.value.id == "re"
+            )
+            is_search = not is_re_search and (
                 (isinstance(func, ast.Attribute) and func.attr == "search")
                 or (isinstance(func, ast.Name) and func.id == "search")
             )
             if is_search:
+                dt_val: ast.AST | None = None
+                kw_names = {kw.arg for kw in sub.keywords if kw.arg}
                 for kw in sub.keywords:
                     if kw.arg == "datetime":
-                        nodes.append(kw.value)
+                        dt_val = kw.value
+                if dt_val is not None:
+                    nodes.append(dt_val)
+                elif kw_names & _STAC_SEARCH_KWARGS:
+                    has_unbounded = True
         elif isinstance(sub, ast.Dict):
             keys = [
                 k.value.lower() if isinstance(k, ast.Constant) and isinstance(k.value, str) else None
                 for k in sub.keys
             ]
-            if "collections" in keys and "datetime" in keys:
-                dt_idx = keys.index("datetime")
-                if dt_idx < len(sub.values):
-                    nodes.append(sub.values[dt_idx])
-    return nodes
+            if "collections" in keys:
+                if "datetime" in keys:
+                    dt_idx = keys.index("datetime")
+                    if dt_idx < len(sub.values):
+                        nodes.append(sub.values[dt_idx])
+                else:
+                    has_unbounded = True
+    return nodes, has_unbounded
 
 
 def _is_offset_meta_expr(node: ast.AST) -> bool:
@@ -509,7 +607,7 @@ def _is_timedelta_call(call: ast.Call) -> bool:
 
 
 def _is_pre04_date_constructor(call: ast.Call) -> bool:
-    """Return True for explicit pre-04.00 date/datetime constructor calls like datetime(2020, 7, 1)."""
+    """Return True for explicit pre-04.00 date/datetime constructor calls strictly before 2022-01-25."""
     func = call.func
     name = func.attr.lower() if isinstance(func, ast.Attribute) else (func.id.lower() if isinstance(func, ast.Name) else "")
     if name not in ("date", "datetime", "timestamp") or not call.args:
@@ -520,7 +618,28 @@ def _is_pre04_date_constructor(call: ast.Call) -> bool:
     if year < 2022:
         return True
     month = _numeric_value(call.args[1]) if len(call.args) >= 2 else None
-    return month == 1.0
+    day = _numeric_value(call.args[2]) if len(call.args) >= 3 else None
+    return month == 1.0 and day is not None and 1.0 <= day <= 24.0
+
+
+def _is_post04_date_constructor(call: ast.Call) -> bool:
+    """Return True for explicit post-04.00 date/datetime constructor calls on or after 2022-01-25."""
+    func = call.func
+    name = func.attr.lower() if isinstance(func, ast.Attribute) else (func.id.lower() if isinstance(func, ast.Name) else "")
+    if name not in ("date", "datetime", "timestamp") or not call.args:
+        return False
+    year = _numeric_value(call.args[0])
+    if year is None or not (2022 <= year <= 2039):
+        return False
+    if year > 2022:
+        return True
+    month = _numeric_value(call.args[1]) if len(call.args) >= 2 else None
+    if month is None:
+        return False
+    if month >= 2.0:
+        return True
+    day = _numeric_value(call.args[2]) if len(call.args) >= 3 else None
+    return month == 1.0 and day is not None and day >= 25.0
 
 
 def _collect_doc_context(parsed_cells: list[tuple[int, ast.AST]]) -> dict[str, Any]:
@@ -539,29 +658,52 @@ def _collect_doc_context(parsed_cells: list[tuple[int, ast.AST]]) -> dict[str, A
     to_crs_max_pos: dict[str, tuple[int, int]] = {}
     stackstac_aliases: set[str] = {"stackstac"}
     stack_fn_aliases: set[str] = set()
+    odc_root_aliases: set[str] = {"odc"}
+    odc_stac_aliases: set[str] = set()
+    odc_load_fn_aliases: set[str] = set()
 
-    # Pass 1a: collect imports first so stackstac aliases are known everywhere.
+    # Pass 1a: collect imports first so stackstac and odc.stac aliases are known everywhere.
     for _, tree in parsed_cells:
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 for alias in node.names:
                     if alias.name == "stackstac":
                         stackstac_aliases.add(alias.asname or "stackstac")
+                    elif alias.name == "odc":
+                        odc_root_aliases.add(alias.asname or "odc")
+                    elif alias.name == "odc.stac":
+                        if alias.asname:
+                            odc_stac_aliases.add(alias.asname)
+                        else:
+                            odc_root_aliases.add("odc")
             elif isinstance(node, ast.ImportFrom):
-                if (node.module or "") == "stackstac":
+                mod = node.module or ""
+                if mod == "stackstac":
                     for alias in node.names:
                         if alias.name == "stack":
                             stack_fn_aliases.add(alias.asname or "stack")
+                elif mod == "odc":
+                    for alias in node.names:
+                        if alias.name == "stac":
+                            odc_stac_aliases.add(alias.asname or "stac")
+                elif mod == "odc.stac":
+                    for alias in node.names:
+                        if alias.name == "load":
+                            odc_load_fn_aliases.add(alias.asname or "load")
 
     # Track time-window variable dataflow in source order so now()/today()/timedelta count as
-    # post-04.00 evidence ONLY when they reach a STAC search's `datetime=` range (never when
-    # used for log filenames, cache TTLs, or alongside a fixed pre-2022-02 search literal).
+    # post-04.00 evidence ONLY when they reach a STAC search's `datetime=` range, and so fixed
+    # pre-2022-01-25 searches are recognised for both Earth Search v1 and Planetary Computer.
     relative_time_vars: set[str] = set()
     timedelta_vars: set[str] = set()
     fixed_pre04_vars: set[str] = set()
     fixed_post04_vars: set[str] = set()
+    open_ended_time_vars: set[str] = set()
     search_has_relative_recent = False
     search_has_fixed_pre04 = False
+    search_dt_count = 0
+    search_all_fixed_pre04 = True
+    search_has_unbounded = False
 
     def _track_time_assignment(name: str, rhs: ast.AST) -> None:
         is_rel = (
@@ -569,8 +711,9 @@ def _collect_doc_context(parsed_cells: list[tuple[int, ast.AST]]) -> dict[str, A
             or _expr_has_relative_recent_str(rhs)
             or _expr_references_any(rhs, relative_time_vars)
         )
-        is_pre = _expr_has_pre04(rhs, fixed_pre04_vars) and not _expr_has_post04(rhs, fixed_post04_vars) and not is_rel
+        is_open = _expr_is_open_ended(rhs, open_ended_time_vars)
         is_post = _expr_has_post04(rhs, fixed_post04_vars)
+        is_pre = _expr_has_pre04(rhs, fixed_pre04_vars) and not is_post and not is_rel and not is_open
         is_td = _expr_has_timedelta(rhs) and not is_pre and not is_rel
         if is_rel:
             relative_time_vars.add(name)
@@ -591,6 +734,18 @@ def _collect_doc_context(parsed_cells: list[tuple[int, ast.AST]]) -> dict[str, A
             fixed_post04_vars.add(name)
         else:
             fixed_post04_vars.discard(name)
+        if is_open:
+            open_ended_time_vars.add(name)
+        else:
+            open_ended_time_vars.discard(name)
+
+    def _track_time_target(tgt: ast.AST, rhs: ast.AST) -> None:
+        if isinstance(tgt, ast.Name):
+            _track_time_assignment(tgt.id, rhs)
+        elif isinstance(tgt, (ast.Tuple, ast.List)) and isinstance(rhs, (ast.Tuple, ast.List)):
+            if len(tgt.elts) == len(rhs.elts):
+                for t_elt, v_elt in zip(tgt.elts, rhs.elts):
+                    _track_time_target(t_elt, v_elt)
 
     def _walk_preorder(root: ast.AST) -> list[ast.AST]:
         ordered: list[ast.AST] = []
@@ -608,12 +763,15 @@ def _collect_doc_context(parsed_cells: list[tuple[int, ast.AST]]) -> dict[str, A
         for stmt in _walk_preorder(tree):
             if isinstance(stmt, ast.Assign):
                 for tgt in stmt.targets:
-                    if isinstance(tgt, ast.Name):
-                        _track_time_assignment(tgt.id, stmt.value)
+                    _track_time_target(tgt, stmt.value)
             elif isinstance(stmt, ast.AnnAssign) and isinstance(stmt.target, ast.Name) and stmt.value is not None:
                 _track_time_assignment(stmt.target.id, stmt.value)
 
-        for dt_node in _search_datetime_nodes(tree):
+        dt_nodes, cell_has_unbounded = _search_datetime_nodes(tree)
+        if cell_has_unbounded:
+            search_has_unbounded = True
+        for dt_node in dt_nodes:
+            search_dt_count += 1
             reaches_rel = (
                 _expr_has_now_or_today(dt_node)
                 or _expr_has_relative_recent_str(dt_node)
@@ -623,15 +781,20 @@ def _collect_doc_context(parsed_cells: list[tuple[int, ast.AST]]) -> dict[str, A
                     and not _expr_has_pre04(dt_node, fixed_pre04_vars)
                 )
             )
+            reaches_post = _expr_has_post04(dt_node, fixed_post04_vars)
+            reaches_open = _expr_is_open_ended(dt_node, open_ended_time_vars)
             reaches_pre = (
                 _expr_has_pre04(dt_node, fixed_pre04_vars)
-                and not _expr_has_post04(dt_node, fixed_post04_vars)
+                and not reaches_post
                 and not reaches_rel
+                and not reaches_open
             )
             if reaches_rel:
                 search_has_relative_recent = True
             if reaches_pre:
                 search_has_fixed_pre04 = True
+            else:
+                search_all_fixed_pre04 = False
 
         for node in ast.walk(tree):
             if isinstance(node, ast.Constant) and isinstance(node.value, str):
@@ -659,8 +822,6 @@ def _collect_doc_context(parsed_cells: list[tuple[int, ast.AST]]) -> dict[str, A
                 names = [alias.name.lower() for alias in node.names]
                 if "planetary_computer" in mod or any("planetary_computer" in n for n in names):
                     has_pc_marker = True
-                if "odc" in mod or any(n == "odc" or n.startswith("odc.") for n in names):
-                    has_auto_rescale = True
             elif isinstance(node, ast.Name):
                 low = node.id.lower()
                 if "planetary_computer" in low:
@@ -682,11 +843,10 @@ def _collect_doc_context(parsed_cells: list[tuple[int, ast.AST]]) -> dict[str, A
                 if any(v is not None and abs(v) in (90.0, 180.0) for v in nums):
                     has_bounds_repair_check = True
             elif isinstance(node, ast.Call):
-                if _has_true_kwarg(node, ("rescale",)) or (
-                    _is_stackstac_stack_call(node, stackstac_aliases, stack_fn_aliases)
-                    and _stackstac_uses_rescale(node)
-                ):
+                if _has_true_kwarg(node, ("rescale",)):
                     has_auto_rescale = True
+                if _is_post04_date_constructor(node):
+                    has_post04_literal = True
                 if isinstance(node.func, ast.Attribute) and node.func.attr == "to_crs":
                     var = _name_of(node.func.value)
                     if var:
@@ -709,6 +869,13 @@ def _collect_doc_context(parsed_cells: list[tuple[int, ast.AST]]) -> dict[str, A
     else:
         catalog = None
 
+    all_search_fixed_pre04 = (
+        search_dt_count > 0
+        and search_all_fixed_pre04
+        and not search_has_unbounded
+        and not search_has_relative_recent
+    )
+
     has_post04_evidence = (
         has_post04_literal
         or search_has_relative_recent
@@ -719,12 +886,16 @@ def _collect_doc_context(parsed_cells: list[tuple[int, ast.AST]]) -> dict[str, A
         "catalog": catalog,
         "has_s2_context": has_s2_any or catalog is not None,
         "has_post04_evidence": has_post04_evidence,
+        "all_search_fixed_pre04": all_search_fixed_pre04,
         "has_offset_guard": has_offset_guard,
         "has_pc_offset_handling": has_offset_guard or has_offset_arith or has_auto_rescale,
         "has_bounds_repair_check": has_bounds_repair_check,
         "to_crs_max_pos": to_crs_max_pos,
         "stackstac_aliases": stackstac_aliases,
         "stack_fn_aliases": stack_fn_aliases,
+        "odc_root_aliases": odc_root_aliases,
+        "odc_stac_aliases": odc_stac_aliases,
+        "odc_load_fn_aliases": odc_load_fn_aliases,
     }
 
 
@@ -747,9 +918,15 @@ class _GeoVisitor(ast.NodeVisitor):
         self.s2_path_vars: set[str] = set()
         self.s2_handles: set[str] = set()
         self.unmasked_s2_vars: set[str] = set()
+        self.s2_band_vars: set[str] = set()
+        self.s2_raw_dn_vars: set[str] = set()
         self.s2_scaled_vars: set[str] = set()
         self.s2_offset_vars: set[str] = set()
         self.s2_scale_vars: set[str] = set()
+        self.s2_scale_div_vars: set[str] = set()
+        self.s2_scale_mul_vars: set[str] = set()
+        self.s2_diff_vars: dict[str, tuple[str, str]] = {}
+        self.s2_sum_vars: dict[str, frozenset[str]] = {}
         self._in_collection_branch: int = 0
 
     def _add(self, rule_id: str, severity: str, lineno: int, message: str) -> None:
@@ -845,6 +1022,207 @@ class _GeoVisitor(ast.NodeVisitor):
                 return True
         return False
 
+    def _is_non_reflectance_selector(self, node: ast.AST) -> bool:
+        if isinstance(node, ast.Subscript) and isinstance(node.slice, ast.Constant) and isinstance(node.slice.value, str):
+            return bool(_S2_NON_REFLECTANCE_RE.search(node.slice.value))
+        if isinstance(node, ast.Attribute):
+            return bool(_S2_NON_REFLECTANCE_RE.search(node.attr))
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "sel":
+            for kw in node.keywords:
+                if isinstance(kw.value, ast.Constant) and isinstance(kw.value.value, str):
+                    if _S2_NON_REFLECTANCE_RE.search(kw.value.value):
+                        return True
+        return False
+
+    def _is_s2_loader_call(self, call: ast.Call) -> bool:
+        """True for rasterio.read / rioxarray.open_rasterio / odc.stac.load / stackstac.stack on S2."""
+        is_open, _ = self._is_s2_raster_open_call(call)
+        if is_open:
+            func = call.func
+            attr = func.attr if isinstance(func, ast.Attribute) else (func.id if isinstance(func, ast.Name) else "")
+            if attr == "open_rasterio":
+                return True
+        if isinstance(call.func, ast.Attribute) and call.func.attr == "read":
+            recv = call.func.value
+            if isinstance(recv, ast.Name) and recv.id in self.s2_handles:
+                return True
+            if isinstance(recv, ast.Call):
+                opened, _ = self._is_s2_raster_open_call(recv)
+                if opened:
+                    return True
+        if self.doc_context.get("has_s2_context"):
+            if _is_odc_stac_load_call(
+                call,
+                self.doc_context.get("odc_root_aliases") or {"odc"},
+                self.doc_context.get("odc_stac_aliases") or set(),
+                self.doc_context.get("odc_load_fn_aliases") or set(),
+            ):
+                return True
+            if _is_stackstac_stack_call(
+                call,
+                self.doc_context.get("stackstac_aliases") or {"stackstac"},
+                self.doc_context.get("stack_fn_aliases") or set(),
+            ):
+                return True
+        return False
+
+    def _expr_has_offset_adjustment(self, node: ast.AST) -> bool:
+        for sub in ast.walk(node):
+            if isinstance(sub, ast.BinOp):
+                if _is_offset_binop(sub, 1000.0) or _is_offset_binop(sub, 0.1):
+                    return True
+                if isinstance(sub.op, (ast.Add, ast.Sub)) and (
+                    self._is_tracked_offset_expr(sub.left) or self._is_tracked_offset_expr(sub.right)
+                ):
+                    return True
+        return False
+
+    def _is_s2_scale_binop_with_vars(self, node: ast.BinOp) -> ast.AST | None:
+        """Return the band operand if *node* scales by 10000 / 1e4 / 1e-4 / (1/10000) or a tracked scale constant."""
+        if isinstance(node.op, ast.Div):
+            if _is_close(_numeric_value(node.right), 10000.0):
+                return node.left
+            if isinstance(node.right, ast.Name) and node.right.id in self.s2_scale_div_vars:
+                return node.left
+            return None
+        if isinstance(node.op, ast.Mult):
+            if _is_close(_numeric_value(node.right), 0.0001) or (
+                isinstance(node.right, ast.Name) and node.right.id in self.s2_scale_mul_vars
+            ):
+                return node.left
+            if _is_close(_numeric_value(node.left), 0.0001) or (
+                isinstance(node.left, ast.Name) and node.left.id in self.s2_scale_mul_vars
+            ):
+                return node.right
+        return None
+
+    def _is_s2_scale_augassign_with_vars(self, node: ast.AugAssign) -> bool:
+        if _is_scale_augassign(node):
+            return True
+        if isinstance(node.op, ast.Div) and isinstance(node.value, ast.Name) and node.value.id in self.s2_scale_div_vars:
+            return True
+        if isinstance(node.op, ast.Mult) and isinstance(node.value, ast.Name) and node.value.id in self.s2_scale_mul_vars:
+            return True
+        return False
+
+    def _is_s2_band_expr(self, node: ast.AST, *, raw_only: bool = False) -> bool:
+        if _is_boolean_expr(node):
+            return False
+        if raw_only and (
+            self._expr_has_offset_adjustment(node)
+            or _expr_has_s2_scale(node)
+            or (isinstance(node, ast.BinOp) and self._is_s2_scale_binop_with_vars(node) is not None)
+        ):
+            return False
+        var_pool = self.s2_raw_dn_vars if raw_only else self.s2_band_vars
+        if isinstance(node, ast.Name):
+            return node.id in var_pool
+        if isinstance(node, ast.Subscript):
+            if self._is_non_reflectance_selector(node):
+                return False
+            return self._is_s2_band_expr(node.value, raw_only=raw_only)
+        if isinstance(node, ast.Attribute):
+            if self._is_non_reflectance_selector(node):
+                return False
+            if node.attr in ("values", "data", "T", "rio") or node.attr.lower() in _S2_REFLECTANCE_ASSET_KEYS:
+                return self._is_s2_band_expr(node.value, raw_only=raw_only)
+            return False
+        if isinstance(node, ast.Call):
+            if self._is_s2_loader_call(node):
+                if raw_only and _has_true_kwarg(node, ("rescale",)):
+                    return False
+                return True
+            if self._is_non_reflectance_selector(node):
+                return False
+            if isinstance(node.func, ast.Attribute):
+                attr = node.func.attr
+                if attr in (
+                    "sel", "isel", "astype", "squeeze", "copy", "to_numpy", "compute", "load", "persist",
+                    "where", "clip", "median", "mean", "min", "max", "mosaic", "fillna", "dropna",
+                    "reproject", "reproject_match", "interp", "interp_like", "rio",
+                    "to_array", "chunk", "transpose",
+                ):
+                    return self._is_s2_band_expr(node.func.value, raw_only=raw_only)
+                if attr in ("array", "asarray", "float32", "float64", "nan_to_num") and node.args:
+                    return self._is_s2_band_expr(node.args[0], raw_only=raw_only)
+                if attr == "where" and len(node.args) >= 2:
+                    return self._is_s2_band_expr(node.args[1], raw_only=raw_only) or (
+                        len(node.args) >= 3 and self._is_s2_band_expr(node.args[2], raw_only=raw_only)
+                    )
+            elif isinstance(node.func, ast.Name) and node.func.id in ("float",) and node.args:
+                return self._is_s2_band_expr(node.args[0], raw_only=raw_only)
+        return False
+
+    def _strip_array_cast(self, node: ast.AST) -> ast.AST:
+        cur = node
+        while True:
+            if isinstance(cur, ast.Attribute) and cur.attr in ("values", "data"):
+                cur = cur.value
+                continue
+            if isinstance(cur, ast.Call):
+                if isinstance(cur.func, ast.Attribute):
+                    if cur.func.attr in ("astype", "copy", "squeeze"):
+                        cur = cur.func.value
+                        continue
+                    if cur.func.attr in ("array", "asarray", "float32", "float64") and cur.args:
+                        cur = cur.args[0]
+                        continue
+                elif isinstance(cur.func, ast.Name) and cur.func.id == "float" and cur.args:
+                    cur = cur.args[0]
+                    continue
+            return cur
+
+    def _band_expr_key(self, node: ast.AST) -> str:
+        return ast.dump(self._strip_array_cast(node), include_attributes=False)
+
+    def _is_epsilon_expr(self, node: ast.AST) -> bool:
+        val = _numeric_value(node)
+        if val is not None and 0.0 < abs(val) < 1.0:
+            return True
+        if isinstance(node, ast.Name) and node.id.lower() in ("eps", "epsilon", "tiny"):
+            return True
+        return False
+
+    def _extract_raw_s2_diff(self, node: ast.AST) -> tuple[str, str] | None:
+        stripped = self._strip_array_cast(node)
+        if isinstance(stripped, ast.Name) and stripped.id in self.s2_diff_vars:
+            return self.s2_diff_vars[stripped.id]
+        if isinstance(stripped, ast.BinOp) and isinstance(stripped.op, ast.Sub):
+            if self._is_s2_band_expr(stripped.left, raw_only=True) and self._is_s2_band_expr(
+                stripped.right, raw_only=True
+            ):
+                ka = self._band_expr_key(stripped.left)
+                kb = self._band_expr_key(stripped.right)
+                if ka != kb:
+                    return (ka, kb)
+        return None
+
+    def _extract_raw_s2_sum(self, node: ast.AST) -> frozenset[str] | None:
+        stripped = self._strip_array_cast(node)
+        if isinstance(stripped, ast.Name) and stripped.id in self.s2_sum_vars:
+            return self.s2_sum_vars[stripped.id]
+        if isinstance(stripped, ast.BinOp) and isinstance(stripped.op, ast.Add):
+            # Allow (a + b) + eps or eps + (a + b)
+            if self._is_epsilon_expr(stripped.right):
+                return self._extract_raw_s2_sum(stripped.left)
+            if self._is_epsilon_expr(stripped.left):
+                return self._extract_raw_s2_sum(stripped.right)
+            if self._is_s2_band_expr(stripped.left, raw_only=True) and self._is_s2_band_expr(
+                stripped.right, raw_only=True
+            ):
+                ka = self._band_expr_key(stripped.left)
+                kb = self._band_expr_key(stripped.right)
+                if ka != kb:
+                    return frozenset({ka, kb})
+        return None
+
+    def _is_raw_s2_normalized_diff(self, num: ast.AST, den: ast.AST) -> bool:
+        diff_pair = self._extract_raw_s2_diff(num)
+        if diff_pair is None:
+            return False
+        sum_pair = self._extract_raw_s2_sum(den)
+        return sum_pair is not None and sum_pair == frozenset(diff_pair)
+
     def _update_s2_var_tracking(self, target_name: str, value: ast.AST) -> None:
         has_s2_ctx = bool(self.doc_context.get("has_s2_context"))
         if _is_s2_open_arg(value, self.s2_path_vars, has_s2_ctx):
@@ -860,7 +1238,9 @@ class _GeoVisitor(ast.NodeVisitor):
                 self.s2_handles.add(target_name)
                 return
 
-        if _expr_has_s2_scale(value):
+        if _expr_has_s2_scale(value) or (
+            isinstance(value, ast.BinOp) and self._is_s2_scale_binop_with_vars(value) is not None
+        ):
             self.s2_scaled_vars.add(target_name)
         else:
             # Also track expressions multiplied/divided by a tracked STAC scale variable.
@@ -877,17 +1257,51 @@ class _GeoVisitor(ast.NodeVisitor):
         else:
             self.s2_offset_vars.discard(target_name)
 
+        num_val = _numeric_value(value)
+        is_scale_meta = any(
+            isinstance(sub, ast.Constant) and isinstance(sub.value, str)
+            and sub.value.strip().lower() in ("scale", "raster:scale")
+            for sub in ast.walk(value)
+        )
+        if _is_close(num_val, 10000.0):
+            self.s2_scale_div_vars.add(target_name)
+        else:
+            self.s2_scale_div_vars.discard(target_name)
+        if _is_close(num_val, 0.0001):
+            self.s2_scale_mul_vars.add(target_name)
+        else:
+            self.s2_scale_mul_vars.discard(target_name)
+
         if (
-            ("scale" in low_name and (_is_close(_numeric_value(value), 0.0001) or _is_close(_numeric_value(value), 10000.0)))
-            or any(
-                isinstance(sub, ast.Constant) and isinstance(sub.value, str)
-                and sub.value.strip().lower() in ("scale", "raster:scale")
-                for sub in ast.walk(value)
-            )
+            _is_close(num_val, 0.0001)
+            or _is_close(num_val, 10000.0)
+            or is_scale_meta
         ):
             self.s2_scale_vars.add(target_name)
         else:
             self.s2_scale_vars.discard(target_name)
+
+        if self._is_s2_band_expr(value, raw_only=False):
+            self.s2_band_vars.add(target_name)
+        else:
+            self.s2_band_vars.discard(target_name)
+
+        if self._is_s2_band_expr(value, raw_only=True):
+            self.s2_raw_dn_vars.add(target_name)
+        else:
+            self.s2_raw_dn_vars.discard(target_name)
+
+        diff_pair = self._extract_raw_s2_diff(value)
+        if diff_pair is not None:
+            self.s2_diff_vars[target_name] = diff_pair
+        else:
+            self.s2_diff_vars.pop(target_name, None)
+
+        sum_pair = self._extract_raw_s2_sum(value)
+        if sum_pair is not None:
+            self.s2_sum_vars[target_name] = sum_pair
+        else:
+            self.s2_sum_vars.pop(target_name, None)
 
         if self._is_unmasked_s2_read(value):
             self.unmasked_s2_vars.add(target_name)
@@ -929,11 +1343,22 @@ class _GeoVisitor(ast.NodeVisitor):
                 for tgt_elt, val_elt in zip(target.elts, value.elts):
                     self._track_assign_target(tgt_elt, val_elt)
             return None
-        if isinstance(target, ast.Subscript) and not _is_plain_index(target.slice):
-            # In-place masking such as b04[b04 == 0] = np.nan or b04[mask] = np.nan
+        if isinstance(target, ast.Subscript):
             base = _name_of(target.value)
-            if base:
-                self.unmasked_s2_vars.discard(base)
+            if not _is_plain_index(target.slice):
+                # In-place masking such as b04[b04 == 0] = np.nan or b04[mask] = np.nan
+                if base:
+                    self.unmasked_s2_vars.discard(base)
+                # Dict population such as bands[name] = src.read(1)
+                if base and isinstance(target.slice, ast.Name) and self._is_s2_band_expr(value, raw_only=False):
+                    self.s2_band_vars.add(base)
+                    if self._is_s2_band_expr(value, raw_only=True):
+                        self.s2_raw_dn_vars.add(base)
+            elif base and self._is_s2_band_expr(value, raw_only=False):
+                # Dict population such as bands["B04"] = src.read(1)
+                self.s2_band_vars.add(base)
+                if self._is_s2_band_expr(value, raw_only=True):
+                    self.s2_raw_dn_vars.add(base)
         return None
 
     def visit_Assign(self, node: ast.Assign) -> None:
@@ -1000,8 +1425,12 @@ class _GeoVisitor(ast.NodeVisitor):
 
     def visit_AugAssign(self, node: ast.AugAssign) -> None:
         catalog = self.doc_context.get("catalog")
-        tracked = self.unmasked_s2_vars | self.s2_scaled_vars
-        if catalog == "earth-search-v1" and self._in_collection_branch == 0:
+        tracked = self.unmasked_s2_vars | self.s2_scaled_vars | self.s2_band_vars
+        if (
+            catalog == "earth-search-v1"
+            and self._in_collection_branch == 0
+            and not self.doc_context.get("all_search_fixed_pre04")
+        ):
             if _is_offset_augassign(node, 1000.0) and _expr_has_s2_hint(node.target, tracked):
                 self._add(
                     "TP006",
@@ -1032,8 +1461,8 @@ class _GeoVisitor(ast.NodeVisitor):
             catalog == "planetary-computer"
             and self.doc_context.get("has_post04_evidence")
             and not self.doc_context.get("has_pc_offset_handling")
-            and _is_scale_augassign(node)
-            and _expr_has_s2_hint(node.target, tracked)
+            and self._is_s2_scale_augassign_with_vars(node)
+            and (_expr_has_s2_hint(node.target, tracked) or self._is_s2_band_expr(node.target, raw_only=False))
         ):
             self._add(
                 "TP006",
@@ -1042,12 +1471,18 @@ class _GeoVisitor(ast.NodeVisitor):
                 "Scaling Planetary Computer post-04.00 sentinel-2-l2a DN without subtracting the -1000 DN "
                 "(-0.1 reflectance) baseline-04.00 BOA offset.",
             )
+        if isinstance(node.target, ast.Name) and (_is_offset_augassign(node, 1000.0) or _is_offset_augassign(node, 0.1)):
+            self.s2_raw_dn_vars.discard(node.target.id)
         self.generic_visit(node)
 
     def visit_BinOp(self, node: ast.BinOp) -> None:
         catalog = self.doc_context.get("catalog")
-        tracked = self.unmasked_s2_vars | self.s2_scaled_vars
-        if catalog == "earth-search-v1" and self._in_collection_branch == 0:
+        tracked = self.unmasked_s2_vars | self.s2_scaled_vars | self.s2_band_vars
+        if (
+            catalog == "earth-search-v1"
+            and self._in_collection_branch == 0
+            and not self.doc_context.get("all_search_fixed_pre04")
+        ):
             if _is_offset_binop(node, 1000.0) and _expr_has_s2_hint(node.left, tracked):
                 self._add(
                     "TP006",
@@ -1083,16 +1518,26 @@ class _GeoVisitor(ast.NodeVisitor):
             catalog == "planetary-computer"
             and self.doc_context.get("has_post04_evidence")
             and not self.doc_context.get("has_pc_offset_handling")
-            and _is_s2_scale_binop(node)
         ):
-            operand = node.left if isinstance(node.op, ast.Div) or _is_close(_numeric_value(node.right), 0.0001) else node.right
-            if _expr_has_s2_hint(operand, tracked):
+            scale_operand = self._is_s2_scale_binop_with_vars(node)
+            if scale_operand is not None and (
+                _expr_has_s2_hint(scale_operand, tracked) or self._is_s2_band_expr(scale_operand, raw_only=False)
+            ):
                 self._add(
                     "TP006",
                     "error",
                     node.lineno,
                     "Scaling Planetary Computer post-04.00 sentinel-2-l2a DN without subtracting the -1000 DN "
                     "(-0.1 reflectance) baseline-04.00 BOA offset.",
+                )
+            elif isinstance(node.op, ast.Div) and self._is_raw_s2_normalized_diff(node.left, node.right):
+                self._add(
+                    "TP006",
+                    "error",
+                    node.lineno,
+                    "Computing a normalized difference directly on raw Planetary Computer post-04.00 sentinel-2-l2a DN "
+                    "biases the index (the +1000 DN BOA offsets cancel in the numerator but add +2000 DN to the denominator); "
+                    "subtract the baseline-04.00 BOA offset first.",
                 )
         self.generic_visit(node)
 
@@ -1211,7 +1656,12 @@ class _GeoVisitor(ast.NodeVisitor):
         # stackstac.stack(...) with its default rescale=True (stackstac 0.5.0/0.5.1).
         # Note: mask_and_scale=True (rioxarray/xarray) reads the GeoTIFF header (scale 1, offset 0),
         # NOT STAC raster:bands, so it only masks nodata and must NOT be flagged.
-        if self.doc_context.get("catalog") == "earth-search-v1" and self._in_collection_branch == 0:
+        # Also silent when every search datetime is a fixed range ending before 2022-01-25.
+        if (
+            self.doc_context.get("catalog") == "earth-search-v1"
+            and self._in_collection_branch == 0
+            and not self.doc_context.get("all_search_fixed_pre04")
+        ):
             explicit_rescale = _has_true_kwarg(node, ("rescale",))
             implicit_stackstac = (
                 not explicit_rescale
@@ -1236,6 +1686,25 @@ class _GeoVisitor(ast.NodeVisitor):
                     "their stale STAC raster:bands offset (-0.1) to pixels that already have the BOA offset removed "
                     "(pass rescale=False or switch to sentinel-2-c1-l2a).",
                 )
+
+        # TP006: Planetary Computer normalized difference via np.divide / np.true_divide on raw DN
+        if (
+            self.doc_context.get("catalog") == "planetary-computer"
+            and self.doc_context.get("has_post04_evidence")
+            and not self.doc_context.get("has_pc_offset_handling")
+            and isinstance(func, ast.Attribute)
+            and func.attr in ("divide", "true_divide")
+            and len(node.args) >= 2
+            and self._is_raw_s2_normalized_diff(node.args[0], node.args[1])
+        ):
+            self._add(
+                "TP006",
+                "error",
+                node.lineno,
+                "Computing a normalized difference directly on raw Planetary Computer post-04.00 sentinel-2-l2a DN "
+                "biases the index (the +1000 DN BOA offsets cancel in the numerator but add +2000 DN to the denominator); "
+                "subtract the baseline-04.00 BOA offset first.",
+            )
 
         # TP002: continuous resampling on categorical/QA/mask data
         resampling_method: str | None = None
@@ -1492,6 +1961,7 @@ def lint_paths(
 
     findings: list[dict[str, Any]] = []
     cells_skipped: list[dict[str, Any]] = []
+    files_skipped: list[dict[str, Any]] = []
     for file_path in files:
         try:
             text = file_path.read_text(encoding="utf-8")
@@ -1503,7 +1973,23 @@ def lint_paths(
             for skipped in nb_res["cells_skipped"]:
                 cells_skipped.append({"path": str(file_path), **skipped})
         else:
-            findings.extend(lint_source(text, path=str(file_path), include_rules=enabled))
+            try:
+                findings.extend(lint_source(text, path=str(file_path), include_rules=enabled))
+            except InputError as exc:
+                cause = exc.__cause__
+                if isinstance(cause, SyntaxError):
+                    files_skipped.append({
+                        "path": str(file_path),
+                        "reason": f"SyntaxError: {cause.msg} (line {cause.lineno})",
+                    })
+                    continue
+                if isinstance(cause, ValueError):
+                    files_skipped.append({
+                        "path": str(file_path),
+                        "reason": f"{type(cause).__name__}: {cause}",
+                    })
+                    continue
+                raise
 
     errors = sum(1 for f in findings if f["severity"] == "error")
     warnings = sum(1 for f in findings if f["severity"] == "warning")
@@ -1516,6 +2002,7 @@ def lint_paths(
         "exit_code": exit_code,
         "findings": findings,
         "cells_skipped": cells_skipped,
+        "files_skipped": files_skipped,
     }
 
 
@@ -1530,7 +2017,8 @@ def _format_line(item: dict[str, Any], *, lang: str) -> str:
 def render_lint_markdown(report: dict[str, Any], *, lang: str = "en") -> str:
     if lang not in ("en", "ar"):
         raise InputError(f"unsupported language: {lang!r}")
-    skipped = report.get("cells_skipped") or []
+    skipped_cells = report.get("cells_skipped") or []
+    skipped_files = report.get("files_skipped") or []
     if lang == "ar":
         lines = [
             "# تقرير فحص الكود الجغرافي Terraproof",
@@ -1538,8 +2026,10 @@ def render_lint_markdown(report: dict[str, Any], *, lang: str = "en") -> str:
             f"- الملفات المفحوصة: `{report['files_scanned']}`",
             f"- الأخطاء: `{report['error_count']}` | التحذيرات: `{report['warning_count']}`",
         ]
-        if skipped:
-            lines.append(f"- الخلايا المتخطاة لخطأ في التحليل النحوي: `{len(skipped)}`")
+        if skipped_files:
+            lines.append(f"- الملفات المتخطاة لخطأ في التحليل النحوي: `{len(skipped_files)}`")
+        if skipped_cells:
+            lines.append(f"- الخلايا المتخطاة لخطأ في التحليل النحوي: `{len(skipped_cells)}`")
         lines.append("")
         if not report["findings"]:
             lines.append("لم يتم العثور على مشاكل جغرافية ساكنة.")
@@ -1552,9 +2042,13 @@ def render_lint_markdown(report: dict[str, Any], *, lang: str = "en") -> str:
                     f"| `{item['rule_id']}` | {sev_ar.get(item['severity'], item['severity'])} "
                     f"| `{item['path']}` | {_format_line(item, lang='ar')} | {msg} |"
                 )
-        if skipped:
+        if skipped_files:
+            lines += ["", "## الملفات المتخطاة", ""]
+            for entry in skipped_files:
+                lines.append(f"- `{entry['path']}`: {entry['reason']}")
+        if skipped_cells:
             lines += ["", "## الخلايا المتخطاة", ""]
-            for entry in skipped:
+            for entry in skipped_cells:
                 lines.append(f"- `{entry['path']}` (خلية {entry['cell']}): {entry['reason']}")
         return "\n".join(lines) + "\n"
 
@@ -1564,8 +2058,10 @@ def render_lint_markdown(report: dict[str, Any], *, lang: str = "en") -> str:
         f"- Files scanned: `{report['files_scanned']}`",
         f"- Errors: `{report['error_count']}` | Warnings: `{report['warning_count']}`",
     ]
-    if skipped:
-        lines.append(f"- Unparseable notebook cells skipped: `{len(skipped)}`")
+    if skipped_files:
+        lines.append(f"- Unparseable files skipped: `{len(skipped_files)}`")
+    if skipped_cells:
+        lines.append(f"- Unparseable notebook cells skipped: `{len(skipped_cells)}`")
     lines.append("")
     if not report["findings"]:
         lines.append("No geospatial static lint issues found.")
@@ -1575,9 +2071,13 @@ def render_lint_markdown(report: dict[str, Any], *, lang: str = "en") -> str:
             lines.append(
                 f"| `{item['rule_id']}` | {item['severity']} | `{item['path']}` | {_format_line(item, lang='en')} | {item['message']} |"
             )
-    if skipped:
+    if skipped_files:
+        lines += ["", "## Skipped files", ""]
+        for entry in skipped_files:
+            lines.append(f"- `{entry['path']}`: {entry['reason']}")
+    if skipped_cells:
         lines += ["", "## Skipped cells", ""]
-        for entry in skipped:
+        for entry in skipped_cells:
             lines.append(f"- `{entry['path']}` (cell {entry['cell']}): {entry['reason']}")
     return "\n".join(lines) + "\n"
 

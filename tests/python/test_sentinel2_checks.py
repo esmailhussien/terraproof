@@ -977,6 +977,132 @@ def test_scl_keep_codes_catches_unmasked_rejected_classes_and_overmasked_valid_c
             'search = client.search(collections=["sentinel-2-l2a"])\n'
             "refl = b04 / 10000.0\n",
         ),
+        (
+            "es_v1_2024_range_stackstac_default_flags",
+            "import pystac_client, stackstac\n"
+            'cat = pystac_client.Client.open("https://earth-search.aws.element84.com/v1")\n'
+            'items = cat.search(collections=["sentinel-2-l2a"], datetime="2024-06-01/2024-09-01").item_collection()\n'
+            'cube = stackstac.stack(items, assets=["red", "nir"])\n',
+        ),
+        (
+            "es_v1_relative_now_stackstac_default_flags",
+            "from datetime import datetime, timedelta\n"
+            "import pystac_client, stackstac\n"
+            'cat = pystac_client.Client.open("https://earth-search.aws.element84.com/v1")\n'
+            "end = datetime.now()\n"
+            "start = end - timedelta(days=30)\n"
+            'items = cat.search(collections=["sentinel-2-l2a"], datetime=f"{start:%Y-%m-%d}/{end:%Y-%m-%d}").item_collection()\n'
+            'cube = stackstac.stack(items, assets=["red", "nir"])\n',
+        ),
+        (
+            "es_v1_mixed_2020_and_2024_search_flags",
+            "import pystac_client, stackstac\n"
+            'cat = pystac_client.Client.open("https://earth-search.aws.element84.com/v1")\n'
+            'old = cat.search(collections=["sentinel-2-l2a"], datetime="2020-06-01/2020-09-01").item_collection()\n'
+            'new = cat.search(collections=["sentinel-2-l2a"], datetime="2024-06-01/2024-09-01").item_collection()\n'
+            'cube = stackstac.stack(new, assets=["red", "nir"])\n',
+        ),
+        (
+            "pc_raw_dn_ndvi_rioxarray_2024_flags",
+            "import planetary_computer as pc, pystac_client, rioxarray\n"
+            'cat = pystac_client.Client.open("https://planetarycomputer.microsoft.com/api/stac/v1", modifier=pc.sign_inplace)\n'
+            'item = next(cat.search(collections=["sentinel-2-l2a"], datetime="2024-06-01/2024-06-30").items())\n'
+            'red = rioxarray.open_rasterio(item.assets["B04"].href, masked=True).astype("float32")\n'
+            'nir = rioxarray.open_rasterio(item.assets["B08"].href, masked=True).astype("float32")\n'
+            "ndvi = (nir - red) / (nir + red)\n",
+        ),
+        (
+            "pc_raw_dn_ndvi_rasterio_2024_flags",
+            "import planetary_computer as pc, pystac_client, rasterio\n"
+            'cat = pystac_client.Client.open("https://planetarycomputer.microsoft.com/api/stac/v1", modifier=pc.sign_inplace)\n'
+            'item = next(cat.search(collections=["sentinel-2-l2a"], datetime="2024-06-01/2024-06-30").items())\n'
+            'with rasterio.open(item.assets["B04"].href) as s4, rasterio.open(item.assets["B08"].href) as s8:\n'
+            "    a = s8.read(1, masked=True).astype('float32')\n"
+            "    b = s4.read(1, masked=True).astype('float32')\n"
+            "idx = (a - b) / (a + b)\n",
+        ),
+        (
+            "pc_raw_dn_ndvi_odc_stac_2024_flags",
+            "import odc.stac, planetary_computer as pc, pystac_client\n"
+            'cat = pystac_client.Client.open("https://planetarycomputer.microsoft.com/api/stac/v1", modifier=pc.sign_inplace)\n'
+            'items = cat.search(collections=["sentinel-2-l2a"], datetime="2024-06-01/2024-06-30").item_collection()\n'
+            'x = odc.stac.load(items, bands=["B04", "B08"])\n'
+            'a = x["B08"].astype("float32")\n'
+            'b = x["B04"].astype("float32")\n'
+            "ndvi = (a - b) / (a + b)\n",
+        ),
+        (
+            "pc_raw_dn_ndvi_stackstac_sel_2024_flags",
+            "import planetary_computer as pc, pystac_client, stackstac\n"
+            'cat = pystac_client.Client.open("https://planetarycomputer.microsoft.com/api/stac/v1", modifier=pc.sign_inplace)\n'
+            'items = cat.search(collections=["sentinel-2-l2a"], datetime="2024-06-01/2024-06-30").item_collection()\n'
+            'c = stackstac.stack(items, assets=["B04", "B08"])\n'
+            'ndvi = (c.sel(band="B08") - c.sel(band="B04")) / (c.sel(band="B08") + c.sel(band="B04"))\n',
+        ),
+        (
+            "pc_raw_dn_ndvi_with_epsilon_and_vars_2024_flags",
+            "import planetary_computer as pc, pystac_client, rioxarray\n"
+            'cat = pystac_client.Client.open("https://planetarycomputer.microsoft.com/api/stac/v1", modifier=pc.sign_inplace)\n'
+            'item = next(cat.search(collections=["sentinel-2-l2a"], datetime="2024-06-01/2024-06-30").items())\n'
+            'r = rioxarray.open_rasterio(item.assets["B04"].href, masked=True)\n'
+            'n = rioxarray.open_rasterio(item.assets["B08"].href, masked=True)\n'
+            "num = n - r\n"
+            "den = n + r + 1e-6\n"
+            "ndvi = num / den\n",
+        ),
+        (
+            "pc_scale_mul_1_div_10000_unparen",
+            "import planetary_computer as pc\n"
+            'search = client.search(collections=["sentinel-2-l2a"], datetime="2024-06-01/2024-06-30")\n'
+            "refl = b04 * 1/10000\n",
+        ),
+        (
+            "pc_scale_mul_1_div_10000_paren",
+            "import planetary_computer as pc\n"
+            'search = client.search(collections=["sentinel-2-l2a"], datetime="2024-06-01/2024-06-30")\n'
+            "refl = b04 * (1 / 10000)\n",
+        ),
+        (
+            "pc_scale_div_1e4",
+            "import planetary_computer as pc\n"
+            'search = client.search(collections=["sentinel-2-l2a"], datetime="2024-06-01/2024-06-30")\n'
+            "refl = b04 / 1e4\n",
+        ),
+        (
+            "pc_scale_mul_1e_minus_4",
+            "import planetary_computer as pc\n"
+            'search = client.search(collections=["sentinel-2-l2a"], datetime="2024-06-01/2024-06-30")\n'
+            "refl = b04 * 1e-4\n",
+        ),
+        (
+            "pc_scale_named_const_1e_minus_4",
+            "import planetary_computer as pc\n"
+            "REFL_SCALE = 1e-4\n"
+            'search = client.search(collections=["sentinel-2-l2a"], datetime="2024-06-01/2024-06-30")\n'
+            "refl = b04 * REFL_SCALE\n",
+        ),
+        (
+            "pc_scale_named_const_10000",
+            "import planetary_computer as pc\n"
+            "BOA_QUANT = 10000\n"
+            'search = client.search(collections=["sentinel-2-l2a"], datetime="2024-06-01/2024-06-30")\n'
+            "refl = b04 / BOA_QUANT\n",
+        ),
+        (
+            "pc_odc_stac_load_scale_div_1e4",
+            "from odc.stac import load as stac_load\n"
+            "import planetary_computer as pc\n"
+            'items = client.search(collections=["sentinel-2-l2a"], datetime="2024-06-01/2024-06-30").item_collection()\n'
+            'x = stac_load(items, bands=["B04", "B08"])\n'
+            'r = x["B04"] / 1e4\n',
+        ),
+        (
+            "pc_stackstac_default_sel_scale_div_1e4",
+            "import planetary_computer as pc, stackstac\n"
+            'items = client.search(collections=["sentinel-2-l2a"], datetime="2024-06-01/2024-06-30").item_collection()\n'
+            'c = stackstac.stack(items, assets=["B04", "B08"])\n'
+            'r = c.sel(band="B04") * 1e-4\n',
+        ),
     ],
 )
 def test_tp006_positive_cases_flag(label, code):
@@ -1012,6 +1138,63 @@ def test_tp006_positive_cases_flag(label, code):
             'col = "sentinel-2-l2a"\n'
             'da = rioxarray.open_rasterio(item.assets["red"].href, masked=True, mask_and_scale=False)\n'
             "refl = da / 10000.0\n",
+        ),
+        (
+            "es_v1_fixed_2020_range_stackstac_default_silent",
+            "import pystac_client, stackstac\n"
+            'cat = pystac_client.Client.open("https://earth-search.aws.element84.com/v1")\n'
+            'items = cat.search(collections=["sentinel-2-l2a"], datetime="2020-06-01/2020-09-01").item_collection()\n'
+            'cube = stackstac.stack(items, assets=["red", "nir"])\n',
+        ),
+        (
+            "es_v1_fixed_pre20220125_var_metadata_offset_silent",
+            "import pystac_client\n"
+            'cat = pystac_client.Client.open("https://earth-search.aws.element84.com/v1")\n'
+            'dr = "2021-01-01/2022-01-24"\n'
+            'items = cat.search(collections=["sentinel-2-l2a"], datetime=dr).item_collection()\n'
+            'rb = items[0].assets["red"].extra_fields["raster:bands"][0]\n'
+            'refl = b04 * rb["scale"] + rb["offset"]\n',
+        ),
+        (
+            "es_v1_fixed_2020_subtract_1000_silent",
+            "import pystac_client\n"
+            'cat = pystac_client.Client.open("https://earth-search.aws.element84.com/v1")\n'
+            'items = cat.search(collections=["sentinel-2-l2a"], datetime="2020-06-01/2020-09-01").item_collection()\n'
+            "refl = (b04 - 1000) / 10000.0\n",
+        ),
+        (
+            "es_v1_raw_dn_ndvi_2024_silent",
+            "import pystac_client, rioxarray\n"
+            'cat = pystac_client.Client.open("https://earth-search.aws.element84.com/v1")\n'
+            'item = next(cat.search(collections=["sentinel-2-l2a"], datetime="2024-06-01/2024-06-30").items())\n'
+            'red = rioxarray.open_rasterio(item.assets["red"].href, masked=True).astype("float32")\n'
+            'nir = rioxarray.open_rasterio(item.assets["nir"].href, masked=True).astype("float32")\n'
+            "ndvi = (nir - red) / (nir + red)\n",
+        ),
+        (
+            "pc_ndvi_with_minus_1000_first_silent",
+            "import planetary_computer as pc, pystac_client, rioxarray\n"
+            'cat = pystac_client.Client.open("https://planetarycomputer.microsoft.com/api/stac/v1", modifier=pc.sign_inplace)\n'
+            'item = next(cat.search(collections=["sentinel-2-l2a"], datetime="2024-06-01/2024-06-30").items())\n'
+            'red = rioxarray.open_rasterio(item.assets["B04"].href, masked=True).astype("float32") - 1000\n'
+            'nir = rioxarray.open_rasterio(item.assets["B08"].href, masked=True).astype("float32") - 1000\n'
+            "ndvi = (nir - red) / (nir + red)\n",
+        ),
+        (
+            "pc_raw_dn_ndvi_2020_range_silent",
+            "import planetary_computer as pc, pystac_client, rioxarray\n"
+            'cat = pystac_client.Client.open("https://planetarycomputer.microsoft.com/api/stac/v1", modifier=pc.sign_inplace)\n'
+            'item = next(cat.search(collections=["sentinel-2-l2a"], datetime="2020-06-01/2020-09-01").items())\n'
+            'red = rioxarray.open_rasterio(item.assets["B04"].href, masked=True).astype("float32")\n'
+            'nir = rioxarray.open_rasterio(item.assets["B08"].href, masked=True).astype("float32")\n'
+            "ndvi = (nir - red) / (nir + red)\n",
+        ),
+        (
+            "unknown_catalog_raw_dn_ndvi_silent",
+            "import rioxarray\n"
+            'red = rioxarray.open_rasterio("S2A_MSIL2A_20240601_B04.tif", masked=True).astype("float32")\n'
+            'nir = rioxarray.open_rasterio("S2A_MSIL2A_20240601_B08.tif", masked=True).astype("float32")\n'
+            "ndvi = (nir - red) / (nir + red)\n",
         ),
         (
             "es_v1_c1_l2a_collection_keeps_offset",
@@ -1339,3 +1522,41 @@ def test_tp003_opt_in_and_narrowed_for_deliberate_crs_label_repairs(tmp_path, ca
     for idx, snippet in enumerate(repair_cases):
         findings = lint_source(snippet, path=f"repair_{idx}.py", include_rules=["TP003"])
         assert findings == [], f"unexpected TP003 on deliberate repair #{idx}: {findings}"
+
+
+def test_lint_skips_unparseable_file_and_lints_remaining_files(tmp_path, capsys):
+    """One .py file with invalid syntax is recorded in files_skipped without aborting linting of remaining files."""
+    broken = tmp_path / "A.py"
+    broken.write_text("def broken(:\n    pass\n", encoding="utf-8")
+
+    buggy = tmp_path / "B.py"
+    buggy.write_text("avg = np.mean(sigma0_db)\n", encoding="utf-8")
+
+    clean = tmp_path / "C.py"
+    clean.write_text("x = 1 + 2\n", encoding="utf-8")
+
+    # Multi-file CLI lint with a finding in B.py -> exit 3, A.py skipped, B.py linted
+    assert cli_main(["lint", str(broken), str(buggy)]) == 3
+    report = json.loads(capsys.readouterr().out)
+    assert report["exit_code"] == 3
+    assert [f["rule_id"] for f in report["findings"]] == ["TP004"]
+    assert report["findings"][0]["path"] == str(buggy)
+    assert len(report["files_skipped"]) == 1
+    assert report["files_skipped"][0]["path"] == str(broken)
+    assert "SyntaxError" in report["files_skipped"][0]["reason"]
+
+    md_en = render_lint_markdown(report, lang="en")
+    assert "Unparseable files skipped: `1`" in md_en
+    assert "## Skipped files" in md_en
+    assert str(broken) in md_en
+
+    md_ar = render_lint_markdown(report, lang="ar")
+    assert "الملفات المتخطاة" in md_ar
+    assert str(broken) in md_ar
+
+    # Multi-file CLI lint where remaining file is clean -> exit 0, A.py still recorded in files_skipped
+    assert cli_main(["lint", str(broken), str(clean)]) == 0
+    clean_report = json.loads(capsys.readouterr().out)
+    assert clean_report["findings"] == []
+    assert len(clean_report["files_skipped"]) == 1
+    assert clean_report["files_skipped"][0]["path"] == str(broken)

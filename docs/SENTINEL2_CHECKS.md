@@ -195,26 +195,39 @@ Flags **only** when the script or notebook explicitly identifies the catalog:
     (unsafe because Earth Search v1 `sentinel-2-l2a` sets `boa_offset_applied: false` on scenes
     whose pixels already have the offset removed);
   - flags applying STAC metadata offsets (`raster:bands[...]["offset"]`, `.get("offset", ...)`,
-    fallback `-0.1`/`-1000`) to pixels;
+    tuple-unpacked `scale, offset = ...`, fallback `-0.1`/`-1000`) to pixels;
   - flags `stackstac.stack(...)` with explicit `rescale=True` **or** omitted `rescale=` (default
     `rescale: bool = True` in `stackstac` 0.5.0/0.5.1 applies STAC `raster:bands` offsets; pass
     `rescale=False` or switch to `sentinel-2-c1-l2a`).
   - **Silent** on `mask_and_scale=True` (xarray/rioxarray read GeoTIFF headers, which are `scale=1`,
     `offset=0` on Earth Search v1 COGs, so `mask_and_scale=True` only masks DN `0` nodata), on
-    `sentinel-2-c1-l2a`, and inside `if`/ternary blocks that branch on a collection ID string
+    `sentinel-2-c1-l2a`, inside `if`/ternary blocks that branch on a collection ID string
     (`"sentinel-2-l2a"` / `"sentinel-2-c1-l2a"`) or `.collection_id` (scoped to that branch, not
-    the whole file).
+    the whole file), and when **every** STAC search `datetime=` in the file is a fixed range ending
+    strictly before `2022-01-25` (pre-04.00 Items declare `raster:bands` offset `0`).
 - **Planetary Computer (`planetarycomputer.microsoft.com` / `planetary_computer` + `sentinel-2-l2a`)**:
-  flags `/ 10000` or `* 0.0001` scaling **only** when post-04.00 evidence is present — either an
-  explicit date `>= 2022-02` / baseline `04.xx`/`05.xx`, **or** a relative recent-scene window
-  reaching `search(..., datetime=...)` (`datetime.now()`, `date.today()`, `pd.Timestamp.now()`,
-  `timedelta`, `relativedelta`, or strings such as `"last 30 days"`) — and no offset handling
-  (`- 1000`, `- 0.1`, `rescale=True`, default `stackstac.stack(...)`, `odc.stac`, or metadata check)
-  exists.
+  flags **both** un-offset scaling (`/ 10000`, `/ 1e4`, `* 0.0001`, `* 1e-4`, `* 1/10000`,
+  `* (1 / 10000)`, or named scale constants equal to `1e-4` or `10000`) **and** normalized
+  differences (`(a - b) / (a + b)`) computed directly on raw Sentinel-2 band arrays (read from
+  `rasterio`, `rioxarray`, `odc.stac.load`, `stackstac.stack`, or `.sel(band=...)` / band selections
+  of those — where the `+1000` DN offsets cancel in the numerator but add `+2000` DN to the
+  denominator) **only** when post-04.00 evidence is present — either an explicit date `>= 2022-01-25`
+  / baseline `04.xx`/`05.xx`, **or** a relative recent-scene window reaching `search(..., datetime=...)`
+  (`datetime.now()`, `date.today()`, `pd.Timestamp.now()`, `timedelta`, `relativedelta`, or strings
+  such as `"last 30 days"`) — and no offset handling (`- 1000`, `- 0.1`, explicit `rescale=True`, or
+  metadata check) exists.
   **Silent** on old fixed pre-04.00 ranges even when `datetime.now()` or `timedelta` appears
-  elsewhere in the file (e.g. log filenames or cache TTLs), and when no date/window is given.
+  elsewhere in the file (e.g. log filenames or cache TTLs), when operands are already offset-corrected,
+  and when no date/window is given.
 - **Unknown or ambiguous catalog** (local GeoTIFFs, custom STAC URLs, multi-catalog wrappers):
   **never flagged**.
+
+### Unparseable files in `terraproof lint`
+
+When linting multiple Python files (or a directory), a `.py` file with invalid syntax does not abort
+the run: `terraproof lint` skips that file, records its path and parse reason in `files_skipped`
+(included in both JSON and Markdown reports, alongside `cells_skipped` for notebooks), lints the
+remaining files, and keeps the finding-based exit codes unchanged.
 
 ### `TP007` (error) — Unmasked Sentinel-2 DN `0` in statistics
 
