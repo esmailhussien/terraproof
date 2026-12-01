@@ -76,6 +76,34 @@ These changes come from principles, without the Phase 13c corpus. The data check
   - **Order disclosure:** the selector froze the manifest while the suite was still running.
     - The product commit was fixed before selection started and did not change.
     - Had the suite shown a product defect, a new corpus would have been drawn.
+- **Run (2026-12-01, once, `tests/phase13b_run.py` unchanged, product `4d4a806`):**
+  - **Robustness: 80 / 80 projects linted. Met.** Three notebook cells with invalid syntax were skipped and recorded; no project aborted.
+  - **Flags:** 9 scored flags (8 `TP006`, 1 `TP007`) in 7 projects.
+  - **Files:** `D:\AgentLayer-evidence\phase13d\s2c\` (`flags.json`, `flags_for_review.json`, `flag_rules.json`, `review.json`) and the corpus copy `D:\AgentLayer-p13d-corpus`.
+- **Review (independent agent, Phase 13c brief with paths changed only):**
+
+  | Flag label | Count | Flags |
+  | --- | --- | --- |
+  | real-consequential | 3 | F02, F03, F04 (Planetary Computer, DN / 10000 without the offset) |
+  | real-harmless | 1 | F06 (`TP007`, statistics printed before masking in a teaching notebook) |
+  | false-alarm | 1 | F05 (`stackstac` default `rescale=True` with `dtype="uint16"`, which raises instead of rescaling) |
+  | undecidable | 4 | F01, F07, F08, F09 (Earth Search v1 2024–2025 scenes with the Item's `raster:bands` offset applied) |
+
+- **Precision: 4 / 5 decided = 80 %. Required ≥ 70 %: met.**
+  - Under the registered brief, the reviewer could not determine the state of the 4 undecidable flags.
+  - Phase 15 later found every determined baseline-05.xx Earth Search v1 scene offset-removed, which suggests these flags are real. They are not counted: the scoring stays as registered.
+- **Recall: 3 / 16 = 19 % (decided: 16 consequential errors in 14 projects). Required ≥ 50 %: not met.**
+- **Value:** 2 of 80 projects (2.5 %) have a flagged consequential error.
+  - Prevalence: 14 of 80 projects (17.5 %) have one. 13 of them involve the BOA offset and 1 involves statistics over DN 0.
+- **Missed patterns (13 errors), recorded as required by §4. No fix round follows (AGENTS.md rule 21):**
+  - **9 Planetary Computer normalized indices computed straight from raw DN** (S2d-19, 24, 39, 43, 44, 61 ×2, 66), plus 1 on Earth Search `sentinel-2-c1-l2a` (S2d-67). Round 4 added this pattern, yet it caught none of them here. The arrays come through helpers, loops and composites that the rule does not follow.
+  - **2 Planetary Computer scalings without the offset** that the rule did not reach: a named `DN_SCALE` with `rescale=False` (S2d-25), and `/ 10000` after a time median (S2d-53).
+  - **1 offset applied to pre-04.00 scenes** (S2d-08: an Earth Search v1 2016–2020 search with a mission switch setting `band_offset = -0.1`).
+  - **1 percentile normalisation over DN 0** (S2d-16).
+- **Outcome (§4): recall decided and not met, precision and robustness met.**
+  - Ship the data checks, and `TP006` / `TP007` as high-precision, narrow rules: what they flag is mostly right, and they miss most errors.
+  - No recall claim. The Sentinel-2 page states these measured limits.
+  - This was the last measurement of these rules.
 
 ## 7. Out of scope
 
