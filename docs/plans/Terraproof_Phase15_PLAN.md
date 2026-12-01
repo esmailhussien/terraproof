@@ -109,3 +109,12 @@ If the `present` answer rate is near 0, as expected, the page says so plainly: f
     - 30SUG 2023 and 35TQM 2022: `removed`, via c1, 100 % at −1000.
     - 39RZH 2022: `present`, via the other Planetary Computer generation, 100 % equal. Terraproof gave `not-run` on both decodes, as §2 expects.
     - 43TGH 2022: `undetermined`; the generations differ.
+- **Scenes frozen (2026-12-01):** `D:\AgentLayer-p15-scenes\manifest.json`, SHA-256 `86faf40e…fa7d`; seed 20261201; 420 grid candidate tiles.
+  - **Set A: 18 Items named in #66 and #71.** 12 have the flag `false` and 6 `true`; #9 names none. #71's headline example `S2B_10SGF_20250808_0_L2A` is now served with the flag `true`.
+  - **Set B: 32 Items, 8 per year from 2022 to 2025.** Every one has the flag `false` or missing.
+  - **Disclosure:** one interrupted draw, restarted with the same seed. Run 2 reproduced run 1's 15 earlier picks exactly.
+  - **Flag counts across all search results** (a fact on its own): flag `true` is the norm, and `false` or missing is rare.
+    - 2022: 63 / 471
+    - 2023: 20 / 5 960
+    - 2024: 13 / 876
+    - 2025: 49 / 538
