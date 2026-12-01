@@ -862,6 +862,14 @@ def test_scl_keep_codes_catches_unmasked_rejected_classes_and_overmasked_valid_c
             "refl = b04 * 0.0001 + offset\n",
         ),
         (
+            "es_v1_applies_raster_bands_tuple_unpacking",
+            'url = "https://earth-search.aws.element84.com/v1"\n'
+            'col = "sentinel-2-l2a"\n'
+            'rb = item.assets["red"].extra_fields["raster:bands"][0]\n'
+            'scale, offset = rb.get("scale", 0.0001), rb.get("offset", -0.1)\n'
+            "refl = dn * scale + offset\n",
+        ),
+        (
             "es_v1_fallback_constant_offset_var",
             'url = "https://earth-search.aws.element84.com/v1"\n'
             'col = "sentinel-2-l2a"\n'
@@ -1019,6 +1027,14 @@ def test_tp006_positive_cases_flag(label, code):
             "cube2 = stackstac.stack(items, rescale=True)\n"
             'band = item.assets["red"].extra_fields["raster:bands"][0]\n'
             'refl = b04 * band["scale"] + band["offset"]\n',
+        ),
+        (
+            "es_v1_c1_l2a_tuple_unpacking_offset_safe",
+            'url = "https://earth-search.aws.element84.com/v1"\n'
+            'col = "sentinel-2-c1-l2a"\n'
+            'rb = item.assets["red"].extra_fields["raster:bands"][0]\n'
+            'scale, offset = rb.get("scale", 0.0001), rb.get("offset", -0.1)\n'
+            "refl = dn * scale + offset\n",
         ),
         (
             "es_v1_collection_branching_by_collection_id_silent",

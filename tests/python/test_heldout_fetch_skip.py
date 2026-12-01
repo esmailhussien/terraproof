@@ -16,6 +16,9 @@ from _heldout_fetch import handle_fetch_result, is_network_fetch_error
     "ConnectionError: Could not resolve host: earth-search.aws.element84.com",
     "urllib.error.HTTPError: HTTP Error 503: Service Unavailable",
     "RuntimeError: upstream returned HTTP 502 Bad Gateway",
+    "rasterio._err.CPLE_AppDefinedError: TIFFFillTile:Read error at row 4294967295, col 4294967295, tile 31; got 0 bytes, expected 1626619",
+    "TIFFFillTile: Read error at row 4294967295, col 4294967295, tile 31; got 0 bytes, expected 1626619",
+    "rasterio.errors.RasterioIOError: '/vsicurl/https://example.org/B04.tif' read failed",
 ])
 def test_uncached_network_fetch_failure_skips(stderr: str):
     assert is_network_fetch_error(stderr) is True
@@ -34,6 +37,8 @@ def test_uncached_network_fetch_failure_skips(stderr: str):
     "RuntimeError: no pin recorded for asset.tif",
     "RuntimeError: no pinned hash for asset.tif",
     "MISMATCH on tile.tif\nrasterio.errors.RasterioIOError: CURL error: Failed to connect to host",
+    "SHA256 hash mismatch for B04.tif: expected aaa, got bbb\n"
+    "TIFFFillTile:Read error at row 4294967295, col 4294967295, tile 31; got 0 bytes, expected 1626619",
     "KeyError: 'assets'",
     "urllib.error.HTTPError: HTTP Error 404: Not Found",
 ])

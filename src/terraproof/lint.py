@@ -919,18 +919,29 @@ class _GeoVisitor(ast.NodeVisitor):
                     self.s2_handles.add(item.optional_vars.id)
         self.generic_visit(node)
 
+    def _track_assign_target(self, target: ast.AST, value: ast.AST) -> str | None:
+        if isinstance(target, ast.Name):
+            self._record_crs_assignment(target.id, value)
+            self._update_s2_var_tracking(target.id, value)
+            return target.id
+        if isinstance(target, (ast.Tuple, ast.List)) and isinstance(value, (ast.Tuple, ast.List)):
+            if len(target.elts) == len(value.elts):
+                for tgt_elt, val_elt in zip(target.elts, value.elts):
+                    self._track_assign_target(tgt_elt, val_elt)
+            return None
+        if isinstance(target, ast.Subscript) and not _is_plain_index(target.slice):
+            # In-place masking such as b04[b04 == 0] = np.nan or b04[mask] = np.nan
+            base = _name_of(target.value)
+            if base:
+                self.unmasked_s2_vars.discard(base)
+        return None
+
     def visit_Assign(self, node: ast.Assign) -> None:
         assigned_name: str | None = None
         for target in node.targets:
-            if isinstance(target, ast.Name):
-                assigned_name = target.id
-                self._record_crs_assignment(target.id, node.value)
-                self._update_s2_var_tracking(target.id, node.value)
-            elif isinstance(target, ast.Subscript) and not _is_plain_index(target.slice):
-                # In-place masking such as b04[b04 == 0] = np.nan or b04[mask] = np.nan
-                base = _name_of(target.value)
-                if base:
-                    self.unmasked_s2_vars.discard(base)
+            name = self._track_assign_target(target, node.value)
+            if name is not None:
+                assigned_name = name
         # Check TP003 with awareness of assigned target variable when needed.
         if (
             isinstance(node.value, ast.Call)

@@ -24,7 +24,9 @@ _NETWORK_ERROR_RE = re.compile(
     r"time(?:d)?\s*out|timeout|resolve(?:d|r|ing)?|getaddrinfo|gaierror|nodename|"
     r"curl|urlerror|remotedisconnected|connectionreseterror|connectionrefusederror|"
     r"connectionabortederror|network is unreachable|temporary failure in name resolution)\b"
-    r"|HTTP(?:\s+Error)?\s*5\d\d\b)",
+    r"|HTTP(?:\s+Error)?\s*5\d\d\b"
+    r"|TIFFFill(?:Tile|Strip):\s*Read error[^\n]*(?:got 0 bytes|got \d+ bytes,\s*expected \d+)"
+    r"|/vsicurl/[^\n]*(?:read failed|read error|i/o error|failed to read))",
     re.IGNORECASE,
 )
 
