@@ -1,0 +1,69 @@
+# Terraproof Phase 13d plan: do the corrected Sentinel-2 code rules hold on fresh code?
+
+> Status: **registered 2026-12-01, before any project is collected.** Nothing selected, nothing run. The product is pinned in §6 before the corpus freeze. It follows [Phase 13c](Terraproof_Phase13c_PLAN.md).
+
+## 1. Why
+
+Phase 13c split. The data checks met their bars on a fresh sealed set. The code rules did not: `TP006` had 60 % precision (bar 70 %) and 33 % recall (bar 50 %), and one unparseable file aborted `lint` for its project.
+
+Round 4 on `geova/s2-checks-v2` changes only `lint.py`:
+- Earth Search v1 rules go silent for fixed pre-04.00 search ranges.
+- Planetary Computer normalized indices computed straight from post-04.00 DN are flagged.
+- More scaling forms are recognised, and `odc.stac` / `stackstac` arrays are tracked.
+- An unparseable file is skipped, not fatal.
+
+These changes come from principles, without the Phase 13c corpus. The data checks are unchanged and are not re-measured here; their Phase 13c result stands for `0222bf6`'s check code. If round 4 touches anything outside `lint.py`, this plan is amended before the run.
+
+**The question:** on fresh catalogue-named Sentinel-2 code, are `TP006`/`TP007` flags mostly right, and do they catch at least half of the real target-family errors?
+
+## 2. Corpus, fixed before any run
+
+- **Size:** 80 fresh public Python projects or notebooks that read Sentinel-2 L2A from an explicitly named catalogue.
+- **Selection:** Phase 13c's criteria and draw method, with a new seed.
+- **Selector:** an agent that never runs Terraproof and does not read `src/terraproof/`.
+- **Exclusions:** every repository in the Phase 13 (`07e86c98…b703`), Phase 13b (`bd6fe1fd…ee0c`) and Phase 13c (`f636db16…d059`) manifests, following renames.
+- **Freeze:** the manifest is frozen and hashed before any run.
+- **Reviewer:** an independent agent, as in Phase 13c.
+  - It labels every flag from its location only, without Terraproof's messages.
+  - It checks every project for the target families, whether flagged or not.
+  - Its brief states the same catalogue facts as Phase 13c's.
+
+## 3. Product under test
+
+`geova/s2-checks-v2` at the round-4 commit whose full suite passes, run without `CI` on a clean worktree. It is recorded in §6 before the corpus freeze, and nothing changes until scoring.
+
+## 4. Bars, registered now
+
+| Measure | Bar |
+| --- | --- |
+| **Precision:** real / decided flags of `TP006` and `TP007` | **≥ 70 %. Required.** |
+| **Recall:** share of the consequential target-family errors found by the reviewer that Terraproof flagged | **≥ 50 %. Required** if the reviewer finds at least 4 such errors; otherwise *not decided*, and no recall claim is made. |
+| **Robustness:** every project with at least one parseable file is linted | **All. Required.** |
+| **Value:** share of projects with a flagged consequential error | reported |
+
+| Outcome | Next |
+| --- | --- |
+| All required bars met, recall decided | **The Sentinel-2 checks are shown on real work**: the data checks by Phase 13c, the code rules here. Merge and release them. Any claim is limited to catalogue-named code and the measured catalogues. |
+| All required bars met, recall not decided | Merge and release the data checks and the code rules, with no recall claim for the rules. |
+| Precision or robustness not met | Ship the data checks only; `TP006`/`TP007` become opt-in with no claim. |
+| Recall decided and not met, precision met | Ship the data checks and the rules as high-precision, narrow rules. Record the missed patterns; no recall claim. |
+
+## 5. Order
+
+1. Commit this plan before any project is selected.
+2. Pass the full suite on the product and record its commit.
+3. Freeze the corpus.
+4. Run `tests/phase13b_run.py` once (unchanged).
+5. Review every flag and project.
+6. Score against §4 and record the result here. Then make one PR carrying Phases 13b–13d, `geova/s2-checks-v2`, and whatever §4 allows.
+
+## 6. Product, corpus and run record
+
+(empty)
+
+## 7. Out of scope
+
+- Executing project code.
+- Contacting owners.
+- Agent runs.
+- Any change to Terraproof between the corpus freeze and scoring.
