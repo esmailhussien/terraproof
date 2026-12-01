@@ -79,6 +79,11 @@ S2c is limited to catalogue-named code because `TP006` is silent by design when 
 ## 7. Product, corpus and run record
 
 - **Product (2026-12-01):** `geova/s2-checks-v2` at `0222bf6`. Full suite on a clean worktree, without `CI`: 2327 passed, 16 skipped, 1 error. The error is the T0 held-out fetch, whose pinned NOAA CO-OPS file `coops/9412110_station.json` changed upstream: its SHA-256 is now `b6c1a53b…79d7`, pinned `ce1575cd…0ded`. It is an integrity failure in third-party source data, unrelated to the product, and is left failing. Frozen from here until scoring.
+- **S2c frozen (2026-12-01):** `D:\AgentLayer-p13c-corpus\manifest.json`, SHA-256 `f636db16…d059`; seed 2026120117.
+  - **Search:** 8 read-only code searches; the 4 Python ones hit the 1000-result cap (disclosed). 1764 repositories found. Excluded: 10 from Phase 13 (one followed rename) and 15 from Phase 13b. 110 walked to reach 80; 28 skipped for no qualifying file at HEAD, 2 for last push before 2023.
+  - **Files:** 96 (66 `.py`, 30 notebooks). Catalogue named per file: Planetary Computer only 50, Earth Search only 38, both 8.
+  - **Disclosures:** one redraw with the same seed after a transient fetch error (one repository swapped). Two items use Earth Search v0.
+  - **Run script:** `tests/phase13b_run.py`, unchanged; the manifest has the same shape.
 - **S2d2 sealed (2026-12-01):** branch `geova/verification-heldout-s2d2` at `4bc7ed4` (clone `D:\AgentLayer-heldout-s2d2`).
   - 45 cases: reflectance 10 wrong / 10 correct, no-data 5 / 5, SCL masks 5 / 5, plain 5 correct.
   - Earth Search v1 `sentinel-2-l2a` 30 cases (9 scenes), `sentinel-2-c1-l2a` 7, Planetary Computer 8.
