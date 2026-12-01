@@ -78,7 +78,7 @@ S2c is limited to catalogue-named code because `TP006` is silent by design when 
 
 ## 7. Product, corpus and run record
 
-(empty)
+- **Product (2026-12-01):** `geova/s2-checks-v2` at `0222bf6`. Full suite on a clean worktree, without `CI`: 2327 passed, 16 skipped, 1 error. The error is the T0 held-out fetch, whose pinned NOAA CO-OPS file `coops/9412110_station.json` changed upstream: its SHA-256 is now `b6c1a53b…79d7`, pinned `ce1575cd…0ded`. It is an integrity failure in third-party source data, unrelated to the product, and is left failing. Frozen from here until scoring.
 
 ## 8. Out of scope
 
