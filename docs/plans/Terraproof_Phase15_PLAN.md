@@ -98,4 +98,14 @@ If the `present` answer rate is near 0, as expected, the page says so plainly: f
 
 ## 8. Product, scenes and run record
 
-(empty)
+- **Amendment to §5 step 1 (2026-12-01; before any truth or Terraproof run on a sampled scene):**
+  - Planetary Computer serves a different generation of most products: same sensing time, baseline, orbit and tile, but a different production time. So an identical `s2:product_uri` there is rare.
+  - The pair is searched in this order:
+    1. identical URI in Planetary Computer;
+    2. identical URI in Earth Search c1;
+    3. Planetary Computer with the same URI apart from the production time.
+  - The ≥ 99 % exact relation stays the guard. When two generations differ in value, the scene is `undetermined`, never assigned a state.
+  - **Checked on four scenes outside both sets:**
+    - 30SUG 2023 and 35TQM 2022: `removed`, via c1, 100 % at −1000.
+    - 39RZH 2022: `present`, via the other Planetary Computer generation, 100 % equal. Terraproof gave `not-run` on both decodes, as §2 expects.
+    - 43TGH 2022: `undetermined`; the generations differ.
