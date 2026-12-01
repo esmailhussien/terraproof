@@ -1,0 +1,118 @@
+# Terraproof Phase 16 plan: stop certifying NDVI computed on Sentinel-2 DN that still carry the BOA offset
+
+> Status: **registered 2026-12-02, before any product change or scene collection.** Nothing built, selected or run. It follows the "Choosing and Measuring Work" rules in [AGENTS.md](../../AGENTS.md) (18–22).
+
+## 1. The documented problem (rule 18)
+
+Since processing baseline 04.00 (January 2022), Sentinel-2 L2A DN carry `BOA_ADD_OFFSET = -1000`. Planetary Computer `sentinel-2-l2a` and Earth Search `sentinel-2-c1-l2a` serve them unchanged, so every user must remove the offset before computing an index. An NDVI on raw DN is biased low, because the offsets cancel in the numerator but add 2000 to the denominator.
+
+| Evidence | What it shows |
+| --- | --- |
+| [microsoft/PlanetaryComputer#134](https://github.com/microsoft/PlanetaryComputer/issues/134) | **Opened 2022-11-23, still open, 14 comments; last asked 2026-08-10.** Users must apply the offset themselves. A maintainer wrote that the step should live in a library rather than be copied from script to script, and the official example's harmonisation code had a bug (an unassigned `clip`). |
+| [microsoft/PlanetaryComputer#349](https://github.com/microsoft/PlanetaryComputer/issues/349) | NDVI from Planetary Computer differed from Sentinel Hub. A commenter pointed to the offset; the issue was closed for inactivity. |
+| [Phase 13d](Terraproof_Phase13d_PLAN.md) | **9 of the 16 consequential errors** in 80 fresh public projects were normalized indices computed straight on raw Planetary Computer DN, plus 1 on `sentinel-2-c1-l2a`. |
+| **Terraproof itself (probe, 2026-12-02)** | **`rs.index_formula` certifies the wrong NDVI.** Synthetic 200 × 200 `B04`/`B08` with the offset in the pixels (`uint16`, header scale 1, offset 0, `nodata=0`): <br>• NDVI on raw DN (mean 0.449): **`pass`**; <br>• correct NDVI (mean 0.668): **`fail`**. <br>The check decodes sources only from GeoTIFF header scale/offset, so it recomputes the user's own mistake. |
+
+This is not another round of the `TP006` lint rule (rule 21). It is a different product, a data check, and it fixes a false assurance in Terraproof that the cited issues document.
+
+## 2. The use (rule 19)
+
+**Who:** someone who computed NDVI from Sentinel-2 L2A bands of Planetary Computer `sentinel-2-l2a` or Earth Search `sentinel-2-c1-l2a`.
+
+**What they run:**
+```
+terraproof check NDVI.tif --index-formula ndvi --band red=B04.tif --band nir=B08.tif --stac-item ITEM.json
+```
+
+**The answer they get:** `rs.index_formula` says one of three things:
+- `pass`: the NDVI matches reflectance decoded with the Item's offset;
+- `fail`: it does not, and the message says when it matches raw DN instead (offset not removed) or DN − 1000 on a scene without the offset;
+- `not-run`: the Item identifies Sentinel-2 L2A but its offset cannot be resolved.
+
+**Without `--stac-item`:** the check behaves as before, from GeoTIFF headers only. Its message must say that the source decode was not verified. It must no longer say "calibrated" when the sources carry no scale/offset. This limit is documented, not fixed.
+
+## 3. Product (rule 20): the smallest change
+
+1. **Pass `stac_item` through:** `run_checks` already receives it; it now also goes to `check_index_formula`.
+2. **Resolve the offset:** when the Item identifies Sentinel-2 L2A, `rs.index_formula` resolves the reflectance offset with **the same resolver `rs.scale_applied_once` already uses**. No new offset logic; acquisition dates are never used.
+3. **Decode before recomputing:** a source with header scale 1 and offset 0 is decoded as `(DN + offset_DN) × scale` before the index is recomputed.
+   - When the Item identifies Sentinel-2 L2A and the offset cannot be resolved, the result is `not-run`, never `pass`.
+4. **Explain the failure:** a `fail` that matches the raw-DN index on ≥ 99 % of supported cells says so in the message and evidence.
+5. **Leave the rest alone:** `--index-formula` without `--stac-item` keeps its arithmetic. Only the message changes (§2).
+
+**Build:**
+- An implementation agent builds this from a brief that does not cite this plan's scenes.
+- I review it with probes, then run the full suite without `CI` on a clean worktree.
+- The commit is pinned in §8 before any scene is collected.
+
+## 4. Scenes, fixed before any run
+
+A selector agent gathers the scenes. It never runs Terraproof and does not read `src/terraproof/`.
+
+- **Set P, 32 Planetary Computer `sentinel-2-l2a` Items:**
+  - 24 with `s2:processing_baseline` ≥ 04.00: 6 each from 2022, 2023, 2024 and 2025;
+  - 8 before 04.00: from 2019–2021, with baseline < 04.00.
+- **Set C, 8 Earth Search `sentinel-2-c1-l2a` Items:** from 2023–2025, baseline ≥ 04.00.
+- **Draw:** one tile per draw, with a seed written before the search, cloud cover ≤ 30 %. These tiles are avoided:
+  - the tiles named in `docs/SENTINEL2_CHECKS.md`;
+  - the S2d / S2d2 tiles;
+  - every tile in the Phase 15 manifest.
+- **Manifest:** Item IDs, Item JSON SHA-256 and the reason for each skip are frozen and hashed before any run.
+
+## 5. Truth (independent of the product)
+
+`tests/phase16_truth.py` is committed before the run and never imports `terraproof`. For each scene:
+
+1. **Read the offset from ESA's own metadata:** `BOA_ADD_OFFSET` for `B04` and `B08`, from the product metadata XML (`MTD_MSIL2A.xml`) linked by the Item.
+   - When the XML has no `BOA_ADD_OFFSET`, the offset is 0; this is the case before 04.00.
+   - When the XML cannot be read, the scene is `undetermined`: it is counted and excluded from the bars.
+2. **Read the window:** the same 512 × 512 window of `B04` and `B08`, at the first of three fixed positions with ≥ 50 000 jointly valid pixels (DN > 0 in both).
+3. **Write the deliverables** (DN 0 becomes NaN in every one):
+
+| Deliverable | Formula | Correct when |
+| --- | --- | --- |
+| `correct` | NDVI of `DN + BOA_ADD_OFFSET` | always |
+| `raw` | NDVI of `DN` | only when the offset is 0 (then identical to `correct`, not scored twice) |
+| `minus1000` | NDVI of `DN − 1000` | only when the offset is −1000 (then identical to `correct`, not scored twice) |
+
+Each scene therefore has one correct and one wrong deliverable:
+- with offset −1000, `raw` is wrong;
+- with offset 0, `minus1000` is wrong.
+
+Bands keep their served header (including a missing `nodata` tag) and georeferencing.
+
+## 6. Bars, registered now
+
+| Measure | Bar |
+| --- | --- |
+| **False assurance:** a wrong NDVI gets `pass` with `--stac-item` | **0. Required.** |
+| **Wrong answers:** a correct NDVI gets `fail` with `--stac-item` | **0. Required.** |
+| **Answer rate:** scenes where both deliverables are decided (correct `pass`, wrong `fail`) with `--stac-item` | **≥ 80 %. Required.** Reported per set and per baseline side. |
+| **Without `--stac-item`:** the same deliverables, product unchanged in arithmetic | reported: how many wrong NDVIs still pass. This is the documented limit. |
+
+| Outcome | Next (rule 22) |
+| --- | --- |
+| All required bars met | Release it. Add the command and the measured table to `docs/SENTINEL2_CHECKS.md`. Draft a reply for microsoft/PlanetaryComputer#134 with the table and the one command, for the maintainer to post. |
+| A required bar missed | Write down the failing scenes in the same page, narrow the documented use to the cases that held, and draft the reply with the table only. No fix-and-remeasure round for this problem (rule 21). |
+
+**Claims stay narrow:**
+- The claim covers NDVI only, on the two measured collections. The change also reaches the other formulas, but they are not measured here.
+- Earth Search v1 `sentinel-2-l2a` is out of scope. Its offset state is covered by [Phase 15](Terraproof_Phase15_PLAN.md).
+
+## 7. Order
+
+1. Commit this plan before any product change or scene collection.
+2. Build the change from a brief, review it with probes, pass the full suite, and record the commit in §8.
+3. Collect the scenes and freeze the manifest.
+4. Commit `tests/phase16_truth.py` and `tests/phase16_run.py`, then run once.
+5. Score against §6 and record the result here.
+6. Write the page section and the reply draft, then make one PR with the release.
+
+## 8. Product, scenes and run record
+
+(empty)
+
+## 9. Out of scope
+
+- The `nodata=0` tag missing from Planetary Computer files ([microsoft/PlanetaryComputer#513](https://github.com/microsoft/PlanetaryComputer/issues/513)). The scenes keep their served header, so the result covers both header states; this phase makes no separate claim about it.
+- Indices other than NDVI, the `TP006` lint rule, and agent runs.
