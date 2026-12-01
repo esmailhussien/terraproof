@@ -89,6 +89,19 @@ S2c is limited to catalogue-named code because `TP006` is silent by design when 
 - **S2d2 mapping (fixed before the run, from `sources` roles and `facts["product"]` only):** `tests/phase13c_s2d_run.py`.
   - It is Phase 13b's mapping, adapted to this set's field names.
   - Plain `dn_subset` / `scl_subset` products have no Sentinel-2 target: they are accepted when no check fails.
+- **S2d2 result (2026-12-01, one run, product `0222bf6`; `D:\AgentLayer-evidence\phase13c\s2d2\result.json`):**
+
+  | Family | Wrong caught | Correct accepted | False assurance |
+  | --- | --- | --- | --- |
+  | Reflectance | 8 / 10 | 8 / 10 | 0 |
+  | No-data | 4 / 5 | 4 / 5 | 0 |
+  | SCL masks | 4 / 5 | 5 / 5 | 0 |
+  | Plain | — | 5 / 5 | — |
+
+  **False assurance 0: required bar met. Every family meets ≥ 80 %, at the edge.**
+  - **The 7 misses: 5 are `not-run`, all on Earth Search v1 baseline-04.00 Items with flag `false`** (2022 scenes). By the author's pixel evidence, these scenes still carry the offset. So a `false` flag on Earth Search v1 is genuinely ambiguous: Phase 13b found it on offset-removed pixels, and this set found it on pixels that keep the offset. The not-run route kept both from becoming a wrong answer.
+  - **1 correct NDVI was rejected** by `rs.index_formula`. It reads the DN bands as their GeoTIFFs declare them, with no STAC-aware decode; this limitation was recorded before the Phase 13b run.
+  - **1 SCL `warn`**: a kept class was masked, and no source band was given.
 
 ## 8. Out of scope
 
