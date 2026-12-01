@@ -12,7 +12,7 @@ Terraproof helps AI coding agents do geospatial work they can prove. It gives an
 
 Routing, local inspection and checks run offline. No model API key is needed.
 
-**Status:** experimental (v0.13.0). See [Evaluation status](#evaluation-status) for what has and has not been measured.
+**Status:** experimental (v0.14.0). See [Evaluation status](#evaluation-status) for what has and has not been measured.
 
 **Scientific workflow core (experimental):** [scientific workflows](docs/SCIENTIFIC_WORKFLOWS.md)
 adds a Landsat surface-temperature route from reviewed intent through local processing,
@@ -255,6 +255,11 @@ Each skill lives in `skills/<name>/` with a `SKILL.md`, references, and a `skill
 - **Real deliverables (Phase 9):** validity masks, slopes in percent and JSON summaries are now checkable. On 36 fresh sealed real-data cases, 33 deliverables got a declared requirement, and declared checks caught 12 of 15 wrong outputs with no false assurance or false alarm. In a 10-run agent measurement, 8 runs declared their goal (every offered `next_step` was followed), all 10 deliverables were correct, and no wrong output was certified. There was no comparison run, so no lift is claimed.
 - **QA masks and reprojected slopes (Phase 10):** a declared validity mask is checked against the QA layer's own no-data, a slope on another grid than its DEM is checked after resampling (in ground metres on projections such as Web Mercator), and every number of a JSON report can be declared. A first measurement certified one wrong Web Mercator slope, and that was fixed. On 45 fresh sealed real-data cases, declared checks then caught every wrong mask (5 of 5) and 5 of 6 wrong reprojected slopes, verified all 6 correct ones, and certified no wrong output. Multi-value reports did not meet their bar: 4 of 6 wrong reports failed, and the other two held only numbers the check cannot express (NDVI, joint band selections), so they were not certified either. No agent run was measured for this release.
 - **New screens and bathymetry (Phase 12):** four sealed real-data sets from independent authors measured the checks added after 0.12.0, each set fixing what the previous one found. On the last (62 cases), no wrong output was certified, and CRS area of use, topology, spatial leakage, mass conservation, SAR orbit and Sentinel-2 baseline each caught every wrong case and accepted every correct one. Bathymetry caught every wrong map but rejected 5 of 6 correct ones, so it stays experimental. See [`docs/plans/Terraproof_Phase12_PLAN.md`](docs/plans/Terraproof_Phase12_PLAN.md).
+- **Sentinel-2 (Phases 13–15):**
+  - **Data checks:** on 45 fresh sealed cases from real public Sentinel-2 Items, no wrong output passed, and every family met its 80 % bar.
+  - **Earth Search v1 Items users reported:** the offset check never passed a wrong decode. It answered for 15 of 24 offset-removed scenes.
+  - **Lint rules `TP006`/`TP007`:** on 80 fresh public projects, 80 % of decided flags were real, but they found only 3 of 16 consequential errors. They are narrow, and silence is not a clean bill.
+  - See [Sentinel-2 checks](docs/SENTINEL2_CHECKS.md) and [Earth Search v1 offset state](docs/SENTINEL2_OFFSET_STATE.md).
 - **Real hosts:** tool use through MCP has been verified with Codex, Claude Code, Antigravity (Gemini) and OpenCode (Phase 8 P4, ten runs with real tool calls). Cursor and Copilot are unit-tested against their documented layouts only.
 
 ---

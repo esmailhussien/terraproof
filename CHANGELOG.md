@@ -9,6 +9,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.14.0] — 2026-12-01
+
+Phases 13–15: Sentinel-2 data checks and lint rules, measured on real public code and data, plus a measured answer to the Earth Search v1 offset question.
+
+- **Measured (Phase 13c):** the data checks on 45 sealed cases from real public Sentinel-2 Items. No wrong output passed, and every family caught ≥ 80 % of its wrong cases and accepted ≥ 80 % of its correct ones.
+- **Measured (Phase 13d):** `TP006`/`TP007` on 80 fresh public projects that name their catalogue.
+  - Precision: 4 of 5 decided flags were real (80 %).
+  - Recall: 3 of the 16 consequential errors the reviewer found (19 %).
+  - So the rules ship as narrow, high-precision rules, with no recall claim.
+- **Measured (Phase 15):** on Earth Search v1 Items users reported, the processing baseline, not `earthsearch:boa_offset_applied`, predicted whether the offset is in the pixels.
+  - Baseline 05.xx: offset removed in 24 of 24, even with the flag `false`.
+  - Baseline 04.00: offset present.
+  - The offset check never passed a wrong decode and answered for 15 of 24 offset-removed scenes.
+  - See [Earth Search v1 offset state](docs/SENTINEL2_OFFSET_STATE.md).
+- **Working method:** `AGENTS.md` rules 18–22. Work starts from a documented problem and gets one registered measurement, then ships its truth.
+
 ### Sentinel-2 data checks and high-precision lint rules
 
 - **STAC-driven Sentinel-2 reflectance verification (`rs.scale_applied_once`).** Added `--stac-item`
@@ -30,9 +46,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   bounded full-grid scan, reporting per-class counts (`unmasked_by_code`, `over_masked_by_code`)
   with ESA SCL class names when rejected classes survive or valid classes are wrongly masked.
 - **High-precision Sentinel-2 static lint rules (`TP006`, `TP007`).** `TP006` flags Sentinel-2
-  baseline-04.00 BOA offset mismatches only when the catalog is explicitly identified (Earth Search
-  v1 `sentinel-2-l2a` double offset, or Planetary Computer post-04.00 omitted offset; silent when
-  ambiguous). `TP007` flags `mean`/`sum` on Sentinel-2 reflectance bands read in the same file or
+  baseline-04.00 BOA offset mismatches only when the catalog is explicitly identified.
+  - Earth Search v1 `sentinel-2-l2a`: a double offset from subtracting it, from metadata offsets, or from `stackstac`'s default rescale. Silent for fixed pre-2022-01-25 searches.
+  - Planetary Computer post-04.00: an omitted offset in scaling or in normalized indices on raw DN.
+  - Silent when ambiguous.
+  - Earth Search v1 Items whose `boa_offset_applied` is `false` or missing are decided from the pixels (`not-run` when the pixels cannot tell).
+  - One unparseable file no longer aborts `lint`. It is listed in `files_skipped`. `TP007` flags `mean`/`sum` on Sentinel-2 reflectance bands read in the same file or
   notebook without DN `0` / nodata masking.
 - **`TP003` moved to opt-in (`--include-rule TP003`).** Removed `TP003` (`set_crs(..., allow_override=True)`)
   from the default lint rule set after Phase 13 found 4/4 flags in real public code were intentional

@@ -5,6 +5,26 @@ Section 1 records the **v0.4.0 (Phase 4)** release evidence, the post-0.4.0 v5 r
 ---
 
 
+## v0.14.0 release — prepared 2026-12-01
+
+Phases 13–15: Sentinel-2 data checks (`rs.scale_applied_once` with `--stac-item`, `rs.cloud_mask_applied`
+for SCL) and the narrow `TP006`/`TP007` lint rules, plus the Earth Search v1 offset-state page. Measured:
+- **Data checks:** 45 sealed cases, with no false assurance and every family ≥ 80 %.
+- **Lint rules:** 80 fresh projects, with 80 % precision and 19 % recall (no recall claim).
+- **Offset check:** 50 reported Earth Search v1 Items, with no wrong answer.
+
+No agent run.
+
+- [ ] PR CI green on the release head, then merged with a regular merge commit.
+- [ ] Tag the merge commit `v0.14.0` and push the tag (annotated); `publish-python.yml` runs.
+- [ ] Publish the npm tarball (`npm whoami` first; `npm publish --access public`; browser/2FA).
+- [ ] Approve the `pypi` deployment only after the TestPyPI install jobs pass.
+- [ ] GitHub release *Terraproof v0.14.0* with the npm tarball, wheel and sdist, verified against
+  both registries. Marked Latest.
+- [ ] Post-release: `npx terraproof@0.14.0 --version` and `route` from a blank directory, and
+  `pip install "terraproof[mcp]==0.14.0"` in a fresh venv (short path) runs `inspect`, `check`, `verify --plan`,
+  `lint`, `demo`, and lists eight MCP tools.
+
 ## v0.13.0 release — 2026-11-30
 
 Phases 11 and 12: project-file `verify` (MCP `verify_project`, eight tools), the Landsat scientific

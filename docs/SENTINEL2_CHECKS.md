@@ -16,6 +16,20 @@ Terraproof addresses these by extending its existing data checks (`rs.scale_appl
 `rs.baseline_consistency`, `rs.cloud_mask_applied`) — without creating parallel duplicate systems —
 and adding two high-precision static lint rules (`TP006`, `TP007`).
 
+## Measured on real work
+
+Each row is one registered measurement on material that nobody tuned against.
+
+| What | Material | Result |
+| --- | --- | --- |
+| **Data checks** (`rs.scale_applied_once`, `rs.cloud_mask_applied`) | 45 sealed cases from real public Sentinel-2 Items, built by an independent author ([Phase 13c](plans/Terraproof_Phase13c_PLAN.md)) | No wrong output passed. Every family caught ≥ 80 % of its wrong cases and accepted ≥ 80 % of its correct ones. |
+| **Offset check on scenes users reported** | 50 Earth Search v1 Items, 25 of them with a known state ([Phase 15](plans/Terraproof_Phase15_PLAN.md)) | It never passed a wrong decode and never failed a correct one. It answered for 15 of 24 offset-removed scenes, and 0 of 1 offset-present scene. |
+| **`TP006` / `TP007` lint rules** | 80 fresh public projects that name their catalogue ([Phase 13d](plans/Terraproof_Phase13d_PLAN.md)) | 4 of 5 decided flags were real (80 %). They found 3 of the 16 consequential errors the reviewer found (19 %). |
+
+**What this means for the lint rules:** a `TP006` / `TP007` flag is usually right, but **silence is not a clean bill**.
+- In that corpus, 14 of 80 projects had a consequential Sentinel-2 error, and 13 of them involved the BOA offset.
+- Most of the misses compute NDVI-style indices on raw Planetary Computer DN, through helpers, loops or composites that the rules do not follow.
+
 ---
 
 ## Catalog comparison: how BOA offset behaves
@@ -32,6 +46,8 @@ from acquisition dates**.
 | **Microsoft Planetary Computer** | `sentinel-2-l2a` | Raw ESA DNs (**offset NOT removed**) | `s2:processing_baseline >= "04.00"`, no `earthsearch:boa_offset_applied` | `(DN - 1000) * 0.0001` (offset `-0.1`) |
 | **ESA CDSE / SAFE (post-04.00)** | `sentinel-2-l2a` | Raw ESA DNs (**offset NOT removed**) | `s2:processing_baseline >= "04.00"`, `raster:bands.offset: -0.1` | `(DN - 1000) * 0.0001` (offset `-0.1`) |
 | **Any catalog (pre-04.00)** | `sentinel-2-l2a` | Pre-04.00 DNs (no BOA offset) | `s2:processing_baseline < "04.00"`, `raster:bands.offset: 0` | `DN * 0.0001` (offset `0.0`) |
+
+**Exception on Earth Search v1:** Items still at baseline `04.00` (2022, Item version `_0_`) were measured with the offset **still in the pixels**. For that, and for what the `earthsearch:boa_offset_applied` flag does and does not tell you, see [Earth Search v1 offset state](SENTINEL2_OFFSET_STATE.md).
 
 ---
 
@@ -183,7 +199,8 @@ python -m terraproof check out/red_masked.tif \
 
 `terraproof lint` scans `.py` scripts and `.ipynb` notebooks via `ast` without executing code.
 Both new Sentinel-2 rules are designed for **high precision**: when context is ambiguous, they stay
-silent rather than raising false alarms.
+silent rather than raising false alarms. As measured above, they are narrow: most real offset errors pass
+without a flag.
 
 ### `TP006` (error) — Catalog-aware BOA offset mismatch
 
