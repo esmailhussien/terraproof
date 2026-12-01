@@ -107,6 +107,30 @@ S2c is limited to catalogue-named code because `TP006` is silent by design when 
   - **The 7 misses: 5 are `not-run`, all on Earth Search v1 baseline-04.00 Items with flag `false`** (2022 scenes). By the author's pixel evidence, these scenes still carry the offset. So a `false` flag on Earth Search v1 is genuinely ambiguous: Phase 13b found it on offset-removed pixels, and this set found it on pixels that keep the offset. The not-run route kept both from becoming a wrong answer.
   - **1 correct NDVI was rejected** by `rs.index_formula`. It reads the DN bands as their GeoTIFFs declare them, with no STAC-aware decode; this limitation was recorded before the Phase 13b run.
   - **1 SCL `warn`**: a kept class was masked, and no source band was given.
+- **S2c result (2026-12-01, one run, product `0222bf6`):** files in `D:\AgentLayer-evidence\phase13c\s2c\`: `flags.json`, `flags_for_review.json` (locations only), `review.json`.
+  - **Run:** 79 / 80 projects ran. S2c-58 did not: one unparseable `.py` file made `lint` abort the whole call instead of skipping that file (a robustness defect).
+  - **Flags:** `TP006` 10 flags in 6 projects; `TP007` 0.
+  - **Reviewer labels (it never saw the messages):** 3 real-consequential (S2c-20 Planetary Computer `/10000` on a 2025 scene; S2c-31 `stackstac` default on 2025 Earth Search v1; S2c-38 metadata offset on 2023 Earth Search v1), 2 false alarms, 5 undecidable.
+    - The false alarms: S2c-05 is a deliberately naive comparison in a test; S2c-31 is `stackstac` on 2020 pre-04.00 Earth Search v1 Items, which declare offset 0.
+    - The undecidable ones are mostly 2022 Earth Search v1 Items, where the pixel state varies per Item.
+  - **Reviewer's own search:** 9 real consequential target-family errors (8 offset, 1 DN 0); undecidable: 15 offset, 3 DN 0.
+  - **Precision: 3 / 5 decided = 60 %; required ≥ 70 %, not met.**
+  - **Recall: 3 / 9 = 33 % (decided, ≥ 4 errors); required ≥ 50 %, not met.**
+  - **Value: 3 / 80 projects (3.75 %).**
+  - **Missed patterns** (all Planetary Computer):
+    - Normalized indices on raw DN with no scaling at all (S2c-02, S2c-16, S2c-49). No `/10000` was there for the rule to key on.
+    - `DN * 1/10000` written as a product (S2c-66).
+    - `odc.stac.load` then `/10000` on a 2024 range (S2c-32).
+    - DN 0 sampled at points and kept as 0 (S2c-57, `TP007` family).
+- **Phase 13c outcome:**
+  - **S2d2 met its required bar (false assurance 0, all families ≥ 80 %). S2c failed precision and recall.** By §5, **no claim about the Sentinel-2 checks as a whole.**
+  - The data checks have now passed one fresh sealed set after the 13b fix. The code rules have not.
+  - **Next, from principles:**
+    1. Earth Search v1 rules stay silent when the search dates are a fixed range before 2022-02.
+    2. Planetary Computer post-04.00 code computing normalized indices straight from DN is in scope.
+    3. Scaling written as `* 1/10000` is recognised, and so are `odc.stac` loads.
+    4. One unparseable file does not abort `lint`.
+  - Then a fresh corpus.
 
 ## 8. Out of scope
 
