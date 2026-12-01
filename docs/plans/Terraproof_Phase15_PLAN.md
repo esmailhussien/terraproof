@@ -113,6 +113,29 @@ If the `present` answer rate is near 0, as expected, the page says so plainly: f
   - **Set A: 18 Items named in #66 and #71.** 12 have the flag `false` and 6 `true`; #9 names none. #71's headline example `S2B_10SGF_20250808_0_L2A` is now served with the flag `true`.
   - **Set B: 32 Items, 8 per year from 2022 to 2025.** Every one has the flag `false` or missing.
   - **Disclosure:** one interrupted draw, restarted with the same seed. Run 2 reproduced run 1's 15 earlier picks exactly.
+- **Result (2026-12-01, one run, product `0222bf6`):** files `D:\AgentLayer-evidence\phase15\truth.json`, `result.json`.
+  - **Truth:** 25 of 50 scenes were determined, 24 `removed` and 1 `present`. The other 25 are `undetermined`:
+    - 8 had no window with 10 000 jointly valid pixels;
+    - 9 had a pair whose values do not match either relation, mostly another Planetary Computer generation;
+    - 4 had no pair;
+    - 4 failed to read.
+  - **Required bars: met. False assurance 0, and 0 wrong answers.**
+  - **Answer rate:**
+    - `removed` scenes: 15 / 24 (62 %). The other 9 got `not-run`: fewer than 1 % of their DN are below 500, so the pixels cannot confirm.
+    - `present` scenes: 0 / 1, as expected by design.
+    - Set A: 10 / 12 scored.
+  - **The state follows the processing baseline, not the flag** (determined scenes):
+
+    | Baseline | Flag | Removed | Present |
+    | --- | --- | --- | --- |
+    | 05.09–05.11 | `true` | 4 | 0 |
+    | 05.10–05.11 | `false` | 20 | 0 |
+    | 04.00 (2022, Item version `_0_`) | `false` | 0 | 1 |
+
+    - 2022 Items re-processed by Earth Search (version `_1_`, baseline 05.10) are offset-removed, whatever the flag says.
+    - Baseline-04.00 Items are the ones that still carry the offset. This rests on 1 determined scene here, plus 1 in the §8 check (39RZH, outside both sets), plus the Phase 13c sealed set's 2022 scenes, so it is a small sample.
+    - 2023 Items with the flag missing could not be determined: no pair, or the read failed.
+  - **Outcome (§6):** publish the page and draft the reply.
   - **Flag counts across all search results** (a fact on its own): flag `true` is the norm, and `false` or missing is rare.
     - 2022: 63 / 471
     - 2023: 20 / 5 960
