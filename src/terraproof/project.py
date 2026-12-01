@@ -259,7 +259,7 @@ def guide() -> dict:
     parser = build_parser()
     check = next(a for a in parser._subparsers._group_actions if a.choices).choices["check"]
     options = {s: a for a in check._actions for s in a.option_strings}
-    special = {"bands": "--band", "band_numbers": "--band-number", "summaries": "--summary"}
+    special = {"bands": "--band", "band_numbers": "--band-number", "band_assets": "--band-asset", "summaries": "--summary"}
     flags = {name: special.get(name, flag(name)) for name in BINDINGS if special.get(name, flag(name)) in options}
     names = {f: name for name, f in flags.items()}
 
@@ -275,6 +275,7 @@ def guide() -> dict:
         bindings[name] = entry
     bindings["bands"]["value"] = "table of role = path"
     bindings["band_numbers"]["value"] = "table of role = band number"
+    bindings["band_assets"]["value"] = "table of role = STAC asset key"
     bindings["summaries"]["value"] = "list of tables with " + ", ".join(SUMMARY_FIELDS)
     bindings["mass_source"]["value"] = "string, or list of strings for several sources"
     bindings["index_bands"] = {"value": "table of role = [path, band number]",

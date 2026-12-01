@@ -163,6 +163,8 @@ def command_flags(arguments: dict) -> list[str]:
             argv += [part for role, path in sorted(value.items()) for part in ("--band", f"{role}={path}")]
         elif key == "band_numbers":
             argv += [part for role, n in sorted(value.items()) for part in ("--band-number", f"{role}={n}")]
+        elif key == "band_assets":
+            argv += [part for role, asset in sorted(value.items()) for part in ("--band-asset", f"{role}={asset}")]
         elif value is True:
             argv.append(flag(key))
         elif key in ("time_range", "stack_window"):

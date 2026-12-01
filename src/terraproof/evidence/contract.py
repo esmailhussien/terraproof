@@ -15,7 +15,7 @@ FILE_PARAMETERS = {'compare_to', 'reference_input', 'stac_item', 'dem', 'nir', '
                    'accuracy_samples', 'class_areas', 'manifest', 'categorical_source', 'sar_filter_source',
                    'summary_source', 'summary_mask', 'bathymetry', 'aoi', 'mass_source', 'train_split', 'test_split'}
 PARAMETERS = FILE_PARAMETERS | set('operation resampling categorical expect encoding slope_method raster_identity '
-    'index_formula index_bands stack stack_reduction stack_weights stack_min_count processing_full_scan qa_kind qa_keep_codes qa_source dem_vertical_unit metric_quantity metric_property '
+    'index_formula index_bands band_assets stack stack_reduction stack_weights stack_min_count processing_full_scan qa_kind qa_keep_codes qa_source dem_vertical_unit metric_quantity metric_property '
     'metric_unit buffer_distance_m buffer_source '
     'time_range sar_expect min_per_class estimates_requested require_provenance vertical_operation vertical_sources '
     'decode_scale decode_offset stac_asset unit_conversion vertical_source_units vertical_unit vertical_level support_sources support_source_nodata support_rule '
@@ -90,6 +90,10 @@ def parameters(values, base):
                     (pair[1] is not None and (type(pair[1]) is not int or pair[1] < 1))):
                 raise InputError('invalid index source-band binding')
             values['index_bands'][role] = [path_key(pair[0], base), pair[1]]
+    if values.get('band_assets') is not None:
+        if (not isinstance(values['band_assets'], dict) or
+                not all(isinstance(k, str) and k and isinstance(v, str) and v for k, v in values['band_assets'].items())):
+            raise InputError('band_assets must map role names to STAC asset keys')
     return values
 
 

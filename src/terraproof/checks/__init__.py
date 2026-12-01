@@ -50,6 +50,7 @@ def run_checks(
     raster_identity: bool = False,
     index_formula: str | None = None,
     index_bands: dict | None = None,
+    band_assets: dict[str, str] | None = None,
     stack: list | None = None,
     stack_reduction: str | None = None,
     stack_weights: list | None = None,
@@ -162,7 +163,8 @@ def run_checks(
 
     # Processing-level checks (§3.3). Each one is emitted only when its own input was supplied:
     # a check that applies but cannot run reports not-run itself rather than being omitted.
-    if reference_input is not None or encoding is not None or stac_item is not None:
+    has_index_request = index_formula is not None or nir is not None or red is not None or bool(index_bands)
+    if reference_input is not None or encoding is not None or (stac_item is not None and not has_index_request):
         for dataset in rasters:
             results += rs_processing.check_scale_applied_once(dataset, reference_input, encoding, decode_scale,
                                                               decode_offset, full_scan=processing_full_scan,
@@ -189,7 +191,16 @@ def run_checks(
 
     if index_formula is not None or nir is not None or red is not None or index_bands:
         for dataset in inputs:
-            results += index_checks.check_index_formula(dataset, index_formula, nir, red, index_bands)
+            results += index_checks.check_index_formula(
+                dataset,
+                index_formula,
+                nir,
+                red,
+                index_bands,
+                stac_item=stac_item,
+                band_assets=band_assets,
+                encoding=encoding,
+            )
 
     if slope_method is not None:
         for dataset in inputs:

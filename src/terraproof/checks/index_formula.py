@@ -1,8 +1,11 @@
 """Opt-in spectral-index verification against explicitly supplied source bands.
 
-Read every cell in bounded windows. Calibration comes only from each source band's own
-scale/offset metadata; roles are declared by the caller, never guessed from filenames.
-Additional output masking warns: its QA policy cannot be verified from these inputs.
+Read every cell in bounded windows. Without a STAC Item, source decoding comes only from each
+source band's own GeoTIFF header scale/offset metadata; roles are declared by the caller, never
+guessed from filenames. When a local STAC Item is supplied, Sentinel-2 L2A integer DN bands
+(header scale 1, offset 0) are decoded using the same STAC calibration resolver as
+``rs.scale_applied_once`` (never from acquisition dates). Float reflectance sources are taken as
+delivered. Additional output masking warns: its QA policy cannot be verified from these inputs.
 
 Formulas (physical reflectance in, the named index out):
 
@@ -28,13 +31,35 @@ import rasterio
 from rasterio.windows import Window
 
 from terraproof.checks.base import FAIL, NOT_RUN, PASS, WARN, result
-from terraproof.checks.rs_processing import _grid_problems
+from terraproof.checks.rs_processing import _grid_problems, _is_sentinel2_stac, _resolve_stac_calibration
 
 CHECK_ID = "rs.index_formula"
 RTOL = 1e-5
 ATOL = 1e-6
 WINDOW_SIZE = 512
 EPS = 1e-12
+DIAGNOSIS_MATCH_FRACTION = 0.99
+
+# Default Sentinel-2 L2A STAC asset keys per index role (ESA/Planetary Computer vs Earth Search).
+_S2_ROLE_ASSETS = {
+    "red": ("B04", "red"),
+    "green": ("B03", "green"),
+    "blue": ("B02", "blue"),
+    "nir": ("B08", "nir"),
+    "swir1": ("B11", "swir16"),
+    "swir2": ("B12", "swir22"),
+}
+
+
+def _base_role(role: str) -> str:
+    for prefix in ("pre_", "post_"):
+        if role.startswith(prefix):
+            return role[len(prefix):]
+    return role
+
+
+def _is_identity_header(scale: float, offset: float) -> bool:
+    return math.isclose(scale, 1.0, rel_tol=1e-9, abs_tol=1e-12) and math.isclose(offset, 0.0, rel_tol=1e-9, abs_tol=1e-12)
 
 
 def _ratio(numerator, denominator):
@@ -79,12 +104,95 @@ def _operands(formula: str, nir: dict | None, red: dict | None, bands: dict | No
     return operands
 
 
-def check_index_formula(output: dict, formula: str | None, nir: dict | None, red: dict | None,
-                        bands: dict | None = None) -> list:
+def _resolve_role_asset(stac_item: dict, role: str, band_assets: dict[str, str] | None, is_s2: bool) -> tuple[str | None, str | None]:
+    """Map an index role to its STAC asset key, or return an explanatory error naming ``--band-asset``."""
+    assets = stac_item.get("assets") or {}
+    item_path = stac_item.get("path")
+    explicit = (band_assets or {}).get(role)
+    if explicit is not None:
+        if explicit not in assets:
+            return None, (
+                f"STAC Item {item_path} has no asset {explicit!r} for role {role!r}; "
+                f"declare a valid asset key with --band-asset {role}=ASSET."
+            )
+        return explicit, None
+    if not is_s2:
+        return None, None
+    candidates = _S2_ROLE_ASSETS.get(_base_role(role), ())
+    present = [key for key in candidates if key in assets]
+    if len(present) == 1:
+        return present[0], None
+    if len(present) > 1:
+        return None, (
+            f"Ambiguous Sentinel-2 assets for role {role!r} in STAC Item {item_path} "
+            f"(found both {', '.join(present)}); disambiguate with --band-asset {role}=ASSET."
+        )
+    expected = ", ".join(candidates) if candidates else "a matching band asset"
+    return None, (
+        f"STAC Item {item_path} has no Sentinel-2 asset for role {role!r} (expected one of {expected}); "
+        f"declare it with --band-asset {role}=ASSET."
+    )
+
+
+def _match_hypothesis_fraction(
+    dst,
+    srcs: dict,
+    band: dict[str, int],
+    compute,
+    out_cal: dict[str, float],
+    alt_cal: dict[str, dict[str, float]],
+    extra_nodata: dict[str, tuple[float | None, bool]],
+) -> float:
+    """Fraction of hypothesis-supported cells whose delivered output agrees with *alt_cal*."""
+    supported_total = matched_total = 0
+    for row in range(0, dst.height, WINDOW_SIZE):
+        for col in range(0, dst.width, WINDOW_SIZE):
+            window = Window(col, row, min(WINDOW_SIZE, dst.width - col), min(WINDOW_SIZE, dst.height - row))
+            out = dst.read(1, window=window, masked=True).astype("float64")
+            values, source_valid = {}, np.ones(out.shape, dtype=bool)
+            for role, src in srcs.items():
+                raw_dtype = np.dtype(src.dtypes[band[role] - 1])
+                data = src.read(band[role], window=window, masked=True).astype("float64")
+                raw = np.ma.getdata(data)
+                nd_val, nd_int_only = extra_nodata.get(role, (None, False))
+                valid_role = ~np.ma.getmaskarray(data)
+                if nd_val is not None and (not nd_int_only or raw_dtype.kind in "iu"):
+                    valid_role = valid_role & (raw != nd_val)
+                values[role] = raw * alt_cal[role]["scale"] + alt_cal[role]["offset"]
+                source_valid &= valid_role & np.isfinite(values[role])
+            expected, supported = compute(values)
+            source_valid &= supported & np.isfinite(expected)
+            observed = np.ma.getdata(out) * out_cal["scale"] + out_cal["offset"]
+            output_valid = ~np.ma.getmaskarray(out) & np.isfinite(observed)
+            supported_total += int(np.count_nonzero(source_valid))
+            matched_total += int(
+                np.count_nonzero(source_valid & output_valid & np.isclose(observed, expected, rtol=RTOL, atol=ATOL))
+            )
+    if supported_total == 0:
+        return 0.0
+    return matched_total / supported_total
+
+
+def check_index_formula(
+    output: dict,
+    formula: str | None,
+    nir: dict | None,
+    red: dict | None,
+    bands: dict | None = None,
+    *,
+    stac_item: dict | None = None,
+    band_assets: dict[str, str] | None = None,
+    encoding: str | None = None,
+) -> list:
     operands = _operands(formula or "", nir, red, bands)
     roles = FORMULAS[formula][0] if formula in FORMULAS else ()
-    evidence = {"output": output.get("path"), "formula": formula,
-                **{role: operands[role].get("path") if operands.get(role) else None for role in roles or ("nir", "red")}}
+    evidence: dict = {
+        "output": output.get("path"),
+        "formula": formula,
+        **{role: operands[role].get("path") if operands.get(role) else None for role in roles or ("nir", "red")},
+    }
+    if stac_item is not None:
+        evidence["stac_item"] = stac_item.get("path")
     if formula not in FORMULAS or any(operands.get(role) is None for role in roles):
         need = ", ".join(roles) if roles else "nir and red"
         return [result(CHECK_ID, NOT_RUN, f"Declare index_formula ({', '.join(sorted(FORMULAS))}) and supply its "
@@ -99,6 +207,11 @@ def check_index_formula(output: dict, formula: str | None, nir: dict | None, red
     if problems:
         return [result(CHECK_ID, NOT_RUN, f"{name} and source bands must have identical supported grids.",
                        problems=problems, **evidence)]
+
+    matches_raw_dn = False
+    matches_offset_subtracted = False
+    headers_only_unverified = False
+
     try:
         with ExitStack() as stack:
             dst = stack.enter_context(rasterio.open(output["path"]))
@@ -118,13 +231,118 @@ def check_index_formula(output: dict, formula: str | None, nir: dict | None, red
             if any(src.dtypes[band[role] - 1].startswith("complex") for role, src in srcs.items()) or \
                     dst.dtypes[0].startswith("complex"):
                 return [result(CHECK_ID, NOT_RUN, f"Complex-valued bands are unsupported for {name}.", **evidence)]
-            calibration = {role: {"scale": src.scales[band[role] - 1], "offset": src.offsets[band[role] - 1]}
-                           for role, src in srcs.items()}
-            calibration["output"] = {"scale": dst.scales[0], "offset": dst.offsets[0]}
-            if not all(math.isfinite(value) for params in calibration.values() for value in params.values()):
+
+            header_calibration = {
+                role: {"scale": float(src.scales[band[role] - 1]), "offset": float(src.offsets[band[role] - 1])}
+                for role, src in srcs.items()
+            }
+            output_calibration = {"scale": float(dst.scales[0]), "offset": float(dst.offsets[0])}
+            if not all(
+                math.isfinite(value)
+                for params in (*header_calibration.values(), output_calibration)
+                for value in params.values()
+            ):
                 return [result(CHECK_ID, NOT_RUN, "Raster scale/offset must be finite.", **evidence)]
-            evidence.update(calibration=calibration, tolerance={"rtol": RTOL, "atol": ATOL},
-                            bands={role: band[role] for role in roles if srcs[role].count > 1})
+
+            calibration: dict[str, dict[str, float]] = {role: dict(params) for role, params in header_calibration.items()}
+            calibration["output"] = output_calibration
+            extra_nodata: dict[str, tuple[float | None, bool]] = {role: (None, False) for role in roles}
+            stac_applied_roles: dict[str, dict] = {}
+            role_decode_info: dict[str, dict] = {}
+            stac_assets_used: dict[str, str | None] = {}
+
+            if stac_item is not None:
+                if stac_item.get("kind") != "stac":
+                    return [result(
+                        CHECK_ID,
+                        NOT_RUN,
+                        f"stac_item must be a local STAC Item JSON file, got {stac_item.get('kind')!r}.",
+                        **evidence,
+                    )]
+                is_s2 = _is_sentinel2_stac(stac_item, encoding)
+                for role in roles:
+                    asset, asset_err = _resolve_role_asset(stac_item, role, band_assets, is_s2)
+                    if asset_err is not None:
+                        evidence["stac_assets"] = stac_assets_used
+                        return [result(CHECK_ID, NOT_RUN, asset_err, **evidence)]
+                    resolved, resolve_err, stac_meta = _resolve_stac_calibration(
+                        stac_item, asset, sources[role], encoding, None, None
+                    )
+                    stac_assets_used[role] = stac_meta.get("stac_asset") if stac_meta else asset
+                    if resolved is None:
+                        evidence["stac_assets"] = stac_assets_used
+                        evidence["stac_resolution_error_role"] = role
+                        if stac_meta:
+                            evidence["stac_metadata"] = stac_meta
+                        return [result(CHECK_ID, NOT_RUN, resolve_err or "Cannot resolve STAC calibration.", **evidence)]
+
+                    src_dtype = np.dtype(srcs[role].dtypes[band[role] - 1])
+                    hdr_scale = header_calibration[role]["scale"]
+                    hdr_offset = header_calibration[role]["offset"]
+
+                    if src_dtype.kind == "f":
+                        # Float reflectance sources are already decoded: take them as delivered.
+                        role_decode_info[role] = {
+                            "asset": stac_assets_used[role],
+                            "source_decode": "as-delivered",
+                            "dtype": str(src_dtype),
+                        }
+                    elif src_dtype.kind in "iu":
+                        if _is_identity_header(hdr_scale, hdr_offset):
+                            calibration[role] = {"scale": resolved["scale"], "offset": resolved["offset"]}
+                            extra_nodata[role] = (resolved.get("extra_nodata"), bool(resolved.get("extra_nodata_int_only")))
+                            stac_applied_roles[role] = resolved
+                            role_decode_info[role] = {
+                                "asset": stac_assets_used[role],
+                                "source_decode": "stac-item",
+                                "scale": resolved["scale"],
+                                "offset": resolved["offset"],
+                                "scale_source": resolved.get("scale_source"),
+                            }
+                        else:
+                            if not (
+                                math.isclose(hdr_scale, resolved["scale"], rel_tol=1e-9, abs_tol=1e-12)
+                                and math.isclose(hdr_offset, resolved["offset"], rel_tol=1e-9, abs_tol=1e-12)
+                            ):
+                                evidence["stac_assets"] = stac_assets_used
+                                return [result(
+                                    CHECK_ID,
+                                    NOT_RUN,
+                                    f"Conflicting calibration metadata for role {role!r}: integer raster header "
+                                    f"(scale {hdr_scale:g}, offset {hdr_offset:g}) disagrees with STAC-resolved decode "
+                                    f"(scale {resolved['scale']:g}, offset {resolved['offset']:g}).",
+                                    **evidence,
+                                )]
+                            calibration[role] = {"scale": resolved["scale"], "offset": resolved["offset"]}
+                            extra_nodata[role] = (resolved.get("extra_nodata"), bool(resolved.get("extra_nodata_int_only")))
+                            role_decode_info[role] = {
+                                "asset": stac_assets_used[role],
+                                "source_decode": "header-matches-stac",
+                                "scale": resolved["scale"],
+                                "offset": resolved["offset"],
+                            }
+                    else:
+                        role_decode_info[role] = {
+                            "asset": stac_assets_used[role],
+                            "source_decode": "header",
+                            "dtype": str(src_dtype),
+                        }
+                evidence["stac_assets"] = stac_assets_used
+                evidence["source_decodes"] = role_decode_info
+                evidence["source_decode_verified"] = True
+            else:
+                headers_only_unverified = all(
+                    _is_identity_header(header_calibration[role]["scale"], header_calibration[role]["offset"])
+                    for role in roles
+                )
+                evidence["source_decode_verified"] = not headers_only_unverified
+
+            evidence.update(
+                calibration=calibration,
+                tolerance={"rtol": RTOL, "atol": ATOL},
+                bands={role: band[role] for role in roles if srcs[role].count > 1},
+            )
+
             compared = mismatched = unsupported = extra_masked = 0
             for row in range(0, dst.height, WINDOW_SIZE):
                 for col in range(0, dst.width, WINDOW_SIZE):
@@ -132,9 +350,15 @@ def check_index_formula(output: dict, formula: str | None, nir: dict | None, red
                     out = dst.read(1, window=window, masked=True).astype("float64")
                     values, source_valid = {}, np.ones(out.shape, dtype=bool)
                     for role, src in srcs.items():
+                        raw_dtype = np.dtype(src.dtypes[band[role] - 1])
                         data = src.read(band[role], window=window, masked=True).astype("float64")
-                        values[role] = np.ma.getdata(data) * calibration[role]["scale"] + calibration[role]["offset"]
-                        source_valid &= ~np.ma.getmaskarray(data) & np.isfinite(values[role])
+                        raw = np.ma.getdata(data)
+                        valid_role = ~np.ma.getmaskarray(data)
+                        nd_val, nd_int_only = extra_nodata.get(role, (None, False))
+                        if nd_val is not None and (not nd_int_only or raw_dtype.kind in "iu"):
+                            valid_role = valid_role & (raw != nd_val)
+                        values[role] = raw * calibration[role]["scale"] + calibration[role]["offset"]
+                        source_valid &= valid_role & np.isfinite(values[role])
                     expected, supported = compute(values)
                     source_valid &= supported & np.isfinite(expected)
                     observed = np.ma.getdata(out) * calibration["output"]["scale"] + calibration["output"]["offset"]
@@ -147,13 +371,88 @@ def check_index_formula(output: dict, formula: str | None, nir: dict | None, red
                     mismatched += int(np.count_nonzero(keep & ~np.isclose(observed, expected, rtol=RTOL, atol=ATOL)))
             evidence.update(compared_cells=compared, mismatched_cells=mismatched,
                             unsupported_output_cells=unsupported, extra_masked_cells=extra_masked)
+
+            # On fail with STAC-decoded integer bands, diagnose common BOA offset mistakes.
+            if (mismatched or unsupported) and stac_applied_roles:
+                has_nonzero_offset = any(
+                    not math.isclose(res["offset"], 0.0, abs_tol=1e-9)
+                    for res in stac_applied_roles.values()
+                )
+                has_zero_offset = any(
+                    math.isclose(res["offset"], 0.0, abs_tol=1e-9)
+                    for res in stac_applied_roles.values()
+                )
+                if has_nonzero_offset:
+                    raw_frac = _match_hypothesis_fraction(
+                        dst, srcs, band, compute, output_calibration, header_calibration, extra_nodata
+                    )
+                    evidence["raw_dn_index_match_fraction"] = round(raw_frac, 6)
+                    if raw_frac >= DIAGNOSIS_MATCH_FRACTION:
+                        matches_raw_dn = True
+                        evidence["matches_raw_dn_index"] = True
+                if has_zero_offset and not matches_raw_dn:
+                    sub_cal = {}
+                    for role in roles:
+                        if role in stac_applied_roles and math.isclose(stac_applied_roles[role]["offset"], 0.0, abs_tol=1e-9):
+                            sc = stac_applied_roles[role]["scale"]
+                            sub_cal[role] = {"scale": sc, "offset": -1000.0 * sc}
+                        else:
+                            sub_cal[role] = dict(calibration[role])
+                    sub_frac = _match_hypothesis_fraction(
+                        dst, srcs, band, compute, output_calibration, sub_cal, extra_nodata
+                    )
+                    evidence["offset_subtracted_index_match_fraction"] = round(sub_frac, 6)
+                    if sub_frac >= DIAGNOSIS_MATCH_FRACTION:
+                        matches_offset_subtracted = True
+                        evidence["matches_offset_subtracted_index"] = True
     except (rasterio.errors.RasterioIOError, ValueError, OverflowError, TypeError) as error:
         return [result(CHECK_ID, NOT_RUN, f"Cannot compare raster values ({type(error).__name__}).", **evidence)]
+
     if mismatched or unsupported:
+        if matches_raw_dn:
+            return [result(
+                CHECK_ID,
+                FAIL,
+                f"Delivered {name} disagrees with calibrated {label}: "
+                f"matches {name} computed on DN that still carry the BOA offset.",
+                **evidence,
+            )]
+        if matches_offset_subtracted:
+            return [result(
+                CHECK_ID,
+                FAIL,
+                f"Delivered {name} disagrees with calibrated {label}: "
+                f"matches {name} computed after subtracting 1000 DN from a scene whose resolved BOA offset is 0.",
+                **evidence,
+            )]
+        if headers_only_unverified:
+            return [result(
+                CHECK_ID,
+                FAIL,
+                f"Delivered {name} disagrees with {label} decoded from file headers only "
+                "(source decoding was not verified), or contains unmasked values without finite source support.",
+                **evidence,
+            )]
         return [result(CHECK_ID, FAIL, f"Delivered {name} disagrees with calibrated {label}, "
                        "or contains unmasked values without finite source support.", **evidence)]
     if not compared:
-        return [result(CHECK_ID, NOT_RUN, "No valid delivered cell could be compared with calibrated source bands.", **evidence)]
+        return [result(CHECK_ID, NOT_RUN, "No valid delivered cell could be compared with source bands.", **evidence)]
     if extra_masked:
+        if headers_only_unverified:
+            return [result(
+                CHECK_ID,
+                WARN,
+                f"Compared {name} values agree with {label} decoded from file headers only "
+                "(source decoding was not verified); extra output masking needs a separate QA policy review.",
+                **evidence,
+            )]
         return [result(CHECK_ID, WARN, f"Compared {name} values agree; extra output masking needs a separate QA policy review.", **evidence)]
+    if headers_only_unverified:
+        return [result(
+            CHECK_ID,
+            PASS,
+            f"Every delivered {name} cell and its source support match {label} decoded from file headers only "
+            "(scale 1, offset 0; source decoding was not verified — pass --stac-item for STAC products).",
+            **evidence,
+        )]
     return [result(CHECK_ID, PASS, f"Every delivered {name} cell and its source support match calibrated {label}.", **evidence)]
