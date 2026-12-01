@@ -79,6 +79,16 @@ S2c is limited to catalogue-named code because `TP006` is silent by design when 
 ## 7. Product, corpus and run record
 
 - **Product (2026-12-01):** `geova/s2-checks-v2` at `0222bf6`. Full suite on a clean worktree, without `CI`: 2327 passed, 16 skipped, 1 error. The error is the T0 held-out fetch, whose pinned NOAA CO-OPS file `coops/9412110_station.json` changed upstream: its SHA-256 is now `b6c1a53b…79d7`, pinned `ce1575cd…0ded`. It is an integrity failure in third-party source data, unrelated to the product, and is left failing. Frozen from here until scoring.
+- **S2d2 sealed (2026-12-01):** branch `geova/verification-heldout-s2d2` at `4bc7ed4` (clone `D:\AgentLayer-heldout-s2d2`).
+  - 45 cases: reflectance 10 wrong / 10 correct, no-data 5 / 5, SCL masks 5 / 5, plain 5 correct.
+  - Earth Search v1 `sentinel-2-l2a` 30 cases (9 scenes), `sentinel-2-c1-l2a` 7, Planetary Computer 8.
+  - 14 Earth Search v1 cases use baseline ≥ 04.00 Items whose flag is `false`.
+  - Places: MGRS 39RZH, 43TGH, 33VUF.
+  - SHA-256 of committed LF content: `cases.json` `53745ff3…265a`, `fetch.py` `dda47ed0…e587`, `derive.py` `2195d670…c158`, `oracle.py` `43003016…195e`, `README.md` `be94e362…44fa`, fetch `manifest.json` `24b55ec1…295d`.
+  - The oracle agrees with every kind (45/45); two derives are byte-identical.
+- **S2d2 mapping (fixed before the run, from `sources` roles and `facts["product"]` only):** `tests/phase13c_s2d_run.py`.
+  - It is Phase 13b's mapping, adapted to this set's field names.
+  - Plain `dn_subset` / `scl_subset` products have no Sentinel-2 target: they are accepted when no check fails.
 
 ## 8. Out of scope
 
