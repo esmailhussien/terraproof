@@ -196,18 +196,23 @@ Flags **only** when the script or notebook explicitly identifies the catalog:
     whose pixels already have the offset removed);
   - flags applying STAC metadata offsets (`raster:bands[...]["offset"]`, `.get("offset", ...)`,
     fallback `-0.1`/`-1000`) to pixels;
-  - flags `mask_and_scale=True` or `rescale=True` on those assets (use `rescale=False` /
-    `mask_and_scale=False` or switch to `sentinel-2-c1-l2a`).
-  - **Silent** on `sentinel-2-c1-l2a` and on code that explicitly branches on the collection
-    (`if item.collection_id == ...` / `if collection == ...`).
+  - flags `stackstac.stack(...)` with explicit `rescale=True` **or** omitted `rescale=` (default
+    `rescale: bool = True` in `stackstac` 0.5.0/0.5.1 applies STAC `raster:bands` offsets; pass
+    `rescale=False` or switch to `sentinel-2-c1-l2a`).
+  - **Silent** on `mask_and_scale=True` (xarray/rioxarray read GeoTIFF headers, which are `scale=1`,
+    `offset=0` on Earth Search v1 COGs, so `mask_and_scale=True` only masks DN `0` nodata), on
+    `sentinel-2-c1-l2a`, and inside `if`/ternary blocks that branch on a collection ID string
+    (`"sentinel-2-l2a"` / `"sentinel-2-c1-l2a"`) or `.collection_id` (scoped to that branch, not
+    the whole file).
 - **Planetary Computer (`planetarycomputer.microsoft.com` / `planetary_computer` + `sentinel-2-l2a`)**:
   flags `/ 10000` or `* 0.0001` scaling **only** when post-04.00 evidence is present — either an
-  explicit date `>= 2022-02` / baseline `04.xx`/`05.xx`, **or** a relative recent-scene window built
-  from the current date (`datetime.now()`, `date.today()`, `pd.Timestamp.now()`, `timedelta`,
-  `relativedelta`, or strings such as `"last 30 days"`) — and no offset handling (`- 1000`, `- 0.1`,
-  `rescale=True`, `mask_and_scale=True`, `odc.stac`, or metadata check) exists.
-  **Silent** on old fixed pre-04.00 ranges (including `datetime(2020, 7, 1) + timedelta(...)`) and
-  when no date/window is given.
+  explicit date `>= 2022-02` / baseline `04.xx`/`05.xx`, **or** a relative recent-scene window
+  reaching `search(..., datetime=...)` (`datetime.now()`, `date.today()`, `pd.Timestamp.now()`,
+  `timedelta`, `relativedelta`, or strings such as `"last 30 days"`) — and no offset handling
+  (`- 1000`, `- 0.1`, `rescale=True`, default `stackstac.stack(...)`, `odc.stac`, or metadata check)
+  exists.
+  **Silent** on old fixed pre-04.00 ranges even when `datetime.now()` or `timedelta` appears
+  elsewhere in the file (e.g. log filenames or cache TTLs), and when no date/window is given.
 - **Unknown or ambiguous catalog** (local GeoTIFFs, custom STAC URLs, multi-catalog wrappers):
   **never flagged**.
 

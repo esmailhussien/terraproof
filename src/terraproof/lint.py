@@ -11,10 +11,11 @@ Default rules:
 - ``TP004`` (error): arithmetic ``mean`` directly on dB backscatter arrays/variables.
 - ``TP005`` (error): credential-bearing or signed URL query strings embedded in source literals.
 - ``TP006`` (error): Sentinel-2 baseline-04.00 BOA offset mismatch for an explicitly identified catalog
-  (subtracting 1000 / 0.1, applying STAC ``raster:bands`` offset, ``rescale=True`` / ``mask_and_scale=True``,
-  or relying on an unsafe ``boa_offset_applied`` guard on Earth Search v1 ``sentinel-2-l2a``; or omitting
-  the offset on Planetary Computer post-04.00 / relative recent-window scenes). Silent for ``sentinel-2-c1-l2a``,
-  collection-branching code, old fixed ranges, or when the catalog/period is unknown or ambiguous.
+  (subtracting 1000 / 0.1, applying STAC ``raster:bands`` offset, ``rescale=True`` or default
+  ``stackstac.stack(...)``, or relying on an unsafe ``boa_offset_applied`` guard on Earth Search v1
+  ``sentinel-2-l2a``; or omitting the offset on Planetary Computer post-04.00 / relative recent-window
+  searches). Silent for ``mask_and_scale=True`` (GeoTIFF header only), ``sentinel-2-c1-l2a``,
+  collection-branched blocks, old fixed ranges, or when the catalog/period is unknown or ambiguous.
 - ``TP007`` (error): ``mean``/``sum`` statistics on a Sentinel-2 band read in the same file/notebook
   without masking DN 0 / nodata.
 
@@ -357,17 +358,108 @@ def _is_s2_open_arg(node: ast.AST, s2_path_vars: set[str], has_s2_context: bool)
 
 
 def _is_collection_branch_test(test: ast.AST) -> bool:
-    """Return True if an `if` / ternary condition branches on STAC collection identity."""
+    """Return True ONLY if an `if` / ternary condition branches on a Sentinel-2 collection ID
+    string (e.g. 'sentinel-2-l2a', 'sentinel-2-c1-l2a') or `.collection_id`."""
     for sub in ast.walk(test):
         if isinstance(sub, ast.Constant) and isinstance(sub.value, str):
             low = sub.value.lower()
-            if "sentinel-2-c1-l2a" in low or "sentinel-2-l2a" in low or "c1-l2a" in low or low == "c1":
+            if "sentinel-2-c1-l2a" in low or "sentinel-2-l2a" in low or "c1-l2a" in low:
                 return True
-        elif isinstance(sub, ast.Attribute) and sub.attr.lower() in ("collection", "collection_id", "collections"):
-            return True
-        elif isinstance(sub, ast.Name) and sub.id.lower() in ("collection", "collection_id", "col", "collections"):
+        elif isinstance(sub, ast.Attribute) and sub.attr.lower() == "collection_id":
             return True
     return False
+
+
+def _is_stackstac_stack_call(
+    call: ast.Call,
+    stackstac_aliases: set[str],
+    stack_fn_aliases: set[str],
+) -> bool:
+    """Return True if *call* invokes `stackstac.stack(...)` (including imported aliases)."""
+    func = call.func
+    if isinstance(func, ast.Attribute) and func.attr == "stack":
+        if isinstance(func.value, ast.Name) and func.value.id in stackstac_aliases:
+            return True
+    if isinstance(func, ast.Name) and func.id in stack_fn_aliases:
+        return True
+    return False
+
+
+def _stackstac_uses_rescale(call: ast.Call) -> bool:
+    """`stackstac.stack` defaults to `rescale=True` (verified on stackstac 0.5.0/0.5.1).
+
+    Return True if `rescale=` is omitted or explicitly `True`; return False for `rescale=False`
+    or a dynamic variable expression.
+    """
+    for kw in call.keywords:
+        if kw.arg == "rescale":
+            return isinstance(kw.value, ast.Constant) and kw.value.value is True
+    return True
+
+
+def _expr_has_now_or_today(node: ast.AST) -> bool:
+    return any(isinstance(sub, ast.Call) and _is_now_or_today_call(sub) for sub in ast.walk(node))
+
+
+def _expr_has_timedelta(node: ast.AST) -> bool:
+    return any(isinstance(sub, ast.Call) and _is_timedelta_call(sub) for sub in ast.walk(node))
+
+
+def _expr_has_pre04(node: ast.AST, fixed_pre04_vars: set[str]) -> bool:
+    for sub in ast.walk(node):
+        if isinstance(sub, ast.Constant) and isinstance(sub.value, str) and _PRE04_DATE_RE.search(sub.value):
+            return True
+        if isinstance(sub, ast.Call) and _is_pre04_date_constructor(sub):
+            return True
+        if isinstance(sub, ast.Name) and sub.id in fixed_pre04_vars:
+            return True
+    return False
+
+
+def _expr_has_post04(node: ast.AST, fixed_post04_vars: set[str]) -> bool:
+    for sub in ast.walk(node):
+        if isinstance(sub, ast.Constant) and isinstance(sub.value, str) and _POST04_DATE_RE.search(sub.value):
+            return True
+        if isinstance(sub, ast.Name) and sub.id in fixed_post04_vars:
+            return True
+    return False
+
+
+def _expr_has_relative_recent_str(node: ast.AST) -> bool:
+    return any(
+        isinstance(sub, ast.Constant) and isinstance(sub.value, str) and _RELATIVE_RECENT_RE.search(sub.value)
+        for sub in ast.walk(node)
+    )
+
+
+def _expr_references_any(node: ast.AST, names: set[str]) -> bool:
+    return bool(names) and any(isinstance(sub, ast.Name) and sub.id in names for sub in ast.walk(node))
+
+
+def _search_datetime_nodes(tree: ast.AST) -> list[ast.AST]:
+    """Extract `datetime=` expressions from STAC `search(...)` calls and STAC search dicts."""
+    nodes: list[ast.AST] = []
+    for sub in ast.walk(tree):
+        if isinstance(sub, ast.Call):
+            func = sub.func
+            is_search = (
+                (isinstance(func, ast.Attribute) and func.attr == "search")
+                or (isinstance(func, ast.Name) and func.id == "search")
+            )
+            if is_search:
+                for kw in sub.keywords:
+                    if kw.arg == "datetime":
+                        nodes.append(kw.value)
+        elif isinstance(sub, ast.Dict):
+            keys = [
+                k.value.lower() if isinstance(k, ast.Constant) and isinstance(k.value, str) else None
+                for k in sub.keys
+            ]
+            if "collections" in keys and "datetime" in keys:
+                dt_idx = keys.index("datetime")
+                if dt_idx < len(sub.values):
+                    nodes.append(sub.values[dt_idx])
+    return nodes
 
 
 def _is_offset_meta_expr(node: ast.AST) -> bool:
@@ -439,18 +531,108 @@ def _collect_doc_context(parsed_cells: list[tuple[int, ast.AST]]) -> dict[str, A
     has_s2_l2a_collection = False
     has_s2_any = False
     has_post04_literal = False
-    has_pre04_literal = False
-    has_now_or_today = False
-    has_timedelta = False
     has_relative_recent_str = False
-    has_collection_branch = False
     has_offset_guard = False
     has_offset_arith = False
     has_auto_rescale = False
     has_bounds_repair_check = False
     to_crs_max_pos: dict[str, tuple[int, int]] = {}
+    stackstac_aliases: set[str] = {"stackstac"}
+    stack_fn_aliases: set[str] = set()
+
+    # Pass 1a: collect imports first so stackstac aliases are known everywhere.
+    for _, tree in parsed_cells:
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    if alias.name == "stackstac":
+                        stackstac_aliases.add(alias.asname or "stackstac")
+            elif isinstance(node, ast.ImportFrom):
+                if (node.module or "") == "stackstac":
+                    for alias in node.names:
+                        if alias.name == "stack":
+                            stack_fn_aliases.add(alias.asname or "stack")
+
+    # Track time-window variable dataflow in source order so now()/today()/timedelta count as
+    # post-04.00 evidence ONLY when they reach a STAC search's `datetime=` range (never when
+    # used for log filenames, cache TTLs, or alongside a fixed pre-2022-02 search literal).
+    relative_time_vars: set[str] = set()
+    timedelta_vars: set[str] = set()
+    fixed_pre04_vars: set[str] = set()
+    fixed_post04_vars: set[str] = set()
+    search_has_relative_recent = False
+    search_has_fixed_pre04 = False
+
+    def _track_time_assignment(name: str, rhs: ast.AST) -> None:
+        is_rel = (
+            _expr_has_now_or_today(rhs)
+            or _expr_has_relative_recent_str(rhs)
+            or _expr_references_any(rhs, relative_time_vars)
+        )
+        is_pre = _expr_has_pre04(rhs, fixed_pre04_vars) and not _expr_has_post04(rhs, fixed_post04_vars) and not is_rel
+        is_post = _expr_has_post04(rhs, fixed_post04_vars)
+        is_td = _expr_has_timedelta(rhs) and not is_pre and not is_rel
+        if is_rel:
+            relative_time_vars.add(name)
+            fixed_pre04_vars.discard(name)
+            timedelta_vars.discard(name)
+        elif is_pre:
+            fixed_pre04_vars.add(name)
+            relative_time_vars.discard(name)
+            timedelta_vars.discard(name)
+        elif is_td:
+            timedelta_vars.add(name)
+            fixed_pre04_vars.discard(name)
+        else:
+            relative_time_vars.discard(name)
+            timedelta_vars.discard(name)
+            fixed_pre04_vars.discard(name)
+        if is_post:
+            fixed_post04_vars.add(name)
+        else:
+            fixed_post04_vars.discard(name)
+
+    def _walk_preorder(root: ast.AST) -> list[ast.AST]:
+        ordered: list[ast.AST] = []
+        stack: list[ast.AST] = [root]
+        while stack:
+            cur = stack.pop()
+            ordered.append(cur)
+            children = list(ast.iter_child_nodes(cur))
+            for child in reversed(children):
+                stack.append(child)
+        return ordered
 
     for cell_idx, tree in parsed_cells:
+        # Walk statements in source (pre-order) order for time-variable tracking.
+        for stmt in _walk_preorder(tree):
+            if isinstance(stmt, ast.Assign):
+                for tgt in stmt.targets:
+                    if isinstance(tgt, ast.Name):
+                        _track_time_assignment(tgt.id, stmt.value)
+            elif isinstance(stmt, ast.AnnAssign) and isinstance(stmt.target, ast.Name) and stmt.value is not None:
+                _track_time_assignment(stmt.target.id, stmt.value)
+
+        for dt_node in _search_datetime_nodes(tree):
+            reaches_rel = (
+                _expr_has_now_or_today(dt_node)
+                or _expr_has_relative_recent_str(dt_node)
+                or _expr_references_any(dt_node, relative_time_vars)
+                or (
+                    (_expr_has_timedelta(dt_node) or _expr_references_any(dt_node, timedelta_vars))
+                    and not _expr_has_pre04(dt_node, fixed_pre04_vars)
+                )
+            )
+            reaches_pre = (
+                _expr_has_pre04(dt_node, fixed_pre04_vars)
+                and not _expr_has_post04(dt_node, fixed_post04_vars)
+                and not reaches_rel
+            )
+            if reaches_rel:
+                search_has_relative_recent = True
+            if reaches_pre:
+                search_has_fixed_pre04 = True
+
         for node in ast.walk(tree):
             if isinstance(node, ast.Constant) and isinstance(node.value, str):
                 text = node.value
@@ -468,15 +650,10 @@ def _collect_doc_context(parsed_cells: list[tuple[int, ast.AST]]) -> dict[str, A
                     has_s2_any = True
                 if _POST04_DATE_RE.search(text):
                     has_post04_literal = True
-                if _PRE04_DATE_RE.search(text):
-                    has_pre04_literal = True
                 if _RELATIVE_RECENT_RE.search(text):
                     has_relative_recent_str = True
                 if any(tok in low for tok in _OFFSET_GUARD_TOKENS):
                     has_offset_guard = True
-            elif isinstance(node, (ast.If, ast.IfExp)):
-                if _is_collection_branch_test(node.test):
-                    has_collection_branch = True
             elif isinstance(node, (ast.Import, ast.ImportFrom)):
                 mod = (node.module or "").lower() if isinstance(node, ast.ImportFrom) else ""
                 names = [alias.name.lower() for alias in node.names]
@@ -505,14 +682,11 @@ def _collect_doc_context(parsed_cells: list[tuple[int, ast.AST]]) -> dict[str, A
                 if any(v is not None and abs(v) in (90.0, 180.0) for v in nums):
                     has_bounds_repair_check = True
             elif isinstance(node, ast.Call):
-                if _has_true_kwarg(node, ("rescale", "mask_and_scale")):
+                if _has_true_kwarg(node, ("rescale",)) or (
+                    _is_stackstac_stack_call(node, stackstac_aliases, stack_fn_aliases)
+                    and _stackstac_uses_rescale(node)
+                ):
                     has_auto_rescale = True
-                if _is_now_or_today_call(node):
-                    has_now_or_today = True
-                if _is_timedelta_call(node):
-                    has_timedelta = True
-                if _is_pre04_date_constructor(node):
-                    has_pre04_literal = True
                 if isinstance(node.func, ast.Attribute) and node.func.attr == "to_crs":
                     var = _name_of(node.func.value)
                     if var:
@@ -537,20 +711,20 @@ def _collect_doc_context(parsed_cells: list[tuple[int, ast.AST]]) -> dict[str, A
 
     has_post04_evidence = (
         has_post04_literal
-        or has_now_or_today
-        or has_relative_recent_str
-        or (has_timedelta and not has_pre04_literal)
+        or search_has_relative_recent
+        or (not search_has_fixed_pre04 and has_relative_recent_str)
     )
 
     return {
         "catalog": catalog,
         "has_s2_context": has_s2_any or catalog is not None,
         "has_post04_evidence": has_post04_evidence,
-        "has_collection_branch": has_collection_branch,
         "has_offset_guard": has_offset_guard,
         "has_pc_offset_handling": has_offset_guard or has_offset_arith or has_auto_rescale,
         "has_bounds_repair_check": has_bounds_repair_check,
         "to_crs_max_pos": to_crs_max_pos,
+        "stackstac_aliases": stackstac_aliases,
+        "stack_fn_aliases": stack_fn_aliases,
     }
 
 
@@ -576,6 +750,7 @@ class _GeoVisitor(ast.NodeVisitor):
         self.s2_scaled_vars: set[str] = set()
         self.s2_offset_vars: set[str] = set()
         self.s2_scale_vars: set[str] = set()
+        self._in_collection_branch: int = 0
 
     def _add(self, rule_id: str, severity: str, lineno: int, message: str) -> None:
         if rule_id not in self.enabled_rules:
@@ -694,8 +869,9 @@ class _GeoVisitor(ast.NodeVisitor):
                     self.s2_scaled_vars.add(target_name)
 
         low_name = target_name.lower()
-        if _is_offset_meta_expr(value) or (
-            ("offset" in low_name or "boa" in low_name) and _is_offset_fallback_constant(value)
+        if self._in_collection_branch == 0 and (
+            _is_offset_meta_expr(value)
+            or (("offset" in low_name or "boa" in low_name) and _is_offset_fallback_constant(value))
         ):
             self.s2_offset_vars.add(target_name)
         else:
@@ -785,10 +961,36 @@ class _GeoVisitor(ast.NodeVisitor):
                 return True
         return False
 
+    def visit_If(self, node: ast.If) -> None:
+        if _is_collection_branch_test(node.test):
+            self.visit(node.test)
+            self._in_collection_branch += 1
+            try:
+                for stmt in node.body:
+                    self.visit(stmt)
+                for stmt in node.orelse:
+                    self.visit(stmt)
+            finally:
+                self._in_collection_branch -= 1
+            return
+        self.generic_visit(node)
+
+    def visit_IfExp(self, node: ast.IfExp) -> None:
+        if _is_collection_branch_test(node.test):
+            self.visit(node.test)
+            self._in_collection_branch += 1
+            try:
+                self.visit(node.body)
+                self.visit(node.orelse)
+            finally:
+                self._in_collection_branch -= 1
+            return
+        self.generic_visit(node)
+
     def visit_AugAssign(self, node: ast.AugAssign) -> None:
         catalog = self.doc_context.get("catalog")
         tracked = self.unmasked_s2_vars | self.s2_scaled_vars
-        if catalog == "earth-search-v1" and not self.doc_context.get("has_collection_branch"):
+        if catalog == "earth-search-v1" and self._in_collection_branch == 0:
             if _is_offset_augassign(node, 1000.0) and _expr_has_s2_hint(node.target, tracked):
                 self._add(
                     "TP006",
@@ -834,7 +1036,7 @@ class _GeoVisitor(ast.NodeVisitor):
     def visit_BinOp(self, node: ast.BinOp) -> None:
         catalog = self.doc_context.get("catalog")
         tracked = self.unmasked_s2_vars | self.s2_scaled_vars
-        if catalog == "earth-search-v1" and not self.doc_context.get("has_collection_branch"):
+        if catalog == "earth-search-v1" and self._in_collection_branch == 0:
             if _is_offset_binop(node, 1000.0) and _expr_has_s2_hint(node.left, tracked):
                 self._add(
                     "TP006",
@@ -994,20 +1196,35 @@ class _GeoVisitor(ast.NodeVisitor):
                         "read with masked=True or mask DN 0 / nodata before computing statistics.",
                     )
 
-        # TP006: Earth Search v1 sentinel-2-l2a automatic metadata rescaling (mask_and_scale=True / rescale=True)
-        if (
-            self.doc_context.get("catalog") == "earth-search-v1"
-            and not self.doc_context.get("has_collection_branch")
-            and _has_true_kwarg(node, ("rescale", "mask_and_scale"))
-        ):
-            self._add(
-                "TP006",
-                "error",
-                node.lineno,
-                "Using rescale=True / mask_and_scale=True on Earth Search v1 sentinel-2-l2a assets applies "
-                "their stale raster:bands offset (-0.1) to pixels that already have the BOA offset removed "
-                "(use rescale=False or switch to sentinel-2-c1-l2a).",
+        # TP006: Earth Search v1 sentinel-2-l2a STAC metadata rescaling via rescale=True or
+        # stackstac.stack(...) with its default rescale=True (stackstac 0.5.0/0.5.1).
+        # Note: mask_and_scale=True (rioxarray/xarray) reads the GeoTIFF header (scale 1, offset 0),
+        # NOT STAC raster:bands, so it only masks nodata and must NOT be flagged.
+        if self.doc_context.get("catalog") == "earth-search-v1" and self._in_collection_branch == 0:
+            explicit_rescale = _has_true_kwarg(node, ("rescale",))
+            implicit_stackstac = (
+                not explicit_rescale
+                and _is_stackstac_stack_call(
+                    node,
+                    self.doc_context.get("stackstac_aliases") or {"stackstac"},
+                    self.doc_context.get("stack_fn_aliases") or set(),
+                )
+                and _stackstac_uses_rescale(node)
             )
+            if explicit_rescale or implicit_stackstac:
+                lead = (
+                    "Using rescale=True"
+                    if explicit_rescale
+                    else "stackstac.stack (rescale=True by default)"
+                )
+                self._add(
+                    "TP006",
+                    "error",
+                    node.lineno,
+                    f"{lead} on Earth Search v1 sentinel-2-l2a assets applies "
+                    "their stale STAC raster:bands offset (-0.1) to pixels that already have the BOA offset removed "
+                    "(pass rescale=False or switch to sentinel-2-c1-l2a).",
+                )
 
         # TP002: continuous resampling on categorical/QA/mask data
         resampling_method: str | None = None

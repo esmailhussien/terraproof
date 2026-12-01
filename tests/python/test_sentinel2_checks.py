@@ -869,16 +869,40 @@ def test_scl_keep_codes_catches_unmasked_rejected_classes_and_overmasked_valid_c
             "refl = (b04 + boa_offset) / 10000.0\n",
         ),
         (
-            "es_v1_rioxarray_mask_and_scale_true",
-            'url = "https://earth-search.aws.element84.com/v1"\n'
-            'col = "sentinel-2-l2a"\n'
-            'da = rioxarray.open_rasterio(item.assets["red"].href, mask_and_scale=True)\n',
-        ),
-        (
             "es_v1_stackstac_rescale_true",
             'url = "https://earth-search.aws.element84.com/v1"\n'
             'col = "sentinel-2-l2a"\n'
             "cube = stackstac.stack(items, rescale=True)\n",
+        ),
+        (
+            "es_v1_stackstac_default_rescale",
+            'url = "https://earth-search.aws.element84.com/v1"\n'
+            'col = "sentinel-2-l2a"\n'
+            'cube = stackstac.stack(items, assets=["red", "nir"])\n',
+        ),
+        (
+            "es_v1_stackstac_imported_alias_default_rescale",
+            "from stackstac import stack as st_stack\n"
+            'url = "https://earth-search.aws.element84.com/v1"\n'
+            'col = "sentinel-2-l2a"\n'
+            'cube = st_stack(items, assets=["red"])\n',
+        ),
+        (
+            "es_v1_unrelated_col_in_df_if_does_not_silence",
+            'url = "https://earth-search.aws.element84.com/v1"\n'
+            "for col in df.columns:\n"
+            '    if col in ("a", "b"):\n'
+            "        print(col)\n"
+            "refl = (b04 - 1000) / 10000\n",
+        ),
+        (
+            "es_v1_bug_outside_collection_branch_still_flags",
+            'url = "https://earth-search.aws.element84.com/v1"\n'
+            'if item.collection_id == "sentinel-2-l2a":\n'
+            "    refl_ok = b04 / 10000.0\n"
+            "else:\n"
+            "    refl_other = (b04 - 1000) / 10000.0\n"
+            "refl_bug = (b08 - 1000) / 10000.0\n",
         ),
         (
             "es_v1_unsafe_boa_offset_applied_guard_only",
@@ -968,6 +992,13 @@ def test_tp006_positive_cases_flag(label, code):
             "cube = stackstac.stack(items, rescale=False) / 10000.0\n",
         ),
         (
+            "es_v1_open_rasterio_mask_and_scale_true_silent",
+            'url = "https://earth-search.aws.element84.com/v1"\n'
+            'col = "sentinel-2-l2a"\n'
+            'red = rioxarray.open_rasterio(items[0].assets["red"].href, mask_and_scale=True)\n'
+            "refl = red / 10000\n",
+        ),
+        (
             "es_v1_open_rasterio_masked_only_safe",
             'url = "https://earth-search.aws.element84.com/v1"\n'
             'col = "sentinel-2-l2a"\n'
@@ -981,10 +1012,11 @@ def test_tp006_positive_cases_flag(label, code):
             "refl = (b04 - 1000) / 10000.0\n",
         ),
         (
-            "es_v1_c1_l2a_rescale_true_and_metadata_offset_safe",
+            "es_v1_c1_l2a_rescale_true_default_stackstac_and_metadata_offset_safe",
             'url = "https://earth-search.aws.element84.com/v1"\n'
             'col = "sentinel-2-c1-l2a"\n'
-            "cube = stackstac.stack(items, rescale=True)\n"
+            "cube = stackstac.stack(items)\n"
+            "cube2 = stackstac.stack(items, rescale=True)\n"
             'band = item.assets["red"].extra_fields["raster:bands"][0]\n'
             'refl = b04 * band["scale"] + band["offset"]\n',
         ),
@@ -1038,6 +1070,22 @@ def test_tp006_positive_cases_flag(label, code):
             "end = start + timedelta(days=15)\n"
             'search = client.search(collections=["sentinel-2-l2a"], datetime=f"{start:%Y-%m-%d}/{end:%Y-%m-%d}")\n'
             "refl = b04 / 10000.0\n",
+        ),
+        (
+            "pc_pre04_2020_scene_with_unrelated_datetime_now_log_silent",
+            "import datetime\n"
+            "import planetary_computer as pc\n"
+            'items = cat.search(collections=["sentinel-2-l2a"], datetime="2020-06-01/2020-09-01").item_collection()\n'
+            "refl = b04 / 10000\n"
+            'log_name = f"run_{datetime.datetime.now():%Y%m%d}.log"\n',
+        ),
+        (
+            "pc_unrelated_timedelta_not_passed_to_search_silent",
+            "from datetime import timedelta\n"
+            "import planetary_computer as pc\n"
+            "cache_ttl = timedelta(hours=2)\n"
+            'items = cat.search(collections=["sentinel-2-l2a"]).item_collection()\n'
+            "refl = b04 / 10000\n",
         ),
         (
             "pc_no_date_or_baseline_ambiguous",
