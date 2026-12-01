@@ -1,0 +1,101 @@
+# Terraproof Phase 15 plan: does Terraproof answer the Earth Search offset question users keep asking?
+
+> Status: **registered 2026-12-01, before any scene is collected.** Nothing selected, nothing run. This is the first phase under the "Choosing and Measuring Work" rules in [AGENTS.md](../../AGENTS.md) (18–22).
+
+## 1. The documented problem (rule 18)
+
+Three issues are open on [Element84/earth-search](https://github.com/Element84/earth-search). All three report that the `earthsearch:boa_offset_applied` flag of `sentinel-2-l2a` Items does not match the pixels.
+
+| Issue | Opened | Report |
+| --- | --- | --- |
+| [#9](https://github.com/Element84/earth-search/issues/9) | 2023-07-25 | The metadata says the offset was not applied but it seems to have been, causing negative values. |
+| [#66](https://github.com/Element84/earth-search/issues/66) | 2025-03-19 | Baseline 04.00, flag `false`, offset applied; seen around 2022 data, needed for model training. |
+| [#71](https://github.com/Element84/earth-search/issues/71) | 2025-09-29 | 2025 scenes where applying −0.1 drives half of vegetation reflectance below 0. Example: `S2B_10SGF_20250808_0_L2A`. |
+
+Terraproof's own measurements agree:
+
+- Phase 13b found a flag-`false` scene whose pixels were already offset-removed.
+- Phase 13c's sealed set found flag-`false` 2022 scenes whose pixels still carry the offset.
+- Offset errors appeared in 5 % (13b) and 11 % (13c) of real public Sentinel-2 projects.
+
+The linked `cirrus-geo/cirrus-earth-search#26` cannot be read: issues are disabled on that repository.
+
+## 2. The use (rule 19)
+
+**Who:** someone who reads Earth Search v1 `sentinel-2-l2a` and has decoded a band to reflectance, either with offset 0 or with −0.1.
+
+**What they run:** no new code is involved.
+```
+terraproof check MY_REFLECTANCE.tif --reference-input BAND_DN.tif --stac-item ITEM.json --stac-asset red --processing-full-scan
+```
+
+**The answer they get:** `rs.scale_applied_once` says one of three things:
+- `pass`: your decode matches the pixels;
+- `fail`: your decode is off by the offset, and in which direction;
+- `not-run`: these pixels cannot tell.
+
+**What is known in advance:** the product, by design, answers only when the pixels show the offset was removed. When the flag is `false` or missing and the pixels still carry the offset, it says `not-run`. This phase measures how often that happens on the scenes users actually report.
+
+## 3. Product (rule 20)
+
+`geova/s2-checks-v2` at `0222bf6`: the data-check code measured in Phase 13c. Round 4 on that branch changes only `lint.py`. Nothing is built for this phase.
+
+## 4. Scenes, fixed before any run
+
+A collector agent gathers the scenes. It never runs Terraproof and does not read `src/terraproof/`.
+
+- **Set A, named by users:**
+  - Every Earth Search v1 `sentinel-2-l2a` Item named in issues #9, #66 and #71 (bodies and comments), whether by Item ID or by an unambiguous tile + date.
+  - Each issue's JSON is saved with its SHA-256 on the collection date.
+- **Set B, sampled:**
+  - 32 Earth Search v1 `sentinel-2-l2a` Items with `s2:processing_baseline` ≥ 04.00 and `earthsearch:boa_offset_applied` `false` or missing: 8 each from 2022, 2023, 2024 and 2025.
+  - Drawn with a seed written before the search, from one tile per draw, avoiding:
+    - the 15 tiles named in `docs/SENTINEL2_CHECKS.md`;
+    - the S2d / S2d2 tiles (33KVQ, 11SKD, 15TVG, 39RZH, 43TGH, 33VUF);
+    - any tile over Lake Manzala.
+- **Manifest:** Item IDs, Item JSON SHA-256 and the reason for each skip are frozen and hashed before any run.
+
+## 5. Truth (independent of the product)
+
+`tests/phase15_truth.py` is committed before the run and never imports `terraproof`. For each scene it works as follows.
+
+1. **Find the same ESA product elsewhere:** the identical `s2:product_uri` in Planetary Computer `sentinel-2-l2a`, which keeps ESA's DN. If there is none, use Earth Search `sentinel-2-c1-l2a`, but only when its `s2:product_uri` is identical.
+2. **Read the same 256 × 256 red-band (B04) window** from both. Use the first of three fixed window positions (centre, then two quarter points) with ≥ 10 000 jointly valid pixels.
+3. **Decide the state of the Earth Search v1 pixels:**
+
+| v1 pixels compared with the other copy | State |
+| --- | --- |
+| ≥ 99 % of jointly valid pixels equal `other − 1000` | `removed` |
+| ≥ 99 % equal `other` | `present` |
+| otherwise, or no identical product found | `undetermined`: excluded from the bars, counted |
+
+The run script then writes two reflectance windows per scene from the v1 DN: `DN / 10000` (offset 0) and `(DN − 1000) / 10000` (offset −0.1). DN 0 becomes NaN in both. One of the two is the correct decode by the truth.
+
+## 6. Bars, registered now
+
+| Measure | Bar |
+| --- | --- |
+| **False assurance:** the wrong decode gets `pass` | **0. Required.** |
+| **Wrong answers when it answers:** the correct decode gets `fail` | **0. Required.** |
+| **Answer rate, `removed` scenes:** both decodes decided (correct `pass`, wrong `fail`) | reported, per year and for Set A |
+| **Answer rate, `present` scenes** | reported; expected near 0 by design (§2) |
+| **Share of flag-`false` scenes in each state, per year** | reported: this is the fact users are asking for |
+
+| Outcome | Next (rule 22) |
+| --- | --- |
+| Required bars met | Publish `docs/SENTINEL2_OFFSET_STATE.md` with the measured table: which years and flags are which state, and what Terraproof answers. Draft a reply for issue #71 with the table and the one command, for the maintainer to post. It ships in the next release. |
+| A required bar missed | Write down the failing scenes in the same page, and narrow the documented use to the cases that held. Draft the reply with the table only. There is no fix-and-remeasure round for this problem (rule 21). |
+
+If the `present` answer rate is near 0, as expected, the page says so plainly: for those scenes, Terraproof cannot yet tell, and the table is the answer.
+
+## 7. Order
+
+1. Commit this plan before any scene is collected.
+2. Collect the scenes and freeze the manifest.
+3. Commit `tests/phase15_truth.py` and `tests/phase15_run.py`, then run once on `0222bf6`.
+4. Score against §6 and record the result here.
+5. Write the page and the reply draft. They go with the Phase 13b–13d PR.
+
+## 8. Product, scenes and run record
+
+(empty)
