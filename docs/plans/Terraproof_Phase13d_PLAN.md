@@ -59,7 +59,23 @@ These changes come from principles, without the Phase 13c corpus. The data check
 
 ## 6. Product, corpus and run record
 
-(empty)
+- **Product (2026-12-01):** `geova/s2-checks-v2` at `4d4a806`. Round 4 changes only `lint.py`, its tests and `docs/SENTINEL2_CHECKS.md`, so §1 needs no amendment.
+- **Full suite:** run without `CI` on a clean worktree at `4d4a806`.
+  - **Result:** 2362 passed, 4 skipped, 1 failed, 1 error.
+  - **The error:** `coops/9412110_station.json`, the same upstream NOAA hash drift seen in Phase 13c.
+  - **The failure:** `test_global_and_ancestor_checks`, caused by the environment, not the product.
+    - Python on this machine could no longer write outside the session folder, so the temporary folder had to sit inside the Terraproof checkout. The test then sees a Terraproof configuration above its project.
+    - `0222bf6` fails this test the same way with the same temporary folder.
+  - **Probes:** the 12 earlier review probes give unchanged results. 7 new precision traps stay silent and 4 new recall cases flag.
+- **Corpus frozen (2026-12-01):**
+  - **Manifest:** SHA-256 `5273da06…a359b`, seed 2026120131. Every stored file was re-hashed and matched.
+  - **Size:** 80 projects (`S2d-01`…`S2d-80`), 102 files: 37 notebooks and 65 Python files.
+  - **Catalogue split by file:** Planetary Computer only 59, Earth Search only 35, both 8.
+  - **Exclusions:** 10 repositories (Phase 13), 16 (13b) and 80 (13c) were removed from 1 767 hit repositories.
+  - **Selector disclosures:** single draw, no retries; 4 weak matches; `esmailhussien/terraproof` skipped as related.
+  - **Order disclosure:** the selector froze the manifest while the suite was still running.
+    - The product commit was fixed before selection started and did not change.
+    - Had the suite shown a product defect, a new corpus would have been drawn.
 
 ## 7. Out of scope
 
