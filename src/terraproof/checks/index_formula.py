@@ -2,10 +2,11 @@
 
 Read every cell in bounded windows. Without a STAC Item, source decoding comes only from each
 source band's own GeoTIFF header scale/offset metadata; roles are declared by the caller, never
-guessed from filenames. When a local STAC Item is supplied, Sentinel-2 L2A integer DN bands
-(header scale 1, offset 0) are decoded using the same STAC calibration resolver as
-``rs.scale_applied_once`` (never from acquisition dates). Float reflectance sources are taken as
-delivered. Additional output masking warns: its QA policy cannot be verified from these inputs.
+guessed from filenames. When a local STAC Item is supplied, Sentinel-2 L2A and Landsat
+Collection 2 Level-2 integer DN bands (header scale 1, offset 0) are decoded using the same STAC
+calibration resolver as ``rs.scale_applied_once`` (never from acquisition dates). Float
+reflectance sources are taken as delivered. Additional output masking warns: its QA policy
+cannot be verified from these inputs.
 
 Formulas (physical reflectance in, the named index out):
 
@@ -25,6 +26,7 @@ from __future__ import annotations
 
 from contextlib import ExitStack
 import math
+import re
 
 import numpy as np
 import rasterio
@@ -49,6 +51,26 @@ _S2_ROLE_ASSETS = {
     "swir1": ("B11", "swir16"),
     "swir2": ("B12", "swir22"),
 }
+
+# Default Landsat Collection 2 Level-2 STAC asset keys per index role.
+_LANDSAT_C2_L2_ID_RE = re.compile(r"^L[COTE]0[4-9]_L2S[PR]_")
+_LANDSAT_C2_L2_ROLE_ASSETS = {
+    "red": ("red",),
+    "green": ("green",),
+    "blue": ("blue",),
+    "nir": ("nir08",),
+    "swir1": ("swir16",),
+    "swir2": ("swir22",),
+}
+
+
+def _is_landsat_c2_l2_stac(stac_item: dict) -> bool:
+    """Identify a Landsat Collection 2 Level-2 STAC Item strictly from STAC metadata."""
+    collection = (stac_item.get("collection") or "").strip().lower()
+    if collection == "landsat-c2-l2":
+        return True
+    item_id = (stac_item.get("id") or "").strip()
+    return bool(_LANDSAT_C2_L2_ID_RE.match(item_id))
 
 
 def _base_role(role: str) -> str:
@@ -104,7 +126,13 @@ def _operands(formula: str, nir: dict | None, red: dict | None, bands: dict | No
     return operands
 
 
-def _resolve_role_asset(stac_item: dict, role: str, band_assets: dict[str, str] | None, is_s2: bool) -> tuple[str | None, str | None]:
+def _resolve_role_asset(
+    stac_item: dict,
+    role: str,
+    band_assets: dict[str, str] | None,
+    is_s2: bool,
+    is_landsat_c2_l2: bool = False,
+) -> tuple[str | None, str | None]:
     """Map an index role to its STAC asset key, or return an explanatory error naming ``--band-asset``."""
     assets = stac_item.get("assets") or {}
     item_path = stac_item.get("path")
@@ -116,22 +144,32 @@ def _resolve_role_asset(stac_item: dict, role: str, band_assets: dict[str, str] 
                 f"declare a valid asset key with --band-asset {role}=ASSET."
             )
         return explicit, None
-    if not is_s2:
-        return None, None
-    candidates = _S2_ROLE_ASSETS.get(_base_role(role), ())
-    present = [key for key in candidates if key in assets]
-    if len(present) == 1:
-        return present[0], None
-    if len(present) > 1:
+    if is_s2:
+        candidates = _S2_ROLE_ASSETS.get(_base_role(role), ())
+        present = [key for key in candidates if key in assets]
+        if len(present) == 1:
+            return present[0], None
+        if len(present) > 1:
+            return None, (
+                f"Ambiguous Sentinel-2 assets for role {role!r} in STAC Item {item_path} "
+                f"(found both {', '.join(present)}); disambiguate with --band-asset {role}=ASSET."
+            )
+        expected = ", ".join(candidates) if candidates else "a matching band asset"
         return None, (
-            f"Ambiguous Sentinel-2 assets for role {role!r} in STAC Item {item_path} "
-            f"(found both {', '.join(present)}); disambiguate with --band-asset {role}=ASSET."
+            f"STAC Item {item_path} has no Sentinel-2 asset for role {role!r} (expected one of {expected}); "
+            f"declare it with --band-asset {role}=ASSET."
         )
-    expected = ", ".join(candidates) if candidates else "a matching band asset"
-    return None, (
-        f"STAC Item {item_path} has no Sentinel-2 asset for role {role!r} (expected one of {expected}); "
-        f"declare it with --band-asset {role}=ASSET."
-    )
+    if is_landsat_c2_l2:
+        candidates = _LANDSAT_C2_L2_ROLE_ASSETS.get(_base_role(role), ())
+        present = [key for key in candidates if key in assets]
+        if len(present) == 1:
+            return present[0], None
+        expected = ", ".join(candidates) if candidates else "a matching band asset"
+        return None, (
+            f"STAC Item {item_path} has no Landsat Collection 2 Level-2 asset for role {role!r} "
+            f"(expected {expected}); declare it with --band-asset {role}=ASSET."
+        )
+    return None, None
 
 
 def _match_hypothesis_fraction(
@@ -211,6 +249,7 @@ def check_index_formula(
     matches_raw_dn = False
     matches_offset_subtracted = False
     headers_only_unverified = False
+    is_s2_item = False
 
     try:
         with ExitStack() as stack:
@@ -260,8 +299,10 @@ def check_index_formula(
                         **evidence,
                     )]
                 is_s2 = _is_sentinel2_stac(stac_item, encoding)
+                is_s2_item = is_s2
+                is_landsat_c2_l2 = (not is_s2) and _is_landsat_c2_l2_stac(stac_item)
                 for role in roles:
-                    asset, asset_err = _resolve_role_asset(stac_item, role, band_assets, is_s2)
+                    asset, asset_err = _resolve_role_asset(stac_item, role, band_assets, is_s2, is_landsat_c2_l2)
                     if asset_err is not None:
                         evidence["stac_assets"] = stac_assets_used
                         return [result(CHECK_ID, NOT_RUN, asset_err, **evidence)]
@@ -390,7 +431,7 @@ def check_index_formula(
                     if raw_frac >= DIAGNOSIS_MATCH_FRACTION:
                         matches_raw_dn = True
                         evidence["matches_raw_dn_index"] = True
-                if has_zero_offset and not matches_raw_dn:
+                if is_s2_item and has_zero_offset and not matches_raw_dn:
                     sub_cal = {}
                     for role in roles:
                         if role in stac_applied_roles and math.isclose(stac_applied_roles[role]["offset"], 0.0, abs_tol=1e-9):
@@ -410,11 +451,19 @@ def check_index_formula(
 
     if mismatched or unsupported:
         if matches_raw_dn:
+            if is_s2_item:
+                return [result(
+                    CHECK_ID,
+                    FAIL,
+                    f"Delivered {name} disagrees with calibrated {label}: "
+                    f"matches {name} computed on DN that still carry the BOA offset.",
+                    **evidence,
+                )]
             return [result(
                 CHECK_ID,
                 FAIL,
                 f"Delivered {name} disagrees with calibrated {label}: "
-                f"matches {name} computed on DN that still carry the BOA offset.",
+                f"matches {name} computed on DN without the scale/offset the STAC Item states.",
                 **evidence,
             )]
         if matches_offset_subtracted:
