@@ -110,7 +110,26 @@ A selector agent gathers the scenes. It never runs Terraproof and does not read 
 
 ## 8. Product, scenes and run record
 
-(empty)
+### Product (pinned 2026-12-02, before any scene is collected)
+
+**Commit `d8e39ec`** on `geova/landsat-index`, branched from `a5a9e61`. An implementation agent built it from a brief that does not cite this plan. Only `index_formula.py`, tests and docs change; Sentinel-2 messages are unchanged.
+
+**Real-scene probe:** `LC08_L2SP_176039_20240326_02_T1` (the probe scene, excluded from the draw).
+
+| Case | v0.14.0 | `d8e39ec` |
+| --- | --- | --- |
+| Raw-DN NDVI, `--stac-item` only | `not-run` | **`fail`**, `matches_raw_dn_index`, Landsat wording, assets `red`/`nir08` |
+| Correct NDVI, `--stac-item` only | `not-run` | **`pass`** |
+| Without `--stac-item` (raw / correct) | `pass` / `fail` | `pass` / `fail` (documented limit) |
+
+**Full Python suite, without `CI`, on a clean worktree at `d8e39ec`:** 2381 passed, 4 skipped, 1 failed, 1 error.
+- **The error:** the known upstream NOAA hash drift (`coops/9412110_station.json`).
+- **The failure:** the environment-caused `test_global_and_ancestor_checks`.
+- **The implementation agent's own run:** 2371 passed, 16 skipped, 0 failed.
+
+### Scenes
+
+(not collected yet)
 
 ## 9. Out of scope
 
