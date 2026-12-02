@@ -198,6 +198,46 @@ Bands keep their served header (including a missing `nodata` tag) and georeferen
   - **The XML parser** was tried on three Items from tile 36RUV, which is excluded from the draw: Planetary Computer 05.10 gave −1000, Planetary Computer 02.12 gave 0, and Earth Search c1 05.10 (`product_metadata.xml`) gave −1000.
   - **Both scripts** ran end to end on the synthetic probe scene.
 
+### Run (2026-12-02, once)
+
+**Setup:** scripts `47f4fa4`, product `3c48817` (clean, imported from the pinned worktree), manifest `611fde68…2a88`. Evidence is in `D:\AgentLayer-evidence\phase16\`:
+- `p16-result.json` (SHA-256 `6adfcbb5…b4c9`);
+- `p16-truth.json` (`9867c543…4a0d`);
+- `p16-run.log`;
+- `work/`, the deliverables.
+
+**Truth:** 40 of 40 scenes determined, none undetermined.
+- The offset is −1000 on all 24 P-post and all 8 C scenes.
+- It is 0 on all 8 P-pre scenes (no `BOA_ADD_OFFSET` in the Level-2A metadata).
+
+| Set | Scenes | Answered with `--stac-item` | False assurance | Wrong answers | Wrong NDVI that passes without `--stac-item` |
+| --- | --- | --- | --- | --- | --- |
+| P-post (Planetary Computer, ≥ 04.00) | 24 | **24** | 0 | 0 | **24** |
+| P-pre (Planetary Computer, < 04.00) | 8 | **8** | 0 | 0 | 0 |
+| C (Earth Search c1) | 8 | 0 | 0 | **8** (invalid deliverable, see below) | 0 |
+| **All** | 40 | 32 (80 %) | **0** | 8 | 24 |
+
+**Planetary Computer, 32 of 32 answered:**
+- Every wrong NDVI failed with the right diagnosis: `matches_raw_dn_index` on P-post and `matches_offset_subtracted_index` on P-pre.
+- Without `--stac-item`, the product still passes all 24 raw-DN NDVIs on P-post. This is the documented limit, now measured.
+
+**C, 8 wrong answers, from a defect in the truth script, not in the product:**
+- **What c1 serves:** Earth Search c1 bands declare scale 0.0001 / offset −0.1 in their GeoTIFF header. Before the run, this plan said they declare 1/0.
+- **What the script did:** `tests/phase16_truth.py` copied each band's header scale/offset onto both NDVI files. So the "correct" C deliverable declared NDVI × 0.0001 − 0.1, which is not the correct NDVI.
+- **Terraproof was right** to `fail` both C deliverables, with or without the Item. It decoded the bands from their own headers (`source_decode_verified: true` even without the Item).
+- **Planetary Computer was unaffected:** its bands declare 1/0, so its NDVI files carry 1/0, as checked.
+- **What C does tell us:** a c1 user whose loader keeps the header decode already gets the offset removed. On c1, the false assurance this phase targets needs a loader that drops the header scale/offset.
+
+**Bars (§6):**
+
+| Bar | Result |
+| --- | --- |
+| False assurance 0 | **met** (0 of 40) |
+| Wrong answers 0 | **missed as scored** (8, all C, all from the deliverable defect above) |
+| Answer rate ≥ 80 % | 32 of 40 = 80 %, met as scored; 32 of 32 on Planetary Computer |
+
+By §6, a missed required bar narrows the documented use to the cases that held: **Planetary Computer `sentinel-2-l2a`, both sides of 04.00**. Whether to re-check the C set with the deliverable defect fixed and the product unchanged is a decision recorded below, not taken here.
+
 ## 9. Out of scope
 
 - The `nodata=0` tag missing from Planetary Computer files ([microsoft/PlanetaryComputer#513](https://github.com/microsoft/PlanetaryComputer/issues/513)). The scenes keep their served header, so the result covers both header states; this phase makes no separate claim about it.
