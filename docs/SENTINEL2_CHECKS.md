@@ -26,6 +26,7 @@ Each row is one registered measurement on material that nobody tuned against.
 | **Offset check on scenes users reported** | 50 Earth Search v1 Items, 25 of them with a known state ([Phase 15](plans/Terraproof_Phase15_PLAN.md)) | It never passed a wrong decode and never failed a correct one. It answered for 15 of 24 offset-removed scenes, and 0 of 1 offset-present scene. |
 | **`TP006` / `TP007` lint rules** | 80 fresh public projects that name their catalogue ([Phase 13d](plans/Terraproof_Phase13d_PLAN.md)) | 4 of 5 decided flags were real (80 %). They found 3 of the 16 consequential errors the reviewer found (19 %). |
 | **NDVI check with `--stac-item`** (`rs.index_formula`) | 40 real scenes drawn by seed: 32 Planetary Computer `sentinel-2-l2a` (24 at baseline ≥ 04.00, 8 before) and 8 Earth Search `sentinel-2-c1-l2a` ([Phase 16](plans/Terraproof_Phase16_PLAN.md)) | Answered all 40: every correct NDVI passed and every wrong one failed. On Planetary Computer, every failure named its cause. |
+| **Landsat NDVI check with `--stac-item`** (`rs.index_formula`) | 40 real Planetary Computer `landsat-c2-l2` T1 scenes drawn by seed, 20 Landsat 8 and 20 Landsat 9 ([Phase 17](plans/Terraproof_Phase17_PLAN.md)) | Answered all 40: every correct NDVI passed and every raw-DN NDVI failed, with its cause named. |
 
 **What this means for the lint rules:** a `TP006` / `TP007` flag is usually right, but **silence is not a clean bill**.
 - In that corpus, 14 of 80 projects had a consequential Sentinel-2 error, and 13 of them involved the BOA offset.
@@ -239,6 +240,17 @@ terraproof check out/ndvi.tif \
 - **Limit without `--stac-item`:** Planetary Computer Landsat C2 L2 COGs declare GeoTIFF header
   scale `1` / offset `0`, so without `--stac-item` a raw-DN index still passes with
   `source_decode_verified: false` and an explicit notice that source decoding was not verified.
+
+**Measured ([Phase 17](plans/Terraproof_Phase17_PLAN.md)):** 40 real Planetary Computer `landsat-c2-l2` T1 scenes drawn by seed, checked with `--stac-item` and no `--band-asset`. Each scene had two NDVI files made from the same 512 × 512 window: the correct one, using the scale/offset from USGS's own MTL, and one on raw DN.
+
+| Platform | Scenes | Correct NDVI passes, raw-DN NDVI fails (with `--stac-item`) | Raw-DN NDVI that passes without `--stac-item` |
+| --- | --- | --- | --- |
+| Landsat 8 | 20 | **20** (each failure names the missing scale/offset) | **20** |
+| Landsat 9 | 20 | **20** | **20** |
+
+- **Pass `--stac-item`.** Without it, every raw-DN NDVI in the run passed. This is the limit the table measures.
+- **Not claimed:** Landsat 4–7, other indices, unmasked fill (DN 0), and other catalogues.
+- **A Planetary Computer gap found along the way:** 17 of the 40 Items link an `mtl.json` file that does not exist, though their `mtl.xml` does. The check does not read the MTL, so this does not affect it.
 
 ---
 
