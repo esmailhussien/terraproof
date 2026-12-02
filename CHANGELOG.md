@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Landsat Collection 2 Level-2 STAC decoding in `rs.index_formula`.** Recognises Landsat
+  Collection 2 Level-2 STAC Items strictly from metadata (`collection == "landsat-c2-l2"` or a
+  USGS Level-2 ID matching `^L[COTE]0[4-9]_L2S[PR]_`) and maps index roles to default STAC assets
+  (`red` → `red`, `green` → `green`, `blue` → `blue`, `nir` → `nir08`, `swir1` → `swir16`,
+  `swir2` → `swir22`, including `pre_*` / `post_*`, overridable via `--band-asset`). Reuses the
+  Phase 16 STAC decode rule unchanged so each surface-reflectance band resolves its own
+  `raster:bands` scale/offset without conflicting with thermal (`lwir11`) or QA assets. Raw-DN
+  failure messages for non-Sentinel-2 Items now report DN without the STAC Item's stated
+  scale/offset instead of mentioning Sentinel-2's "BOA offset" (Sentinel-2 messages are unchanged).
+
 ## [0.14.0] — 2026-12-02
 
 Phases 13–16: Sentinel-2 data checks and lint rules, measured on real public code and data, plus a measured answer to the Earth Search v1 offset question. The NDVI check no longer certifies NDVI computed on Planetary Computer DN that still carry the offset.

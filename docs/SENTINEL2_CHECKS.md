@@ -214,6 +214,32 @@ terraproof check out/ndvi.tif \
   omitted, source decoding comes from file headers only (`source_decode_verified: false`) and the
   `pass` message explicitly notes that source decoding was not verified against product metadata.
 
+#### Landsat Collection 2 Level-2 (`landsat-c2-l2`)
+
+`rs.index_formula` applies the same STAC-driven decode rule to Landsat Collection 2 Level-2 Items
+(identified strictly from `collection == "landsat-c2-l2"` or a USGS Level-2 product ID matching
+`^L[COTE]0[4-9]_L2S[PR]_` — never from filenames, pixel values, or dtype):
+
+```bash
+terraproof check out/ndvi.tif \
+    --index-formula ndvi \
+    --band red=raw/SR_B4.TIF --band nir=raw/SR_B5.TIF \
+    --stac-item raw/item.json
+```
+
+- **Default role-to-asset mapping:** `red` → `red`, `green` → `green`, `blue` → `blue`,
+  `nir` → `nir08`, `swir1` → `swir16`, `swir2` → `swir22` (including `pre_*` / `post_*` roles).
+  Missing assets return `not-run` naming `--band-asset`; `--band-asset ROLE=ASSET` overrides any role.
+- **Decode & failure message:** integer DN bands with header scale `1` / offset `0` use each
+  asset's `raster:bands` scale/offset/nodata (for example `scale: 2.75e-05, offset: -0.2, nodata: 0`
+  on Planetary Computer), avoiding conflicts with thermal (`lwir11`) or QA assets. Float reflectance
+  sources are taken as delivered (`source_decode: "as-delivered"`). When a failure matches the index
+  computed on raw DN (`matches_raw_dn_index: true`), the message states that it matches the index
+  computed on DN without the scale/offset the STAC Item states.
+- **Limit without `--stac-item`:** Planetary Computer Landsat C2 L2 COGs declare GeoTIFF header
+  scale `1` / offset `0`, so without `--stac-item` a raw-DN index still passes with
+  `source_decode_verified: false` and an explicit notice that source decoding was not verified.
+
 ---
 
 ## 2. SCL class mask check (`rs.cloud_mask_applied`)
