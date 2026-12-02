@@ -5,13 +5,14 @@ Section 1 records the **v0.4.0 (Phase 4)** release evidence, the post-0.4.0 v5 r
 ---
 
 
-## v0.14.0 release — prepared 2026-12-01
+## v0.14.0 release — prepared 2026-12-02
 
-Phases 13–15: Sentinel-2 data checks (`rs.scale_applied_once` with `--stac-item`, `rs.cloud_mask_applied`
+Phases 13–16: Sentinel-2 data checks (`rs.scale_applied_once` with `--stac-item`, `rs.cloud_mask_applied`
 for SCL) and the narrow `TP006`/`TP007` lint rules, plus the Earth Search v1 offset-state page. Measured:
 - **Data checks:** 45 sealed cases, with no false assurance and every family ≥ 80 %.
 - **Lint rules:** 80 fresh projects, with 80 % precision and 19 % recall (no recall claim).
 - **Offset check:** 50 reported Earth Search v1 Items, with no wrong answer.
+- **NDVI check with `--stac-item`:** 40 real scenes, answered all 40, with no false assurance and no wrong answer.
 
 No agent run.
 

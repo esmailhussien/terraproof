@@ -9,9 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.14.0] — 2026-12-01
+## [0.14.0] — 2026-12-02
 
-Phases 13–15: Sentinel-2 data checks and lint rules, measured on real public code and data, plus a measured answer to the Earth Search v1 offset question.
+Phases 13–16: Sentinel-2 data checks and lint rules, measured on real public code and data, plus a measured answer to the Earth Search v1 offset question. The NDVI check no longer certifies NDVI computed on Planetary Computer DN that still carry the offset.
+
+- **Measured (Phase 16):** `rs.index_formula` with `--stac-item` on 40 real scenes drawn by seed. Each scene had a correct NDVI (offset from ESA's own metadata) and one with the opposite offset mistake.
+  - Answered all 40: 0 wrong NDVIs passed and 0 correct ones failed.
+  - Planetary Computer: 24 of 24 at baseline ≥ 04.00 and 8 of 8 before. Every failure named its cause.
+  - Earth Search c1: 8 of 8.
+  - Without `--stac-item`, all 24 raw-DN NDVIs on Planetary Computer ≥ 04.00 still pass. This limit is documented in [Sentinel-2 checks](docs/SENTINEL2_CHECKS.md).
 
 - **Measured (Phase 13c):** the data checks on 45 sealed cases from real public Sentinel-2 Items. No wrong output passed, and every family caught ≥ 80 % of its wrong cases and accepted ≥ 80 % of its correct ones.
 - **Measured (Phase 13d):** `TP006`/`TP007` on 80 fresh public projects that name their catalogue.
@@ -39,15 +45,13 @@ Phases 13–15: Sentinel-2 data checks and lint rules, measured on real public c
   `dn_below_500_fraction`, `dn_below_1000_fraction`, and `dn_median` in `evidence`. Missing or
   genuinely conflicting metadata returns `not-run` (never `pass`). Sentinel-2 DN `0` pixels must
   remain nodata in delivered outputs even when the raw GeoTIFF header omits `nodata=0`.
-- **STAC-driven Sentinel-2 spectral index verification (`rs.index_formula`).** Passing
-  `--stac-item` (and optional repeatable `--band-asset ROLE=ASSET` / `band_assets` in CLI, MCP,
-  verification contracts, and `terraproof.toml`) now decodes integer Sentinel-2 L2A DN source bands
-  whose GeoTIFF headers declare scale `1` / offset `0` using the existing `_resolve_stac_calibration`
-  resolver from `rs.scale_applied_once` (never from dates), while taking float reflectance sources as
-  delivered (`source_decode: "as-delivered"`). Index failures that match raw-DN or erroneously
-  offset-subtracted indices on `>= 99%` of supported cells diagnose the BOA offset error directly
-  (`matches_raw_dn_index` / `matches_offset_subtracted_index`). Without `--stac-item`, identity-header
-  sources record `source_decode_verified: false` and no longer report "calibrated".
+- **STAC-driven Sentinel-2 spectral index verification (`rs.index_formula`).**
+  - **Decode:** with `--stac-item`, integer Sentinel-2 L2A DN sources whose GeoTIFF header declares scale `1` / offset `0` are decoded with the same STAC resolver as `rs.scale_applied_once`, never from dates. Float sources are taken as delivered.
+  - **Assets:** roles map to the Item's assets by default (`red` → `B04`/`red`, `nir` → `B08`/`nir`, …). `--band-asset ROLE=ASSET` (`band_assets` in MCP, contracts and `terraproof.toml`) picks another asset.
+  - **No guessing:** an unresolvable Item or asset gives `not-run`.
+  - **Diagnosis:** a `fail` that matches the index on raw DN, or on DN − 1000 for a scene without the offset, says so (`matches_raw_dn_index` / `matches_offset_subtracted_index`).
+  - **Without `--stac-item`:** sources with header 1/0 record `source_decode_verified: false`, and the message no longer says "calibrated".
+  - **Other check:** `rs.scale_applied_once` is no longer emitted when `--stac-item` comes only with an index request.
 - **Cross-catalog baseline consistency (`rs.baseline_consistency`).** Respects
   `earthsearch:boa_offset_applied` and flags conflicting baseline/offset metadata as `not-run`.
 - **SCL class mask verification (`rs.cloud_mask_applied`).** `--qa-kind s2-scl` now supports

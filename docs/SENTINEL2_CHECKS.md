@@ -25,10 +25,12 @@ Each row is one registered measurement on material that nobody tuned against.
 | **Data checks** (`rs.scale_applied_once`, `rs.cloud_mask_applied`) | 45 sealed cases from real public Sentinel-2 Items, built by an independent author ([Phase 13c](plans/Terraproof_Phase13c_PLAN.md)) | No wrong output passed. Every family caught ≥ 80 % of its wrong cases and accepted ≥ 80 % of its correct ones. |
 | **Offset check on scenes users reported** | 50 Earth Search v1 Items, 25 of them with a known state ([Phase 15](plans/Terraproof_Phase15_PLAN.md)) | It never passed a wrong decode and never failed a correct one. It answered for 15 of 24 offset-removed scenes, and 0 of 1 offset-present scene. |
 | **`TP006` / `TP007` lint rules** | 80 fresh public projects that name their catalogue ([Phase 13d](plans/Terraproof_Phase13d_PLAN.md)) | 4 of 5 decided flags were real (80 %). They found 3 of the 16 consequential errors the reviewer found (19 %). |
+| **NDVI check with `--stac-item`** (`rs.index_formula`) | 40 real scenes drawn by seed: 32 Planetary Computer `sentinel-2-l2a` (24 at baseline ≥ 04.00, 8 before) and 8 Earth Search `sentinel-2-c1-l2a` ([Phase 16](plans/Terraproof_Phase16_PLAN.md)) | Answered all 40: every correct NDVI passed and every wrong one failed. On Planetary Computer, every failure named its cause. |
 
 **What this means for the lint rules:** a `TP006` / `TP007` flag is usually right, but **silence is not a clean bill**.
 - In that corpus, 14 of 80 projects had a consequential Sentinel-2 error, and 13 of them involved the BOA offset.
 - Most of the misses compute NDVI-style indices on raw Planetary Computer DN, through helpers, loops or composites that the rules do not follow.
+- For that error, check the output rather than the code: [`rs.index_formula` with `--stac-item`](#stac-driven-spectral-index-check-rsindex_formula).
 
 ---
 
@@ -175,11 +177,25 @@ Pass `--stac-item` alongside `--index-formula` and `--band` so integer Sentinel-
 resolver as `rs.scale_applied_once` (never from acquisition dates):
 
 ```bash
-python -m terraproof check out/ndvi.tif \
+terraproof check out/ndvi.tif \
     --index-formula ndvi \
     --band red=raw/B04.tif --band nir=raw/B08.tif \
     --stac-item raw/item.json
 ```
+
+`item.json` is the scene's STAC Item, saved as the catalog serves it.
+
+**Measured ([Phase 16](plans/Terraproof_Phase16_PLAN.md)):** 40 real scenes drawn by seed, each with two NDVI files made from the same 512 × 512 window. One is correct (the offset taken from ESA's own product metadata); the other has the opposite offset mistake.
+
+| Collection | Scenes | Correct NDVI passes, wrong one fails (with `--stac-item`) | Wrong NDVI that passes without `--stac-item` |
+| --- | --- | --- | --- |
+| Planetary Computer `sentinel-2-l2a`, baseline ≥ 04.00 | 24 | **24** (each failure says the NDVI matches DN that still carry the offset) | **24** |
+| Planetary Computer `sentinel-2-l2a`, before 04.00 | 8 | **8** (each failure says 1000 DN was subtracted from a scene without the offset) | 0 |
+| Earth Search `sentinel-2-c1-l2a` | 8 | **8** | 0 |
+
+- **On Planetary Computer, pass `--stac-item`.** Its band files declare scale 1 / offset 0, so without the Item an NDVI computed on raw DN still passes. That is the limit this table measures.
+- **On Earth Search c1,** the band files declare scale 0.0001 / offset −0.1 in their GeoTIFF header. A file that keeps that header is checked correctly with or without the Item. The failure message is generic there, because the raw-DN diagnosis runs only for bands decoded from the Item.
+- **Not claimed:** indices other than NDVI, other collections, and band files written without their served header. The measurement used the first of three fixed windows with ≥ 50 000 valid pixels per scene, and NDVI files that declare `nodata = NaN`. An NDVI that leaves NaN undeclared on no-data cells fails by the existing rule that unsupported cells must be nodata.
 
 - **Role-to-asset mapping:** for Sentinel-2 Items, each index role maps automatically to its
   standard asset key (`red` → `B04`/`red`, `green` → `B03`/`green`, `blue` → `B02`/`blue`,
