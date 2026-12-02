@@ -258,6 +258,46 @@ The maintainer chose to re-check set C once, with the truth-script defect fixed.
 - It is the only re-check. Whatever it shows is recorded, with the first C result kept above.
 - This corrects the measuring tool, not the product. It is therefore not a fix-and-remeasure round in the sense of `AGENTS.md` rule 21.
 
+### C re-check (2026-12-02, once)
+
+**Setup:** scripts `678c846`, product `3c48817`. Evidence in `D:\AgentLayer-evidence\phase16\`:
+- `p16c-result.json` (SHA-256 `87e6e56d…3894`);
+- `p16c-truth.json` (`a229a594…138a`);
+- `p16c-run.log`;
+- `work-c-recheck/`.
+
+**Truth:** all 8 C scenes determined, offset −1000.
+
+| Set | Scenes | Answered with `--stac-item` | False assurance | Wrong answers | Wrong NDVI that passes without `--stac-item` |
+| --- | --- | --- | --- | --- | --- |
+| C (Earth Search c1), re-check | 8 | **8** | 0 | 0 | 0 |
+
+**Diagnosis:** the 8 wrong C NDVIs fail with the generic message, with no `matches_raw_dn_index`. The c1 bands declare the decode in their header, so the product takes the header path (`header-matches-stac`), and the raw-DN diagnosis runs only for bands it decoded from the Item.
+
+**Without `--stac-item`:** on c1, the product decodes from the band headers and answers all 8 correctly (`source_decode_verified: true`).
+
+### Outcome (§6)
+
+Planetary Computer as first measured, plus C from the re-check:
+
+| Bar | Result |
+| --- | --- |
+| False assurance 0 | **met**: 0 of 40 (and 0 in the invalid first C pass) |
+| Wrong answers 0 | **met**: 0 of 40 |
+| Answer rate ≥ 80 % | **met**: 40 of 40 (P-post 24/24, P-pre 8/8, C 8/8) |
+
+**Documented limit, measured:** without `--stac-item`, all 24 raw-DN NDVIs on Planetary Computer ≥ 04.00 still `pass`. On c1, the band headers carry the decode, so the wrong NDVI fails even without the Item.
+
+**What to tell users (narrow):**
+- **NDVI from Planetary Computer `sentinel-2-l2a`:** pass `--stac-item`. Measured on 32 scenes on both sides of 04.00, with no false assurance, no wrong answer and the cause named on every failure.
+- **Earth Search c1:** files that keep their header decode are checked correctly with or without the Item (8 scenes).
+- **Not claimed:** other indices, other collections, and loaders that write bands without their header.
+
+**Next (rule 22):**
+- the measured table and command in `docs/SENTINEL2_CHECKS.md`;
+- a reply draft for microsoft/PlanetaryComputer#134;
+- the product merged into the release PR.
+
 ## 9. Out of scope
 
 - The `nodata=0` tag missing from Planetary Computer files ([microsoft/PlanetaryComputer#513](https://github.com/microsoft/PlanetaryComputer/issues/513)). The scenes keep their served header, so the result covers both header states; this phase makes no separate claim about it.
