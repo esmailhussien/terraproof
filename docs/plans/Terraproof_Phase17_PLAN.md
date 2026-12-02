@@ -214,3 +214,43 @@ Nothing else changes: the product, scenes, run script and bars stay as they are.
 - The MODIS `scale_factor = 10000` convention, zonal statistics over nodata, PROJ ballpark transforms. They are candidates found in the same search, recorded for later.
 
 **Correction tested before the re-check, on the probe scene only (outside the drawn set):** token signing worked end to end. `mtl.xml` gives the same 2.75e-05 / -0.2 and product ID as `mtl.json`, and the fallback reads `mtl.xml` when `mtl.json` returns 404.
+
+### Re-check (2026-12-02, once)
+
+**Setup:** scripts `4a2f2ed`, product `d8e39ec`, manifest `d4f6683f…0fbf`. Evidence in `D:\AgentLayer-evidence\phase17\`:
+- `p17b-result.json` (SHA-256 `f740acd3…b627`);
+- `p17b-truth.json` (`2173bc69…6b99`);
+- `p17b-run.log`;
+- `work-recheck/`.
+
+**Truth:** 40 of 40 determined, all with MULT 2.75e-05 / ADD −0.2 and a matching product ID.
+- The MTL came from `mtl.json` for 23 scenes.
+- For the other 17, the Item's `mtl.json` blob is missing on Planetary Computer, and `mtl.xml` was read instead.
+
+| Platform | Scenes | Answered with `--stac-item` (correct `pass`, raw `fail`) | False assurance | Wrong answers | Raw-DN NDVI that passes without `--stac-item` |
+| --- | --- | --- | --- | --- | --- |
+| Landsat 8 | 20 | **20** | 0 | 0 | **20** |
+| Landsat 9 | 20 | **20** | 0 | 0 | **20** |
+| **All** | 40 | **40** | **0** | **0** | 40 |
+
+All 40 raw-DN failures carry `matches_raw_dn_index` and the Landsat wording.
+
+### Outcome (§6)
+
+| Bar | Result |
+| --- | --- |
+| False assurance 0 | **met** (0 of 40) |
+| Wrong answers 0 | **met** (0 of 40) |
+| Answer rate ≥ 80 % | **met** (40 of 40) |
+
+**Documented limit, measured:** without `--stac-item`, all 40 raw-DN NDVIs still `pass`. The band files declare scale 1 / offset 0, so only the Item carries the decode.
+
+**What to tell users (narrow):** for NDVI from Planetary Computer `landsat-c2-l2`, Landsat 8 or 9, category T1, pass `--stac-item`. The run gave no false assurance and no wrong answer on 40 scenes, and every failure named the cause. No other Landsat missions, products or indices are claimed.
+
+**Found on the way:**
+- **Missing `mtl.json`:** 17 of 40 drawn Items link an `mtl.json` that does not exist on Planetary Computer, while `mtl.xml` and `mtl.txt` do. This was seen across both platforms and several years, and could be reported to Planetary Computer separately.
+
+**Next (rule 22):**
+- the measured table and command in the docs;
+- a reply draft for microsoft/PlanetaryComputerExamples#310;
+- the product in the release PR.
