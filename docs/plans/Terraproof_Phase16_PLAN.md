@@ -110,7 +110,42 @@ Bands keep their served header (including a missing `nodata` tag) and georeferen
 
 ## 8. Product, scenes and run record
 
-(empty)
+### Product (pinned 2026-12-02, before any scene is collected)
+
+**Commit `3c48817`** on `geova/index-offset`, branched from `4d4a806`. An implementation agent built it from a brief that does not cite this plan or its scenes. It changes 10 files; `rs_processing.py` and `lint.py` are unchanged.
+
+**Review probes:** real CLI on synthetic 300 × 300 scenes with a DN-0 corner, before (`4d4a806`) and after (`3c48817`). The deliverables declare `nodata = NaN`.
+
+| Case | Before | After |
+| --- | --- | --- |
+| Planetary Computer 05.10, raw-DN NDVI, with Item (nodata tag present or missing) | `pass` | **`fail`**, `matches_raw_dn_index: true` |
+| Planetary Computer 05.10, correct NDVI, with Item | `fail` | **`pass`** |
+| `sentinel-2-c1-l2a` 05.11 (`raster:bands` offset −0.1), raw / correct | `pass` / `fail` | **`fail`** (`matches_raw_dn_index`) / **`pass`** |
+| Pre-04.00 (03.01), raw (correct here) / DN − 1000 | `pass` / `fail` | `pass` / `fail`, `matches_offset_subtracted_index: true` |
+| Offset removed from NIR only | `fail` | `fail`, no diagnosis |
+| Item without baseline; Item with both `B04` and `red` | `fail` | `not-run` |
+| Raw-DN NDVI, no `--stac-item` | `pass` ("calibrated") | `pass`, "decoded from file headers only … not verified", `source_decode_verified: false` |
+
+**Two side effects, accepted:**
+- `rs.scale_applied_once` is no longer emitted when `--stac-item` comes only with an index request. Before, it was a spurious `not-run` on an index output.
+- A non-Sentinel-2 Item now reaches the same resolver by href match. A Landsat probe gives `pass` for the correct NDVI and `fail` for raw DN. This is not measured here and is not claimed. The `fail` message still says "BOA offset" for Landsat.
+
+**Known rule that affects the measurement:** the check's existing contract says an unsupported cell must be nodata in the output.
+- A correct NDVI that writes NaN on DN-0 cells **without** a nodata tag therefore gets `fail`. Probe: 0 mismatched cells, and all of the `fail` comes from unsupported cells.
+- This rule predates this phase and is not part of this problem.
+- So the truth script's deliverables declare `nodata = NaN`. This is written here before any scene is collected.
+
+**Full Python suite, without `CI`, on a clean worktree at `3c48817`:** 2374 passed, 4 skipped, 1 failed.
+- **Failure:** `test_global_and_ancestor_checks`, the environment failure already recorded for `4d4a806` (the temporary folder must sit inside the checkout on this machine).
+- **Skips:**
+  - `test_phase11_t2_agent` (local Q0/S0b caches);
+  - `test_product_build` ×2 (no `setuptools`);
+  - `test_router` semantic model (not downloaded).
+- The implementation agent's own run, in its environment: 2363 passed, 16 skipped, 0 failed.
+
+### Scenes
+
+(not collected yet)
 
 ## 9. Out of scope
 
