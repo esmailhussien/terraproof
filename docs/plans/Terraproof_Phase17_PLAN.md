@@ -152,6 +152,21 @@ A selector agent gathers the scenes. It never runs Terraproof and does not read 
   6. Pick `rng.choice(sorted eligible IDs)`, then mark the point and the path/row as used.
 - **Saved per pick:** the Item JSON as served by the Item endpoint, with its SHA-256.
 
+**Scenes frozen (2026-12-02):** `D:\AgentLayer-p17-scenes\manifest.json`, SHA-256 `d4f6683f…0fbf`.
+- **Who drew them:** a selector agent. It never read `src/terraproof/`, never ran Terraproof and downloaded only STAC JSON. The draw ran once, with no network retries.
+- **Before the draw, one look at pagination:** a single `limit: 2` search, with no `rng` use and nothing saved.
+- **Picks:** 40 of 40.
+  - Landsat 8: 2021–2025, 4 each.
+  - Landsat 9: 2022–2025, 5 each.
+  - 87 points walked: 40 picked and 47 with no Items (ocean); no point had Items but none eligible.
+- **My check:**
+  - Replaying the seeded walk against the draw log reproduces all 87 tries.
+  - All 40 Items match their hash, platform, T1, cloud ≤ 30, year and the `red`/`nir08`/`mtl.json` assets.
+  - All 40 path/rows are distinct, and 176/039 is absent.
+- **Two picks are unusual but inside the rule:**
+  - `LC08_L2SR_080098_20231001_02_T1` is a surface-reflectance-only product.
+  - `LC09_L2SP_226237_20230704_02_T1` is an ascending-pass row near 75° N.
+
 ## 9. Out of scope
 
 - Unmasked fill (DN 0 decoded to −0.2): a separate mistake, reported in GIS.SE 501051. This phase makes no claim about it.
