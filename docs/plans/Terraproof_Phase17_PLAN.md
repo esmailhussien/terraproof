@@ -1,0 +1,118 @@
+# Terraproof Phase 17 plan: stop certifying NDVI computed on raw Landsat Collection 2 Level-2 DN
+
+> Status: **registered 2026-12-02, before any product change or scene collection.** Nothing built, selected or run. It follows the "Choosing and Measuring Work" rules in [AGENTS.md](../../AGENTS.md) (18–22).
+
+## 1. The documented problem (rule 18)
+
+Landsat Collection 2 Level-2 surface reflectance is stored as integer DN with reflectance = DN × 0.0000275 − 0.2. An NDVI computed straight on the DN is biased, because the −0.2 offset does not cancel. No error is raised.
+
+| Evidence | What it shows |
+| --- | --- |
+| [microsoft/PlanetaryComputerExamples#310](https://github.com/microsoft/PlanetaryComputerExamples/issues/310) | **Open since 2025-11-13, no answer.** Planetary Computer's own `landsat-c2-example` notebook computes NDVI from `red` and `nir08` as loaded by `odc.stac`, on raw DN. |
+| [opendatacube/odc-stac#55](https://github.com/opendatacube/odc-stac/issues/55) | Open since 2022-04, 13 comments: the `raster:bands` scale/offset is not applied on load, so users get DN. |
+| GIS StackExchange, 2024–2026 | At least 6 questions from different users about this scaling, including 483256 (2024, 1 065 views), 488300, 493644, 501051 and 501477 (2026). The mistakes: dividing by 10 000 (the Collection 1 habit, which leaves NDVI the same as on raw DN), leaving out the offset, or not masking fill 0. |
+| **Terraproof itself (probe, 2026-12-02, real scene `LC08_L2SP_176039_20240326_02_T1`, 512 × 512 centre window)** | **`rs.index_formula` certifies the wrong NDVI.** <br>• Without `--stac-item`: raw-DN NDVI (mean 0.074) **`pass`**; correct NDVI (mean 0.120) **`fail`**. <br>• With `--stac-item`: **`not-run`** for both ("STAC Item assets disagree on band scale"), because no Landsat role is mapped to an asset. <br>• With `--band-asset red=red --band-asset nir=nir08` added: correct `pass`, raw `fail`, but the message wrongly blames a Sentinel-2 "BOA offset". |
+
+This is not another round of Phase 16 (rule 21). It is a different collection, with its own documented problem.
+
+## 2. The use (rule 19)
+
+**Who:** someone who computed NDVI from Planetary Computer `landsat-c2-l2` Landsat 8 or 9 surface reflectance.
+
+**What they run:**
+```
+terraproof check NDVI.tif --index-formula ndvi --band red=SR_B4.tif --band nir=SR_B5.tif --stac-item ITEM.json
+```
+
+**The answer they get:** `rs.index_formula` says one of three things.
+- **`pass`:** the NDVI matches reflectance decoded with the Item's scale and offset.
+- **`fail`:** the NDVI does not match. When it matches NDVI on raw DN instead, the message says so in Landsat terms, without mentioning a Sentinel-2 BOA offset.
+- **`not-run`:** the Item cannot be resolved.
+
+**Without `--stac-item`:** the check behaves as now, and its message already says that the decode was not verified. This limit is documented, not fixed.
+
+## 3. Product (rule 20): the smallest change
+
+1. **Default assets:** when the Item is a Landsat Collection 2 Level-2 Item (from its `collection` or `platform`, never from file names or values), index roles map to its assets by default:
+   - `red` → `red`;
+   - `green` → `green`;
+   - `blue` → `blue`;
+   - `nir` → `nir08`;
+   - `swir1` → `swir16`;
+   - `swir2` → `swir22`;
+   - `pre_*` / `post_*` the same.
+
+   `--band-asset` still overrides.
+2. **Decode:** the existing resolver and decode rule (Phase 16), with the asset's `raster:bands` scale/offset. No new decode logic.
+3. **Message:** a `fail` that matches the raw-DN index names "DN without the scale/offset the STAC Item states". It mentions the Sentinel-2 BOA offset only for Sentinel-2 Items.
+4. **Leave the rest alone:** Sentinel-2 behaviour and every other check stay unchanged.
+
+**Build:**
+- An implementation agent builds this from a brief that does not cite this plan's scenes.
+- I review it with probes, run the full suite without `CI` on a clean worktree, and pin the commit in §8 before any scene is collected.
+
+## 4. Scenes, fixed before any run
+
+A selector agent gathers the scenes. It never runs Terraproof and does not read `src/terraproof/`.
+
+- **40 Planetary Computer `landsat-c2-l2` Items, collection category T1:**
+  - **Landsat 8:** 4 each from 2021, 2022, 2023, 2024 and 2025.
+  - **Landsat 9:** 5 each from 2022, 2023, 2024 and 2025.
+- **Draw:**
+  - One WRS-2 path/row per pick, from the Phase 15 latitude/longitude grid points (an Item must contain the point), with `eo:cloud_cover` ≤ 30.
+  - The seed is written before the search.
+  - Path/row 176/039 (the probe scene) is excluded.
+- **Manifest:** Item IDs, Item JSON SHA-256 and the reason for each skip, frozen and hashed before any run.
+
+## 5. Truth (independent of the product)
+
+`tests/phase17_truth.py` is committed before the run and never imports `terraproof`. For each scene:
+
+1. **Scale and offset:** read `REFLECTANCE_MULT_BAND_4/5` and `REFLECTANCE_ADD_BAND_4/5` from the Item's USGS `MTL.json`, not from STAC.
+   - A missing, unparseable or unexpected value (anything but 2.75e-05 / −0.2) leaves the scene `undetermined`.
+   - An MTL whose `LANDSAT_PRODUCT_ID` differs from the Item's also leaves it `undetermined`.
+2. **Window:** the same 512 × 512 window of `SR_B4` and `SR_B5`, at the first of three fixed positions (centre, then two quarter points of the raster) with ≥ 50 000 jointly valid pixels (DN > 0 in both).
+3. **Deliverables:**
+   - the two band windows as served (header, nodata tag, georeferencing);
+   - `ndvi_correct.tif`, the NDVI of DN × MULT + ADD;
+   - `ndvi_raw.tif`, the NDVI of DN.
+
+   Both NDVI files are float32, declare `nodata = NaN`, and never inherit the band scale/offset (the Phase 16 lesson). DN 0 becomes NaN.
+4. **Before the run:** the parser and writer are checked on scenes outside the drawn set (such as the probe scene).
+
+## 6. Bars, registered now
+
+| Measure | Bar |
+| --- | --- |
+| **False assurance:** raw-DN NDVI gets `pass` with `--stac-item` | **0. Required.** |
+| **Wrong answers:** correct NDVI gets `fail` with `--stac-item` | **0. Required.** |
+| **Answer rate:** scenes with correct `pass` and raw `fail`, with `--stac-item` and no `--band-asset` | **≥ 80 %. Required.** Reported per platform. |
+| **Without `--stac-item`:** the same deliverables | Reported: how many raw-DN NDVIs still pass. This is the documented limit. |
+
+| Outcome | Next (rule 22) |
+| --- | --- |
+| All required bars met | Release it. Add the command and the measured table to `docs/SENTINEL2_CHECKS.md` (or a Landsat section beside it). Draft a reply for microsoft/PlanetaryComputerExamples#310 with the table and the one command, for the maintainer to post. |
+| A required bar missed | Write down the failing scenes, narrow the documented use to the cases that held, and draft the reply with the table only. No fix-and-remeasure round for this problem (rule 21). Only a defect in the measuring tool itself may be corrected, once, with the product unchanged and the correction recorded here before the re-check. |
+
+**Claims stay narrow:**
+- NDVI only.
+- Planetary Computer `landsat-c2-l2`, Landsat 8 and 9, category T1.
+- Not claimed: Landsat 4–7, surface temperature, Earth Search's Landsat collection, other indices, and fill (DN 0) that is left unmasked.
+
+## 7. Order
+
+1. Commit this plan before any product change or scene collection.
+2. Build the change from a brief, review it with probes, pass the full suite, and record the commit in §8.
+3. Collect the scenes and freeze the manifest.
+4. Commit `tests/phase17_truth.py` and `tests/phase17_run.py`, check them on scenes outside the drawn set, then run once.
+5. Score against §6 and record the result here.
+6. Write the page section and the reply draft, then make one PR with the release.
+
+## 8. Product, scenes and run record
+
+(empty)
+
+## 9. Out of scope
+
+- Unmasked fill (DN 0 decoded to −0.2): a separate mistake, reported in GIS.SE 501051. This phase makes no claim about it.
+- The MODIS `scale_factor = 10000` convention, zonal statistics over nodata, PROJ ballpark transforms. They are candidates found in the same search, recorded for later.
