@@ -5,20 +5,27 @@ Section 1 records the **v0.4.0 (Phase 4)** release evidence, the post-0.4.0 v5 r
 ---
 
 
-## v0.15.0 release — prepared 2026-12-02
+## v0.15.0 release — 2026-12-02
+
+Released:
+- **Merge and tag:** merge `aaeb281` (#51), annotated tag `v0.15.0`.
+- **PyPI:** wheel `471aaba1…`, sdist `18c23151…`.
+- **npm:** shasum `0e2e8b8e…`, tagged latest.
+- **GitHub release:** marked Latest; its three files match both registries' hashes.
+- **Smoke test:** passed. On a measured Landsat 8 scene, the PyPI package passed the correct NDVI and failed the raw-DN one with its cause named.
 
 Phase 17: `rs.index_formula` decodes Landsat Collection 2 Level-2 sources from the STAC Item. Measured:
 - **NDVI check with `--stac-item` on Landsat 8/9:** 40 real Planetary Computer scenes, all 40 answered, with no false assurance and no wrong answer.
 
 No agent run.
 
-- [ ] PR CI green on the release head, then merged with a regular merge commit.
-- [ ] Tag the merge commit `v0.15.0` and push the tag (annotated); `publish-python.yml` runs.
-- [ ] Publish the npm tarball (`npm whoami` first; `npm publish --access public`; browser/2FA).
-- [ ] Approve the `pypi` deployment only after the TestPyPI install jobs pass.
-- [ ] GitHub release *Terraproof v0.15.0* with the npm tarball, wheel and sdist, verified against
+- [x] PR CI green on the release head, then merged with a regular merge commit.
+- [x] Tag the merge commit `v0.15.0` and push the tag (annotated); `publish-python.yml` runs.
+- [x] Publish the npm tarball (`npm whoami` first; `npm publish --access public`; browser/2FA).
+- [x] Approve the `pypi` deployment only after the TestPyPI install jobs pass.
+- [x] GitHub release *Terraproof v0.15.0* with the npm tarball, wheel and sdist, verified against
   both registries. Marked Latest.
-- [ ] Post-release: `npx terraproof@0.15.0 --version` and `route` from a blank directory outside the
+- [x] Post-release: `npx terraproof@0.15.0 --version` and `route` from a blank directory outside the
   repository, and `pip install "terraproof[mcp]==0.15.0"` in a fresh venv (short path) runs `inspect`,
   `check`, `verify --plan`, `lint`, `demo`, and lists eight MCP tools.
 
