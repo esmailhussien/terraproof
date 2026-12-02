@@ -238,6 +238,26 @@ Bands keep their served header (including a missing `nodata` tag) and georeferen
 
 By §6, a missed required bar narrows the documented use to the cases that held: **Planetary Computer `sentinel-2-l2a`, both sides of 04.00**. Whether to re-check the C set with the deliverable defect fixed and the product unchanged is a decision recorded below, not taken here.
 
+### Correction of the measuring tool (decided by the maintainer, 2026-12-02, before the re-check)
+
+The maintainer chose to re-check set C once, with the truth-script defect fixed.
+
+**Fixed:** `tests/phase16_truth.py` no longer copies band scale/offset onto NDVI files. The band copies still keep their served header. A synthetic test with c1's header confirms both.
+
+**Unchanged:**
+- the product (`3c48817`);
+- the frozen scenes and manifest;
+- `tests/phase16_run.py`;
+- the bars.
+
+**Scope:**
+- The re-check covers only the 8 C scenes. The truth script runs with `SETS = C`, into a separate work folder.
+- The Planetary Computer results above stand as measured, and are not rerun.
+
+**Rules for the re-check:**
+- It is the only re-check. Whatever it shows is recorded, with the first C result kept above.
+- This corrects the measuring tool, not the product. It is therefore not a fix-and-remeasure round in the sense of `AGENTS.md` rule 21.
+
 ## 9. Out of scope
 
 - The `nodata=0` tag missing from Planetary Computer files ([microsoft/PlanetaryComputer#513](https://github.com/microsoft/PlanetaryComputer/issues/513)). The scenes keep their served header, so the result covers both header states; this phase makes no separate claim about it.

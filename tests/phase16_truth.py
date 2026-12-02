@@ -16,7 +16,9 @@ Independent of Terraproof (never imports it). For every scene in the frozen mani
    `ndvi_raw.tif` = NDVI of DN, `ndvi_minus1000.tif` = NDVI of DN - 1000.
    The correct one is `ndvi_minus1000` when the offset is -1000 and `ndvi_raw` when it is 0.
 
-    python tests/phase16_truth.py SCENES_DIR WORK_DIR TRUTH.json
+    python tests/phase16_truth.py SCENES_DIR WORK_DIR TRUTH.json [SETS, e.g. C]
+
+NDVI files never carry the bands' scale/offset: their stored values are the NDVI (fixed after the first run, §8).
 """
 from __future__ import annotations
 
@@ -101,7 +103,8 @@ def _read(href: str, col: int, row: int):
         return src.read(1, window=window), header
 
 
-def _write(path: Path, array: np.ndarray, header: dict, dtype: str, nodata) -> None:
+def _write(path: Path, array: np.ndarray, header: dict, dtype: str, nodata, keep_decode: bool = True) -> None:
+    """Write a window; only the band copies keep the served scale/offset (NDVI values are final)."""
     profile = {"driver": "GTiff", "width": SIZE, "height": SIZE, "count": 1, "dtype": dtype, "crs": header["crs"],
                "transform": header["transform"], "tiled": True, "blockxsize": 256, "blockysize": 256,
                "compress": "deflate"}
@@ -109,7 +112,7 @@ def _write(path: Path, array: np.ndarray, header: dict, dtype: str, nodata) -> N
         profile["nodata"] = nodata
     with rasterio.open(path, "w", **profile) as dst:
         dst.write(array.astype(dtype), 1)
-        if (header.get("scale"), header.get("offset")) not in ((None, None), (1.0, 0.0)):
+        if keep_decode and (header.get("scale"), header.get("offset")) not in ((None, None), (1.0, 0.0)):
             dst.scales, dst.offsets = (header["scale"],), (header["offset"],)
 
 
@@ -134,9 +137,9 @@ def truth(entry: dict, item: dict, folder: Path, pc_token: str) -> dict:
         folder.mkdir(parents=True, exist_ok=True)
         _write(folder / "B04.tif", red, red_header, red_header["dtype"], red_header["nodata"])
         _write(folder / "B08.tif", nir, nir_header, nir_header["dtype"], nir_header["nodata"])
-        _write(folder / "ndvi_raw.tif", ndvi(nir, red, invalid), red_header, "float32", float("nan"))
+        _write(folder / "ndvi_raw.tif", ndvi(nir, red, invalid), red_header, "float32", float("nan"), keep_decode=False)
         _write(folder / "ndvi_minus1000.tif", ndvi(nir.astype("int64") - 1000, red.astype("int64") - 1000, invalid),
-               red_header, "float32", float("nan"))
+               red_header, "float32", float("nan"), keep_decode=False)
         correct = "ndvi_minus1000" if meta["offset"] == -1000 else "ndvi_raw"
         wrong = "ndvi_raw" if correct == "ndvi_minus1000" else "ndvi_minus1000"
         return {"state": "determined", **meta, "window": [position, position, SIZE, SIZE], "valid": valid,
@@ -146,12 +149,14 @@ def truth(entry: dict, item: dict, folder: Path, pc_token: str) -> dict:
     return {"state": "undetermined", **meta, "reason": "no window with enough jointly valid pixels"}
 
 
-def main(scenes: Path, work: Path, out: Path) -> None:
+def main(scenes: Path, work: Path, out: Path, only_sets: set[str] | None = None) -> None:
     manifest_bytes = (scenes / "manifest.json").read_bytes()
     manifest = json.loads(manifest_bytes)
     pc_token = json.loads(_get(PC_TOKEN))["token"]  # public anonymous token: used in memory only, never written
     rows = []
     for entry in manifest["picks"]:
+        if only_sets and entry["set"] not in only_sets:
+            continue
         item_path = scenes / entry["item_file"]
         base = {"id": entry["id"], "set": entry["set"], "year": entry["year"], "tile": entry["tile"],
                 "baseline": entry.get("s2:processing_baseline"), "item_file": entry["item_file"]}
@@ -171,4 +176,5 @@ def main(scenes: Path, work: Path, out: Path) -> None:
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve(), Path(sys.argv[3]).resolve())
+    main(Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve(), Path(sys.argv[3]).resolve(),
+         set(sys.argv[4].split(",")) if len(sys.argv) > 4 else None)
