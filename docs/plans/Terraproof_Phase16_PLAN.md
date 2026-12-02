@@ -145,7 +145,26 @@ Bands keep their served header (including a missing `nodata` tag) and georeferen
 
 ### Scenes
 
-(not collected yet)
+**Draw rule, written 2026-12-02 before any search:**
+- **Seed:** `20261202` (`seed.json`, SHA-256 `b0075957…8b9f`).
+- **Candidates:** 390 MGRS tiles (`candidates.json`, SHA-256 `8cac7337…5823`).
+  - They come from the Phase 15 grid (420 tiles, which already omits the `SENTINEL2_CHECKS` tiles, the S2d/S2d2 tiles and the Phase 15 Set A tiles).
+  - Every tile in the Phase 15 manifest is then removed.
+- **Procedure:**
+  1. Create `rng = random.Random(seed)` once.
+  2. Visit the slots in this fixed order:
+     - Planetary Computer `sentinel-2-l2a`: 2022, 2023, 2024 and 2025, 6 each, baseline ≥ 04.00;
+     - Planetary Computer: 2019 ×3, 2020 ×3, 2021 ×2, baseline < 04.00;
+     - Earth Search `sentinel-2-c1-l2a`: 2023 ×3, 2024 ×3, 2025 ×2, baseline ≥ 04.00.
+  3. For each year, shuffle the candidates not yet used by any earlier pick (`rng.shuffle`).
+  4. Search each tile in turn: that calendar year, `eo:cloud_cover` ≤ 30, all pages.
+  5. A tile is eligible when it has an Item with:
+     - the tile code matching;
+     - a parseable baseline on the right side of 04.00;
+     - assets for B04 and B08;
+     - `s2:nodata_pixel_percentage` ≤ 50, when the property is present.
+  6. Pick `rng.choice(sorted eligible IDs)`. Each tile is used at most once across all sets.
+- **Saved per pick:** the Item JSON as served by the API's Item endpoint, with its SHA-256.
 
 ## 9. Out of scope
 
