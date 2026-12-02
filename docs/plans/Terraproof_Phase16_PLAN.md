@@ -184,6 +184,20 @@ Bands keep their served header (including a missing `nodata` tag) and georeferen
   - The truth script must therefore confirm that the XML is a Level-2A product metadata document.
   - It may read the offset as 0 only from such a document with no `BOA_ADD_OFFSET`. Anything else is `undetermined`.
 
+### Scripts (committed before the run)
+
+- **`tests/phase16_truth.py`:**
+  - Reads `BOA_ADD_OFFSET` for B04/B08 from the Item's product metadata XML.
+  - Checks that the document is `Level-2A_User_Product` and that its `PRODUCT_URI` matches the Item's.
+  - Writes the 512 × 512 band windows as served, plus `ndvi_raw.tif` and `ndvi_minus1000.tif` (float32, `nodata = NaN`).
+- **`tests/phase16_run.py`:**
+  - Refuses to run unless the product is a clean `3c48817` and `terraproof` imports from it.
+  - Checks both deliverables with and without `--stac-item` before reading the truth label.
+  - Scores against §6.
+- **Checked before committing, on nothing from the frozen set:**
+  - **The XML parser** was tried on three Items from tile 36RUV, which is excluded from the draw: Planetary Computer 05.10 gave −1000, Planetary Computer 02.12 gave 0, and Earth Search c1 05.10 (`product_metadata.xml`) gave −1000.
+  - **Both scripts** ran end to end on the synthetic probe scene.
+
 ## 9. Out of scope
 
 - The `nodata=0` tag missing from Planetary Computer files ([microsoft/PlanetaryComputer#513](https://github.com/microsoft/PlanetaryComputer/issues/513)). The scenes keep their served header, so the result covers both header states; this phase makes no separate claim about it.
