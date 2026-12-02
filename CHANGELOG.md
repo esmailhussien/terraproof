@@ -9,6 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.15.0] — 2026-12-02
+
+Phase 17: the NDVI check no longer certifies NDVI computed on raw Landsat Collection 2 Level-2 DN when given the scene's STAC Item.
+
+- **Measured (Phase 17):** `rs.index_formula` with `--stac-item` on 40 real Planetary Computer `landsat-c2-l2` T1 scenes drawn by seed (20 Landsat 8, 20 Landsat 9). Each scene had a correct NDVI (scale/offset from USGS's own MTL) and one on raw DN.
+  - Answered all 40: 0 raw-DN NDVIs passed and 0 correct ones failed. Every failure named its cause.
+  - Without `--stac-item`, all 40 raw-DN NDVIs still pass. This limit is documented in [Sentinel-2 checks](docs/SENTINEL2_CHECKS.md).
+- **Landsat Collection 2 Level-2 in `rs.index_formula`:**
+  - **Recognising the Item:** from metadata only, i.e. `collection == "landsat-c2-l2"` or a USGS Level-2 product ID.
+  - **Default assets:** roles map to the Item's assets by default (`nir` → `nir08`, `swir1` → `swir16`, `swir2` → `swir22`, …). `--band-asset` overrides them.
+  - **Decode:** each surface-reflectance band is decoded with its own `raster:bands` scale/offset. Before, the thermal and QA assets made the Item `not-run`.
+  - **Messages:** a raw-DN failure on a non-Sentinel-2 Item names the missing scale/offset instead of a Sentinel-2 "BOA offset". Sentinel-2 messages are unchanged.
+
 ## [0.14.0] — 2026-12-02
 
 Phases 13–16: Sentinel-2 data checks and lint rules, measured on real public code and data, plus a measured answer to the Earth Search v1 offset question. The NDVI check no longer certifies NDVI computed on Planetary Computer DN that still carry the offset.
