@@ -167,6 +167,24 @@ A selector agent gathers the scenes. It never runs Terraproof and does not read 
   - `LC08_L2SR_080098_20231001_02_T1` is a surface-reflectance-only product.
   - `LC09_L2SP_226237_20230704_02_T1` is an ascending-pass row near 75° N.
 
+### Scripts (committed before the run)
+
+- **`tests/phase17_truth.py`:**
+  - Reads REFLECTANCE_MULT/ADD for bands 4 and 5 from the Item's USGS `mtl.json`.
+  - Checks that the MTL product ID, without its processing date, matches the Item.
+  - Writes the 512 × 512 band windows as served, plus `ndvi_correct.tif` and `ndvi_raw.tif` (float32, `nodata = NaN`, no inherited scale/offset).
+- **`tests/phase17_run.py`:**
+  - Refuses to run unless the product is a clean `d8e39ec` and `terraproof` imports from it.
+  - Checks both deliverables with and without `--stac-item` (never `--band-asset`) before reading the truth label.
+  - Scores against §6, per platform.
+- **Checked before committing, on nothing from the frozen set:**
+  - **End to end on the probe scene `LC08_L2SP_176039_20240326_02_T1`:**
+    - **MTL:** read 2.75e-05 / −0.2, and the product ID matched.
+    - **Window:** the centre window had 262 144 valid pixels.
+    - **Headers:** the bands keep uint16 / nodata 0 / 1·0; the NDVI files are float32 / NaN / 1·0.
+    - **Product:** `pass` for correct and `fail` (diagnosed) for raw with the Item; `fail`/`pass` without it.
+  - **The parser** refuses a mismatched product ID and an unexpected offset.
+
 ## 9. Out of scope
 
 - Unmasked fill (DN 0 decoded to −0.2): a separate mistake, reported in GIS.SE 501051. This phase makes no claim about it.
