@@ -185,7 +185,32 @@ A selector agent gathers the scenes. It never runs Terraproof and does not read 
     - **Product:** `pass` for correct and `fail` (diagnosed) for raw with the Item; `fail`/`pass` without it.
   - **The parser** refuses a mismatched product ID and an unexpected offset.
 
+### Run (2026-12-02, once): the measuring tool failed
+
+**Setup:** scripts `4ca5df0`, product `d8e39ec`, manifest `d4f6683f…0fbf`. Evidence in `D:\AgentLayer-evidence\phase17\`:
+- `p17-result.json` (SHA-256 `358bd0a4…79c8`);
+- `p17-truth.json` (`f9d806a8…9892`);
+- `p17-run.log`.
+
+**Truth:** 1 of 40 determined; **39 undetermined**, all from network reads in the truth script.
+- **32 scenes:** HTTP 429 "Too Many Requests" from Planetary Computer's signing API. The script signs three hrefs per scene with no retry or pause, and the limit was reached after the eighth scene.
+- **7 scenes:** HTTP 404 "BlobNotFound" on `mtl.json`.
+  - Checked afterwards for `LC08_L2SP_022049_20211224_02_T1`: the Item's `mtl.json` blob does not exist, while its `mtl.xml`, `mtl.txt`, `red` and `nir08` do. The live Item links the same missing file.
+  - So for some Items, Planetary Computer serves no `mtl.json`.
+
+**The one determined scene** (`LC08_L2SP_126036_20221017_02_T1`): with `--stac-item`, the correct NDVI got `pass` and the raw-DN NDVI `fail` (diagnosed). Without the Item: `fail` / `pass`.
+
+**Bars:** not scorable. One determined scene measures nothing, so no outcome is drawn from this run.
+
+**Correction (§6 allows one, of the measuring tool only, with the product unchanged, recorded before the re-check):**
+1. Sign with one anonymous collection token (`/api/sas/v1/token/landsateuwest/landsat-c2`) instead of one call per href. Retry 429 and 5xx with backoff.
+2. Read the USGS MTL from `mtl.json`. When that blob is missing, fall back to `mtl.xml`, the same USGS file in XML, with the same fields and the same product-ID check.
+
+Nothing else changes: the product, scenes, run script and bars stay as they are. The re-check covers all 40 scenes once and is recorded below, with this failed run kept above.
+
 ## 9. Out of scope
 
 - Unmasked fill (DN 0 decoded to −0.2): a separate mistake, reported in GIS.SE 501051. This phase makes no claim about it.
 - The MODIS `scale_factor = 10000` convention, zonal statistics over nodata, PROJ ballpark transforms. They are candidates found in the same search, recorded for later.
+
+**Correction tested before the re-check, on the probe scene only (outside the drawn set):** token signing worked end to end. `mtl.xml` gives the same 2.75e-05 / -0.2 and product ID as `mtl.json`, and the fallback reads `mtl.xml` when `mtl.json` returns 404.

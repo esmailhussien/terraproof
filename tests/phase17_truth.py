@@ -22,15 +22,18 @@ from __future__ import annotations
 import hashlib
 import json
 import sys
-import urllib.parse
+import time
+import urllib.error
 import urllib.request
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import numpy as np
 import rasterio
 from rasterio.windows import Window
 
-SIGN = "https://planetarycomputer.microsoft.com/api/sas/v1/sign?href="
+TOKEN = "https://planetarycomputer.microsoft.com/api/sas/v1/token/landsateuwest/landsat-c2"
+RETRY_CODES = {429, 500, 502, 503, 504}
 SIZE = 512
 MIN_VALID = 50_000
 EXPECTED = (2.75e-05, -0.2)
@@ -38,14 +41,43 @@ GDAL_ENV = {"GDAL_DISABLE_READDIR_ON_OPEN": "EMPTY_DIR", "GDAL_HTTP_MAX_RETRY": 
 
 
 def _get(url: str) -> bytes:
-    request = urllib.request.Request(url, headers={"User-Agent": "terraproof-phase17"})
-    with urllib.request.urlopen(request, timeout=120) as response:
-        return response.read()
+    """GET with retries on rate limits and server errors (correction after the first run, plan §8)."""
+    for attempt in range(6):
+        request = urllib.request.Request(url, headers={"User-Agent": "terraproof-phase17"})
+        try:
+            with urllib.request.urlopen(request, timeout=120) as response:
+                return response.read()
+        except urllib.error.HTTPError as error:
+            if error.code not in RETRY_CODES or attempt == 5:
+                raise
+            time.sleep(min(60, 5 * 2 ** attempt))
+    raise RuntimeError("unreachable")
 
 
-def _sign(href: str) -> str:
-    """Planetary Computer's public anonymous signing; the signed URL is used in memory only, never written."""
-    return json.loads(_get(SIGN + urllib.parse.quote(href, safe="")))["href"]
+def _make_sign() -> callable:
+    """One public anonymous collection token, used in memory only and never written (plan §8 correction)."""
+    token = json.loads(_get(TOKEN))["token"]
+    return lambda href: f"{href}?{token}"
+
+
+def _xml_mtl(data: bytes) -> dict:
+    """The USGS MTL in XML, as the same {section: {field: text}} mapping the JSON MTL gives."""
+    root = ET.fromstring(data)
+    if root.tag.rsplit("}", 1)[-1] != "LANDSAT_METADATA_FILE":
+        return {}
+    return {"LANDSAT_METADATA_FILE": {section.tag.rsplit("}", 1)[-1]: {field.tag.rsplit("}", 1)[-1]: (field.text or "").strip()
+                                                                       for field in section}
+                                      for section in root}}
+
+
+def _read_mtl(assets: dict, sign, get) -> tuple[dict, str]:
+    """`mtl.json`; when its blob is missing (HTTP 404), the same USGS MTL from `mtl.xml`."""
+    try:
+        return json.loads(get(sign(assets["mtl.json"]["href"]))), "mtl.json"
+    except urllib.error.HTTPError as error:
+        if error.code != 404 or "mtl.xml" not in assets:
+            raise
+    return _xml_mtl(get(sign(assets["mtl.xml"]["href"]))), "mtl.xml"
 
 
 def decode_from_mtl(mtl: dict, item_id: str) -> dict:
@@ -100,11 +132,12 @@ def _write(path: Path, array: np.ndarray, header: dict, dtype: str, nodata, keep
             dst.scales, dst.offsets = (header["scale"],), (header["offset"],)
 
 
-def truth(item: dict, folder: Path, sign=_sign, get=_get) -> dict:
+def truth(item: dict, folder: Path, sign, get=_get) -> dict:
     assets = item["assets"]
     if not all(key in assets for key in ("red", "nir08", "mtl.json")):
         return {"state": "undetermined", "reason": "Item lacks red, nir08 or mtl.json"}
-    meta = decode_from_mtl(json.loads(get(sign(assets["mtl.json"]["href"]))), item["id"])
+    mtl, mtl_source = _read_mtl(assets, sign, get)
+    meta = {**decode_from_mtl(mtl, item["id"]), "mtl_source": mtl_source}
     if "mult" not in meta:
         return {"state": "undetermined", **meta}
     red_href, nir_href = sign(assets["red"]["href"]), sign(assets["nir08"]["href"])
@@ -138,6 +171,7 @@ def truth(item: dict, folder: Path, sign=_sign, get=_get) -> dict:
 def main(scenes: Path, work: Path, out: Path) -> None:
     manifest_bytes = (scenes / "manifest.json").read_bytes()
     manifest = json.loads(manifest_bytes)
+    sign = _make_sign()
     rows = []
     for entry in manifest["picks"]:
         item_path = scenes / entry["item_file"]
@@ -148,7 +182,7 @@ def main(scenes: Path, work: Path, out: Path) -> None:
             continue
         item = json.loads(item_path.read_text(encoding="utf-8"))
         try:
-            row = truth(item, work / entry["id"])
+            row = truth(item, work / entry["id"], sign)
         except Exception as error:  # a network failure leaves the scene undetermined, never guessed
             row = {"state": "undetermined", "reason": f"read failed: {type(error).__name__}: {str(error)[:200]}"}
         rows.append({**base, **row})
