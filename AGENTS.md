@@ -28,3 +28,15 @@ These guidelines apply to AI coding agents modifying or extending the Terraproof
 15. **Concrete Reasons for Dependencies**: Hard dependencies (`requires`) and recommendations (`recommended`) must have explicit, documented rationales.
 16. **Deterministic Execution**: The router must produce the identical skill composition and ordering for identical inputs across all runs.
 17. **Regression Testing for Routing**: Any modification to scoring, classification, or registry metadata must pass the entire `npm run test:router` suite with 100% scenario accuracy.
+
+---
+
+## Choosing and Measuring Work
+
+These rules decide what gets built. They keep measurement honest and point it at problems people actually have.
+
+18. **Documented Problem First**: Build a check or rule only for a problem with evidence that real people hit it. Evidence means an open issue in a library or catalogue, a mailing-list or forum report, or an error found in more than one real project in a measured corpus. Record the evidence in the plan before any code.
+19. **Use Written Before Building**: The plan states who has the problem, the one command or call they will run, and the one answer they will get back. If the answer cannot be stated in a sentence, the scope is too broad.
+20. **Smallest Thing That Solves It**: Build the narrowest check that answers that question. Do not widen it to neighbouring patterns until a measurement shows they matter.
+21. **One Registered Measurement, Then Ship Its Truth**: Measure once, on real material nobody tuned against, with bars registered before collection. If a bar is missed, ship with a narrower scope and its measured limits written down; do not start open-ended fix-and-remeasure rounds. A further round needs a new documented problem, not the same one.
+22. **Every Phase Ends in Something Usable**: Each phase ends with something a user can act on: a release, a documentation page with the measured table, or a ready-to-post answer to the issue that motivated it. A plan record alone does not complete a phase.

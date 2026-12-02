@@ -15,7 +15,7 @@ import pyogrio
 import pyogrio.raw
 import shapely
 
-from terraproof._common import GEOMETRY_TYPE_NAMES, InputError, crs_summary
+from terraproof._common import GEOMETRY_TYPE_NAMES, InputError, crs_summary, resolve_vector_source
 
 INDEX_SAMPLE_SIZE = 10
 CHUNK_SIZE = 50_000
@@ -84,12 +84,13 @@ def inspect_vector(
 ) -> dict:
     """Describe a vector layer: CRS, bounds, fields, geometry types, and geometry problems."""
     path = os.fspath(path)
-    layers = _list_layers(path)
-    if layer is not None and layers and layer not in layers:
+    source, source_layer = resolve_vector_source(path, layer)
+    layers = _list_layers(source)
+    if source_layer is not None and layers and source_layer not in layers:
         raise InputError(f"layer {layer!r} not found in {path}; available layers: {', '.join(layers)}")
 
     try:
-        info = pyogrio.read_info(path, layer=layer)
+        info = pyogrio.read_info(source, layer=source_layer)
     except Exception as exc:
         if path.lower().endswith(".parquet") and "parquet" in str(exc).lower():
             raise InputError(
@@ -117,8 +118,8 @@ def inspect_vector(
 
     while True:
         meta, _fids, geoms, field_data = pyogrio.raw.read(
-            path,
-            layer=layer,
+            source,
+            layer=source_layer,
             skip_features=offset,
             max_features=step,
         )

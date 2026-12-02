@@ -6,7 +6,8 @@ import hashlib
 import math
 import os
 import sys
-from pathlib import Path
+import zipfile
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 import numpy as np
@@ -151,6 +152,64 @@ def web_mercator_distortion(crs_dict: dict | None, bounds: list[float] | None) -
         "linear_error_pct": round(float((scale - 1.0) * 100.0), 2),
         "area_error_pct": round(float((scale * scale - 1.0) * 100.0), 2),
     }
+
+
+ZIP_VECTOR_SUFFIXES = frozenset({".shp", ".gpkg", ".geojson", ".fgb", ".parquet"})
+
+
+def resolve_vector_source(path: str | os.PathLike, layer: str | None = None) -> tuple[str, str | None]:
+    """Return ``(gdal_path, layer)`` for a local vector file or a ``.zip`` vector archive.
+
+    Non-zip paths pass through unchanged. For ``.zip`` archives (such as zipped Census
+    shapefiles, flat or nested in a subfolder), resolves the archive member via GDAL's
+    ``/vsizip/`` virtual filesystem while keeping callers free to report and hash the
+    original ``.zip`` path on disk.
+    """
+    raw = os.fspath(path)
+    if not raw.lower().endswith(".zip"):
+        return raw, layer
+    archive_path = Path(raw).resolve()
+    if not archive_path.is_file():
+        raise InputError(f"file not found: {raw}")
+    try:
+        with zipfile.ZipFile(archive_path) as archive:
+            names = archive.namelist()
+    except (OSError, zipfile.BadZipFile) as exc:
+        raise InputError(f"cannot read zip archive {raw}: {exc}") from exc
+
+    entries: list[str] = []
+    for name in names:
+        if not name or name.endswith("/"):
+            continue
+        posix = PurePosixPath(name.replace("\\", "/"))
+        if posix.is_absolute() or ".." in posix.parts:
+            raise InputError(f"unsafe member path {name!r} in zip archive: {raw}")
+        if any(part == "__MACOSX" or part.startswith("._") for part in posix.parts):
+            continue
+        if posix.suffix.lower() in ZIP_VECTOR_SUFFIXES:
+            entries.append(posix.as_posix())
+    entries.sort()
+    if not entries:
+        raise InputError(f"no supported vector dataset found inside zip archive: {raw}")
+
+    base = f"/vsizip/{archive_path.as_posix()}"
+    if len(entries) == 1:
+        return f"{base}/{entries[0]}", layer
+
+    if layer is not None:
+        matches = [entry for entry in entries if PurePosixPath(entry).stem == layer]
+        if len(matches) == 1:
+            matched = matches[0]
+            sub_layer = None if PurePosixPath(matched).suffix.lower() == ".shp" else layer
+            return f"{base}/{matched}", sub_layer
+
+    if all("/" not in entry and PurePosixPath(entry).suffix.lower() == ".shp" for entry in entries):
+        return base, layer
+
+    listed = ", ".join(entries[:10])
+    raise InputError(
+        f"zip archive {raw} contains multiple vector datasets ({listed}); specify layer"
+    )
 
 
 def jsonable(value: Any) -> Any:

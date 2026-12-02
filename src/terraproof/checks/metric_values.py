@@ -18,11 +18,13 @@ from __future__ import annotations
 import math
 
 import numpy as np
+import pyogrio
 import pyogrio.raw
 from pyproj import CRS, Geod, Transformer
 import shapely
 from shapely.ops import transform as shapely_transform
 
+from terraproof._common import resolve_vector_source
 from terraproof.checks.base import FAIL, NOT_RUN, PASS, result
 
 CHECK_ID = "geometry.metric_values"
@@ -34,8 +36,9 @@ BUFFER_RTOL = 0.02   # buffer: polygonal arcs and projection scale stay well ins
 BUFFER_MIN_FRACTION = 0.95
 
 
-def _read(path: str):
-    meta, _fids, geometry, fields = pyogrio.raw.read(path)
+def _read(path: str, layer: str | None = None):
+    source, source_layer = resolve_vector_source(path, layer)
+    meta, _fids, geometry, fields = pyogrio.raw.read(source, layer=source_layer)
     geoms = shapely.from_wkb(geometry)
     crs = CRS.from_user_input(meta["crs"]) if meta.get("crs") else None
     return crs, geoms, dict(zip(meta["fields"], fields))
@@ -75,7 +78,7 @@ def check_metric_values(output: dict, quantity: str | None, metric_property: str
     if output.get("kind") != "vector" or (buffer_source is not None and buffer_source.get("kind") != "vector"):
         return [result(CHECK_ID, NOT_RUN, "Metric values are checked on vector datasets.", **evidence)]
     try:
-        crs, geoms, fields = _read(output["path"])
+        crs, geoms, fields = _read(output["path"], output.get("layer"))
         if crs is None:
             return [result(CHECK_ID, NOT_RUN, "The output declares no CRS.", **evidence)]
         if quantity == "buffer":
@@ -107,7 +110,7 @@ def check_metric_values(output: dict, quantity: str | None, metric_property: str
             mismatched += error > RTOL
         evidence.update(compared_features=compared, mismatched_features=mismatched,
                         worst_relative_error=round(worst, 6), tolerance={"rtol": RTOL})
-    except (OSError, ValueError, KeyError, TypeError) as error:
+    except (OSError, ValueError, KeyError, TypeError, pyogrio.errors.DataSourceError, pyogrio.errors.DataLayerError) as error:
         return [result(CHECK_ID, NOT_RUN, f"Cannot read the vector output ({type(error).__name__}).", **evidence)]
     if not compared:
         return [result(CHECK_ID, NOT_RUN, "No feature has a finite value and a measurable geometry.", **evidence)]
@@ -121,7 +124,7 @@ def check_metric_values(output: dict, quantity: str | None, metric_property: str
 def _buffer(crs, geoms, source: dict, distance: float, evidence: dict) -> list:
     if not (isinstance(distance, (int, float)) and math.isfinite(distance) and distance > 0):
         return [result(CHECK_ID, NOT_RUN, "buffer_distance_m must be a positive number of metres.", **evidence)]
-    source_crs, source_geoms, _ = _read(source["path"])
+    source_crs, source_geoms, _ = _read(source["path"], source.get("layer"))
     if source_crs is None:
         return [result(CHECK_ID, NOT_RUN, "The buffer source declares no CRS.", **evidence)]
     output_union = shapely.union_all([g for g in geoms if g is not None and not g.is_empty])

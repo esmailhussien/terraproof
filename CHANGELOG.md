@@ -9,6 +9,71 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.14.0] — 2026-12-02
+
+Phases 13–16: Sentinel-2 data checks and lint rules, measured on real public code and data, plus a measured answer to the Earth Search v1 offset question. The NDVI check no longer certifies NDVI computed on Planetary Computer DN that still carry the offset.
+
+- **Measured (Phase 16):** `rs.index_formula` with `--stac-item` on 40 real scenes drawn by seed. Each scene had a correct NDVI (offset from ESA's own metadata) and one with the opposite offset mistake.
+  - Answered all 40: 0 wrong NDVIs passed and 0 correct ones failed.
+  - Planetary Computer: 24 of 24 at baseline ≥ 04.00 and 8 of 8 before. Every failure named its cause.
+  - Earth Search c1: 8 of 8.
+  - Without `--stac-item`, all 24 raw-DN NDVIs on Planetary Computer ≥ 04.00 still pass. This limit is documented in [Sentinel-2 checks](docs/SENTINEL2_CHECKS.md).
+
+- **Measured (Phase 13c):** the data checks on 45 sealed cases from real public Sentinel-2 Items. No wrong output passed, and every family caught ≥ 80 % of its wrong cases and accepted ≥ 80 % of its correct ones.
+- **Measured (Phase 13d):** `TP006`/`TP007` on 80 fresh public projects that name their catalogue.
+  - Precision: 4 of 5 decided flags were real (80 %).
+  - Recall: 3 of the 16 consequential errors the reviewer found (19 %).
+  - So the rules ship as narrow, high-precision rules, with no recall claim.
+- **Measured (Phase 15):** on Earth Search v1 Items users reported, the processing baseline, not `earthsearch:boa_offset_applied`, predicted whether the offset is in the pixels.
+  - Baseline 05.xx: offset removed in 24 of 24, even with the flag `false`.
+  - Baseline 04.00: offset present.
+  - The offset check never passed a wrong decode and answered for 15 of 24 offset-removed scenes.
+  - See [Earth Search v1 offset state](docs/SENTINEL2_OFFSET_STATE.md).
+- **Working method:** `AGENTS.md` rules 18–22. Work starts from a documented problem and gets one registered measurement, then ships its truth.
+
+### Sentinel-2 data checks and high-precision lint rules
+
+- **STAC-driven Sentinel-2 reflectance verification (`rs.scale_applied_once`).** Added `--stac-item`
+  and `--stac-asset` (matching `stac_item` / `stac_asset` in MCP `run_checks`, contracts, and
+  `terraproof.toml`) so reflectance calibration resolves scale, baseline-04.00 / catalog BOA offset
+  (`earthsearch:boa_offset_applied`, `s2:processing_baseline`, STAC 1.0 `raster:bands` and STAC 1.1
+  `bands`, `collection`), and DN `0` nodata strictly from real metadata — never from acquisition
+  dates. For real Earth Search v1 items carrying `earthsearch:boa_offset_applied: true` alongside a
+  stale `raster:bands.offset: -0.1` (baseline `>= 04.00`), the documented `boa_offset_applied: true`
+  flag is authoritative (expected offset `0.0`); valid non-zero DN pixels are inspected strictly to
+  confirm removal (`>= 1%` `< 500`, never to invert on bright desert scenes) and record
+  `dn_below_500_fraction`, `dn_below_1000_fraction`, and `dn_median` in `evidence`. Missing or
+  genuinely conflicting metadata returns `not-run` (never `pass`). Sentinel-2 DN `0` pixels must
+  remain nodata in delivered outputs even when the raw GeoTIFF header omits `nodata=0`.
+- **STAC-driven Sentinel-2 spectral index verification (`rs.index_formula`).**
+  - **Decode:** with `--stac-item`, integer Sentinel-2 L2A DN sources whose GeoTIFF header declares scale `1` / offset `0` are decoded with the same STAC resolver as `rs.scale_applied_once`, never from dates. Float sources are taken as delivered.
+  - **Assets:** roles map to the Item's assets by default (`red` → `B04`/`red`, `nir` → `B08`/`nir`, …). `--band-asset ROLE=ASSET` (`band_assets` in MCP, contracts and `terraproof.toml`) picks another asset.
+  - **No guessing:** an unresolvable Item or asset gives `not-run`.
+  - **Diagnosis:** a `fail` that matches the index on raw DN, or on DN − 1000 for a scene without the offset, says so (`matches_raw_dn_index` / `matches_offset_subtracted_index`).
+  - **Without `--stac-item`:** sources with header 1/0 record `source_decode_verified: false`, and the message no longer says "calibrated".
+  - **Other check:** `rs.scale_applied_once` is no longer emitted when `--stac-item` comes only with an index request.
+- **Cross-catalog baseline consistency (`rs.baseline_consistency`).** Respects
+  `earthsearch:boa_offset_applied` and flags conflicting baseline/offset metadata as `not-run`.
+- **SCL class mask verification (`rs.cloud_mask_applied`).** `--qa-kind s2-scl` now supports
+  declared `--qa-keep-code` lists with `--qa-source` (ignoring Sentinel-2 source DN `0` gaps) in a
+  bounded full-grid scan, reporting per-class counts (`unmasked_by_code`, `over_masked_by_code`)
+  with ESA SCL class names when rejected classes survive or valid classes are wrongly masked.
+- **High-precision Sentinel-2 static lint rules (`TP006`, `TP007`).** `TP006` flags Sentinel-2
+  baseline-04.00 BOA offset mismatches only when the catalog is explicitly identified.
+  - Earth Search v1 `sentinel-2-l2a`: a double offset from subtracting it, from metadata offsets, or from `stackstac`'s default rescale. Silent for fixed pre-2022-01-25 searches.
+  - Planetary Computer post-04.00: an omitted offset in scaling or in normalized indices on raw DN.
+  - Silent when ambiguous.
+  - Earth Search v1 Items whose `boa_offset_applied` is `false` or missing are decided from the pixels (`not-run` when the pixels cannot tell).
+  - One unparseable file no longer aborts `lint`. It is listed in `files_skipped`. `TP007` flags `mean`/`sum` on Sentinel-2 reflectance bands read in the same file or
+  notebook without DN `0` / nodata masking.
+- **`TP003` moved to opt-in (`--include-rule TP003`).** Removed `TP003` (`set_crs(..., allow_override=True)`)
+  from the default lint rule set after Phase 13 found 4/4 flags in real public code were intentional
+  CRS label repairs (0% precision); even when opted in, deliberate repairs (followed by `to_crs()`
+  or accompanied by bounds/±180 checks) are suppressed.
+- **Jupyter notebook (`.ipynb`) linting and held-out fetch skip.** `terraproof lint` scans `.ipynb`
+  code cells in order with `cell N, line M` locations and records unparseable cells in `cells_skipped`.
+  Documented in [`docs/SENTINEL2_CHECKS.md`](docs/SENTINEL2_CHECKS.md).
+
 ## [0.13.0] — 2026-11-30
 
 Phase 11 and 12: project files, scientific workflows, bathymetry and new opt-in screens, measured on sealed real data.
@@ -20,6 +85,8 @@ Phase 11 and 12: project files, scientific workflows, bathymetry and new opt-in 
 - **No agent run** was measured for this release; Phase 11's agent trials did not meet their value bar.
 
 Details are in [the Phase 12 plan](docs/plans/Terraproof_Phase12_PLAN.md).
+
+Released 2026-11-30: tag `v0.13.0` on merge `6b0ee91`; PyPI wheel `f287f0f1…`, sdist `e3a7272a…`; npm shasum `e25b6dd3…`.
 
 ### Fixes from the sealed Phase 12 measurement
 

@@ -12,6 +12,7 @@ relation between two files and says what it measured.
 from __future__ import annotations
 
 import math
+from pathlib import Path
 
 import numpy as np
 import rasterio
@@ -33,6 +34,13 @@ ATOL = 1e-6
 # The check passes when at least this share of samples agrees with the declared formula.
 MIN_MATCH_FRACTION = 0.99
 
+# When earthsearch:boa_offset_applied=true (the documented Earth Search v1 flag indicating the BOA
+# offset was already removed from stored pixels, even when raster:bands still carries a stale -0.1
+# offset), expected decode offset is always 0.0. Valid non-zero DNs are inspected strictly to
+# confirm removal (never to invert to -0.1 on bright desert scenes): >= 1% of valid DNs < 500
+# confirms that the +1000 pedestal is absent.
+DN_BELOW_500_CONFIRM_FRACTION = 0.01
+
 # Sentinel-2 L2A: (DN - 1000) / 10000, i.e. DN * 0.0001 with offset -0.1.
 # Landsat 8/9 Collection 2 Level-2 surface reflectance: DN * 0.0000275 - 0.2.
 # A declared unit change after decoding, as an additive constant.
@@ -46,6 +54,20 @@ ENCODINGS = {
 # Sentinel-2 Scene Classification Layer classes that must not survive a cloud/shadow mask:
 # 3 cloud shadow, 8 cloud medium probability, 9 cloud high probability, 10 thin cirrus.
 SCL_CLOUD_CLASSES = (3, 8, 9, 10)
+SCL_CLASS_NAMES = {
+    0: "no_data",
+    1: "saturated_defective",
+    2: "dark_area_pixels",
+    3: "cloud_shadows",
+    4: "vegetation",
+    5: "not_vegetated",
+    6: "water",
+    7: "unclassified",
+    8: "cloud_medium_probability",
+    9: "cloud_high_probability",
+    10: "thin_cirrus",
+    11: "snow_ice",
+}
 
 # Landsat 8/9 QA_PIXEL bits 1-4: dilated cloud, cirrus, cloud, cloud shadow.
 LANDSAT_QA_MASK = 0b11110
@@ -87,16 +109,26 @@ def _grid_problems(reference: dict, other: dict) -> list[str]:
     return problems
 
 
-def _raw_window(path: str) -> tuple[np.ndarray, np.ndarray]:
+def _raw_window(
+    path: str,
+    *,
+    extra_nodata: float | None = None,
+    extra_nodata_int_only: bool = False,
+) -> tuple[np.ndarray, np.ndarray]:
     """Return (values, valid) for a fixed-stride sample of band 1, with no scale/offset applied."""
     with rasterio.open(path) as src:
         if src.crs is None:
             raise ValueError(f"no CRS: {path}")
+        raw_dtype = np.dtype(src.dtypes[0])
         data = src.read(1, masked=True, out_shape=src.shape, resampling=rasterio.enums.Resampling.nearest)
     rows = np.arange(0, data.shape[0], STRIDE)
     cols = np.arange(0, data.shape[1], STRIDE)
     sample = data[np.ix_(rows, cols)]
-    return np.ma.getdata(sample).astype(np.float64), ~np.ma.getmaskarray(sample)
+    values = np.ma.getdata(sample).astype(np.float64)
+    valid = ~np.ma.getmaskarray(sample)
+    if extra_nodata is not None and (not extra_nodata_int_only or raw_dtype.kind in "iu"):
+        valid = valid & (values != extra_nodata)
+    return values, valid
 
 
 def _match_fraction(observed: np.ndarray, expected: np.ndarray) -> float:
@@ -109,35 +141,512 @@ def _match_fraction(observed: np.ndarray, expected: np.ndarray) -> float:
     return float(np.count_nonzero(within) / observed.size)
 
 
+def _finite_number(value) -> float | None:
+    if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
+        return float(value)
+    return None
+
+
+def _parse_s2_baseline(stated) -> tuple[tuple[int, int] | None, str | None]:
+    if stated is None:
+        return None, None
+    text = str(stated).strip()
+    if not text:
+        return None, f"unreadable s2:processing_baseline {stated!r}"
+    major_s, _, minor_s = text.partition(".")
+    try:
+        return (int(major_s), int(minor_s or 0)), None
+    except ValueError:
+        return None, f"unreadable s2:processing_baseline {stated!r}"
+
+
+def _is_sentinel2_stac(stac_item: dict, encoding: str | None) -> bool:
+    collection = (stac_item.get("collection") or "").lower()
+    item_id = (stac_item.get("id") or "").lower()
+    return (
+        encoding == "s2-l2a"
+        or stac_item.get("s2_processing_baseline") is not None
+        or stac_item.get("earthsearch_boa_offset_applied") is not None
+        or bool(stac_item.get("earthsearch_properties"))
+        or "sentinel-2" in collection
+        or item_id.startswith(("s2a_", "s2b_", "s2c_"))
+    )
+
+
+def _is_earthsearch_v1_s2_l2a(stac_item: dict) -> bool:
+    """Identify an Earth Search v1 `sentinel-2-l2a` Item from its `self`/`collection` link
+    or `earthsearch:*` properties (never from date). Explicitly excludes `sentinel-2-c1-l2a`."""
+    collection = (stac_item.get("collection") or "").strip().lower()
+    if collection == "sentinel-2-c1-l2a":
+        return False
+    link_hrefs = [
+        str(link.get("href") or "").lower()
+        for link in (stac_item.get("links") or [])
+        if isinstance(link, dict) and link.get("rel") in ("self", "collection")
+    ]
+    if any("earth-search.aws.element84.com/v1" in href and "/collections/sentinel-2-c1-l2a" in href for href in link_hrefs):
+        return False
+    if any("earth-search.aws.element84.com/v1" in href and "/collections/sentinel-2-l2a" in href for href in link_hrefs):
+        return True
+    has_es_v1_link = any("earth-search.aws.element84.com/v1" in href for href in link_hrefs)
+    has_es_props = bool(stac_item.get("earthsearch_properties")) or (
+        stac_item.get("earthsearch_boa_offset_applied") is not None
+    )
+    return collection == "sentinel-2-l2a" and (has_es_v1_link or has_es_props)
+
+
+def _inspect_s2_dn_pixels(
+    reference_input: dict | None,
+    *,
+    extra_nodata: float | None = None,
+) -> dict:
+    """Compute bounded-memory DN summary statistics on valid non-zero integer pixels of band 1.
+
+    Used strictly as confirmatory evidence (never to invert an explicit STAC offset flag, because
+    bright scenes like desert naturally have no low-DN pixels even after the +1000 offset is
+    removed). Records valid count, counts/fractions below 500 and below 1000, exact median, and
+    whether >= DN_BELOW_500_CONFIRM_FRACTION (1%) of valid DNs are < 500.
+    """
+    if not reference_input or reference_input.get("kind") != "raster" or not reference_input.get("path"):
+        return {}
+    try:
+        valid_count = 0
+        below_500_count = 0
+        below_1000_count = 0
+        hist = np.zeros(65536, dtype=np.int64)
+        use_hist = True
+        fallback_chunks: list[np.ndarray] = []
+        with rasterio.open(reference_input["path"]) as src:
+            raw_dtype = np.dtype(src.dtypes[0])
+            if raw_dtype.kind not in "iu":
+                return {}
+            for row in range(0, src.height, 256):
+                for col in range(0, src.width, 256):
+                    window = rasterio.windows.Window(col, row, min(256, src.width - col), min(256, src.height - row))
+                    raw = src.read(1, window=window, masked=True)
+                    raw_arr = np.ma.getdata(raw)
+                    valid = ~np.ma.getmaskarray(raw) & np.isfinite(raw_arr) & (raw_arr != 0)
+                    if extra_nodata is not None and extra_nodata != 0.0:
+                        valid = valid & (raw_arr != extra_nodata)
+                    if not np.any(valid):
+                        continue
+                    vals = raw_arr[valid]
+                    valid_count += int(vals.size)
+                    below_500_count += int(np.count_nonzero(vals < 500))
+                    below_1000_count += int(np.count_nonzero(vals < 1000))
+                    if use_hist:
+                        vmin = int(vals.min())
+                        vmax = int(vals.max())
+                        if 0 <= vmin and vmax < 65536:
+                            hist += np.bincount(vals.astype(np.int64), minlength=65536)
+                        else:
+                            use_hist = False
+                            fallback_chunks.append(vals.astype(np.float64))
+                    else:
+                        fallback_chunks.append(vals.astype(np.float64))
+    except (OSError, ValueError, rasterio.errors.RasterioError):
+        return {}
+
+    if valid_count == 0:
+        return {
+            "dn_valid_count": 0,
+            "dn_below_500_count": 0,
+            "dn_below_500_fraction": None,
+            "dn_below_1000_count": 0,
+            "dn_below_1000_fraction": None,
+            "dn_median": None,
+            "pixel_confirmed_offset_removed": False,
+        }
+
+    if use_hist:
+        cumsum = np.cumsum(hist)
+        if valid_count % 2 == 1:
+            dn_median = float(np.searchsorted(cumsum, valid_count // 2 + 1))
+        else:
+            lo = int(np.searchsorted(cumsum, valid_count // 2))
+            hi = int(np.searchsorted(cumsum, valid_count // 2 + 1))
+            dn_median = 0.5 * (lo + hi)
+    else:
+        # Combine any earlier histogram entries with out-of-range chunks for an exact median.
+        parts = list(fallback_chunks)
+        nonzero_idx = np.flatnonzero(hist)
+        if nonzero_idx.size:
+            parts.append(np.repeat(nonzero_idx.astype(np.float64), hist[nonzero_idx]))
+        dn_median = float(np.median(np.concatenate(parts)))
+
+    below_500_fraction = below_500_count / valid_count
+    below_1000_fraction = below_1000_count / valid_count
+    return {
+        "dn_valid_count": valid_count,
+        "dn_below_500_count": below_500_count,
+        "dn_below_500_fraction": below_500_fraction,
+        "dn_below_1000_count": below_1000_count,
+        "dn_below_1000_fraction": below_1000_fraction,
+        "dn_median": dn_median,
+        "pixel_confirmed_offset_removed": below_500_fraction >= DN_BELOW_500_CONFIRM_FRACTION,
+    }
+
+
+def _resolve_stac_calibration(
+    stac_item: dict,
+    stac_asset: str | None,
+    reference_input: dict | None,
+    encoding: str | None,
+    declared_scale: float | None,
+    declared_offset: float | None,
+) -> tuple[dict | None, str | None, dict]:
+    """Resolve (scale, offset, source_nodata) strictly from real STAC metadata.
+
+    Uses only explicit STAC fields: `s2:processing_baseline`, `earthsearch:boa_offset_applied`,
+    asset `raster:bands` / STAC 1.1 `bands`, and `collection`. Acquisition dates are never used.
+    Returns `(resolved, error_message, stac_evidence)`. Any missing or conflicting metadata yields
+    `resolved=None` so the check reports `not-run` rather than guessing or passing.
+    """
+    if stac_item.get("kind") != "stac":
+        return None, f"stac_item must be a local STAC Item JSON file, got {stac_item.get('kind')!r}.", {
+            "stac_item": stac_item.get("path"),
+        }
+
+    collection = stac_item.get("collection")
+    baseline_raw = stac_item.get("s2_processing_baseline")
+    boa_applied = stac_item.get("earthsearch_boa_offset_applied")
+    assets = stac_item.get("assets") or {}
+    is_s2 = _is_sentinel2_stac(stac_item, encoding)
+
+    meta = {
+        "stac_item": stac_item.get("path"),
+        "stac_item_id": stac_item.get("id"),
+        "stac_collection": collection,
+        "stac_asset": stac_asset,
+        "s2_processing_baseline": baseline_raw,
+        "earthsearch_boa_offset_applied": boa_applied,
+    }
+
+    if boa_applied is not None and not isinstance(boa_applied, bool):
+        return None, f"STAC property earthsearch:boa_offset_applied must be boolean, got {boa_applied!r}.", meta
+
+    baseline_ver, baseline_err = _parse_s2_baseline(baseline_raw)
+    if baseline_err:
+        return None, f"Cannot resolve calibration from STAC Item: {baseline_err}.", meta
+    baseline_post04 = None if baseline_ver is None else (baseline_ver >= (4, 0))
+
+    # Extract asset band scale/offset/nodata from explicit stac_asset, href filename match, or consistent reflectance assets.
+    chosen_asset = stac_asset
+    asset_bands: list[dict] = []
+    if chosen_asset is not None:
+        if chosen_asset not in assets:
+            return None, f"STAC Item {stac_item.get('path')} has no asset {chosen_asset!r}.", meta
+        asset_bands = assets[chosen_asset].get("bands") or []
+    else:
+        if reference_input and reference_input.get("path"):
+            ref_name = Path(reference_input["path"]).name.lower()
+            href_matches = [
+                key for key, asset in assets.items()
+                if isinstance(asset.get("href"), str)
+                and Path(asset["href"].split("?", 1)[0]).name.lower() == ref_name
+            ]
+            if len(href_matches) == 1:
+                chosen_asset = href_matches[0]
+                asset_bands = assets[chosen_asset].get("bands") or []
+        if chosen_asset is None:
+            # Pool reflectance bands (scale != 1) across assets when unambiguous.
+            for asset in assets.values():
+                for b in asset.get("bands") or []:
+                    sc = _finite_number(b.get("scale"))
+                    if sc is not None and sc != 1.0:
+                        asset_bands.append(b)
+    meta["stac_asset"] = chosen_asset
+
+    scales = {round(sc, 12) for b in asset_bands if (sc := _finite_number(b.get("scale"))) is not None and sc != 1.0}
+    offsets = {round(of, 9) for b in asset_bands if (of := _finite_number(b.get("offset"))) is not None}
+    nodatas = {nd for b in asset_bands if (nd := _finite_number(b.get("nodata"))) is not None}
+
+    if len(scales) > 1:
+        return None, (
+            f"STAC Item assets disagree on band scale ({sorted(scales)}); declare stac_asset to select one band."
+        ), meta
+    if len(offsets) > 1:
+        return None, (
+            f"STAC Item assets disagree on band offset ({sorted(offsets)}); declare stac_asset to select one band."
+        ), meta
+    if len(nodatas) > 1:
+        return None, (
+            f"STAC Item assets disagree on band nodata ({sorted(nodatas)}); declare stac_asset to select one band."
+        ), meta
+
+    asset_scale = next(iter(scales), None)
+    asset_offset = next(iter(offsets), None)
+    asset_nodata = next(iter(nodatas), None)
+    meta["stac_asset_scale"] = asset_scale
+    meta["stac_asset_offset"] = asset_offset
+    meta["stac_asset_nodata"] = asset_nodata
+
+    # Check whether the raw DN file itself carries non-identity GDAL scale/offset that disagrees with STAC.
+    ref_band = ((reference_input or {}).get("bands") or [{}])[0]
+    ref_scale = _finite_number(ref_band.get("scale"))
+    ref_offset = _finite_number(ref_band.get("offset"))
+    if ref_scale == 1.0:
+        ref_scale = None
+    if ref_offset == 0.0:
+        ref_offset = None
+
+    # 1. Resolve scale.
+    stac_scale = asset_scale if asset_scale is not None else (0.0001 if is_s2 else None)
+    if stac_scale is None and declared_scale is None:
+        return None, (
+            "STAC Item declares no raster:bands scale and is not identified as Sentinel-2 L2A; "
+            "declare decode_scale or stac_asset."
+        ), meta
+    if declared_scale is not None and stac_scale is not None and not math.isclose(declared_scale, stac_scale, rel_tol=1e-9, abs_tol=1e-12):
+        return None, (
+            f"Conflicting calibration metadata: declared decode_scale ({declared_scale:g}) contradicts "
+            f"STAC scale ({stac_scale:g})."
+        ), meta
+    resolved_scale = declared_scale if declared_scale is not None else stac_scale
+    if ref_scale is not None and not math.isclose(ref_scale, resolved_scale, rel_tol=1e-9, abs_tol=1e-12):
+        return None, (
+            f"Conflicting calibration metadata: input raster band scale ({ref_scale:g}) contradicts "
+            f"STAC scale ({resolved_scale:g})."
+        ), meta
+
+    # 2. Resolve offset strictly from explicit metadata (NEVER from datetime).
+    # For Sentinel-2 rasters, also record DN distribution stats (below 500, below 1000, median) as
+    # confirmatory evidence; pixels NEVER invert earthsearch:boa_offset_applied=true (bright scenes
+    # like desert naturally have no low DNs even when the offset was removed).
+    pixel_ev = _inspect_s2_dn_pixels(reference_input, extra_nodata=asset_nodata) if is_s2 else {}
+    if pixel_ev:
+        meta.update(pixel_ev)
+
+    stac_offset: float | None = None
+    offset_reason: str | None = None
+    is_es_v1_l2a = _is_earthsearch_v1_s2_l2a(stac_item)
+    if is_es_v1_l2a:
+        meta["earthsearch_v1_s2_l2a"] = True
+
+    if boa_applied is True:
+        if asset_offset is not None and math.isclose(asset_offset, -0.1, abs_tol=1e-9):
+            if baseline_post04 is False:
+                return None, (
+                    f"Conflicting Sentinel-2 offset metadata: s2:processing_baseline={baseline_raw} (< 04.00) "
+                    f"contradicts earthsearch:boa_offset_applied=true with asset raster:bands offset {asset_offset:g}."
+                ), meta
+            # Real Earth Search v1 sentinel-2-l2a items carry earthsearch:boa_offset_applied=true
+            # alongside a stale raster:bands offset=-0.1. The boa_offset_applied flag is authoritative
+            # (expected decode offset = 0.0); pixels only confirm removal (>= 1% valid DNs < 500),
+            # never invert it.
+            stac_offset = 0.0
+            if pixel_ev.get("pixel_confirmed_offset_removed"):
+                offset_reason = (
+                    f"earthsearch:boa_offset_applied=true (expected offset 0; stale raster:bands offset -0.1 "
+                    f"superseded; confirmed by pixels: {pixel_ev['dn_below_500_count']}/{pixel_ev['dn_valid_count']} "
+                    f"({pixel_ev['dn_below_500_fraction']:.2%}) valid DNs < 500, median {pixel_ev['dn_median']:g})"
+                )
+            else:
+                offset_reason = (
+                    "earthsearch:boa_offset_applied=true (expected offset 0; stale raster:bands offset -0.1 "
+                    "superseded by documented Earth Search v1 flag)"
+                )
+        elif asset_offset is not None and not math.isclose(asset_offset, 0.0, abs_tol=1e-9):
+            return None, (
+                f"Conflicting Sentinel-2 offset metadata: earthsearch:boa_offset_applied is true "
+                f"but asset raster:bands declares offset {asset_offset:g}."
+            ), meta
+        else:
+            stac_offset = 0.0
+            if pixel_ev.get("pixel_confirmed_offset_removed"):
+                offset_reason = (
+                    f"earthsearch:boa_offset_applied=true (expected offset 0; confirmed by pixels: "
+                    f"{pixel_ev['dn_below_500_count']}/{pixel_ev['dn_valid_count']} "
+                    f"({pixel_ev['dn_below_500_fraction']:.2%}) valid DNs < 500, median {pixel_ev['dn_median']:g})"
+                )
+            else:
+                offset_reason = "earthsearch:boa_offset_applied=true (BOA offset already applied to stored pixels)"
+    elif is_es_v1_l2a and baseline_post04 is True:
+        # Earth Search v1 sentinel-2-l2a Items with baseline >= 04.00 and earthsearch:boa_offset_applied
+        # false or missing frequently still serve pixels with the +1000 BOA offset already removed
+        # (even when raster:bands declares offset -0.1). Trust pixels only when they confirm removal
+        # (>= 1% valid DN < 500); otherwise return not-run (never pass, never fail assuming -0.1).
+        if asset_offset is not None and not (
+            math.isclose(asset_offset, -0.1, abs_tol=1e-9) or math.isclose(asset_offset, 0.0, abs_tol=1e-9)
+        ):
+            return None, (
+                f"Conflicting Sentinel-2 offset metadata: Earth Search v1 sentinel-2-l2a item declares "
+                f"unexpected asset raster:bands offset {asset_offset:g}."
+            ), meta
+        if pixel_ev.get("pixel_confirmed_offset_removed"):
+            stac_offset = 0.0
+            meta["boa_flag_overridden_by_pixels"] = True
+            flag_label = "false" if boa_applied is False else "missing"
+            offset_reason = (
+                f"earthsearch v1 sentinel-2-l2a: earthsearch:boa_offset_applied={flag_label} overridden by "
+                f"pixels ({pixel_ev['dn_below_500_count']}/{pixel_ev['dn_valid_count']} "
+                f"({pixel_ev['dn_below_500_fraction']:.2%}) valid DNs < 500, median {pixel_ev['dn_median']:g}; "
+                "expected offset 0)"
+            )
+        else:
+            meta["boa_flag_overridden_by_pixels"] = False
+            flag_label = "false" if boa_applied is False else "missing"
+            return None, (
+                f"Unreliable Sentinel-2 offset metadata: Earth Search v1 sentinel-2-l2a item (baseline "
+                f"{baseline_raw}) has earthsearch:boa_offset_applied={flag_label}, where stored pixels "
+                "often already have the +1000 BOA offset removed despite raster:bands offset -0.1, and "
+                "the reference DN pixels do not confirm removal (< 1% valid DNs < 500); offset cannot be decided."
+            ), meta
+    elif boa_applied is False:
+        if baseline_post04 is True:
+            if asset_offset is not None and not math.isclose(asset_offset, -0.1, abs_tol=1e-9):
+                return None, (
+                    f"Conflicting Sentinel-2 offset metadata: s2:processing_baseline={baseline_raw} (>= 04.00) with "
+                    f"earthsearch:boa_offset_applied=false implies offset -0.1, but asset raster:bands declares {asset_offset:g}."
+                ), meta
+            stac_offset = -0.1
+            offset_reason = f"s2:processing_baseline={baseline_raw} (>= 04.00) with earthsearch:boa_offset_applied=false"
+        elif baseline_post04 is False:
+            if asset_offset is not None and not math.isclose(asset_offset, 0.0, abs_tol=1e-9):
+                return None, (
+                    f"Conflicting Sentinel-2 offset metadata: s2:processing_baseline={baseline_raw} (< 04.00) "
+                    f"implies offset 0, but asset raster:bands declares {asset_offset:g}."
+                ), meta
+            stac_offset = 0.0
+            offset_reason = f"s2:processing_baseline={baseline_raw} (< 04.00) with earthsearch:boa_offset_applied=false"
+        elif asset_offset is not None:
+            stac_offset = asset_offset
+            offset_reason = f"asset raster:bands offset {asset_offset:g}"
+        else:
+            return None, (
+                "Missing Sentinel-2 offset metadata: earthsearch:boa_offset_applied is false, but neither "
+                "s2:processing_baseline nor asset raster:bands offset is declared (acquisition dates are never used)."
+            ), meta
+    else:
+        # earthsearch:boa_offset_applied not present (e.g. Planetary Computer, ESA CDSE, or generic STAC).
+        if baseline_post04 is True:
+            if asset_offset is not None and not math.isclose(asset_offset, -0.1, abs_tol=1e-9):
+                return None, (
+                    f"Conflicting Sentinel-2 offset metadata: s2:processing_baseline={baseline_raw} (>= 04.00) implies "
+                    f"offset -0.1, but asset raster:bands declares {asset_offset:g} without earthsearch:boa_offset_applied=true."
+                ), meta
+            stac_offset = -0.1
+            offset_reason = f"s2:processing_baseline={baseline_raw} (>= 04.00)"
+        elif baseline_post04 is False:
+            if asset_offset is not None and not math.isclose(asset_offset, 0.0, abs_tol=1e-9):
+                return None, (
+                    f"Conflicting Sentinel-2 offset metadata: s2:processing_baseline={baseline_raw} (< 04.00) implies "
+                    f"offset 0, but asset raster:bands declares {asset_offset:g}."
+                ), meta
+            stac_offset = 0.0
+            offset_reason = f"s2:processing_baseline={baseline_raw} (< 04.00)"
+        elif asset_offset is not None:
+            stac_offset = asset_offset
+            offset_reason = f"asset raster:bands offset {asset_offset:g}"
+        else:
+            return None, (
+                "Missing Sentinel-2 offset metadata: STAC Item states none of s2:processing_baseline, "
+                "earthsearch:boa_offset_applied, or asset raster:bands offset (acquisition dates are never used)."
+            ), meta
+
+    if declared_offset is not None and not math.isclose(declared_offset, stac_offset, abs_tol=1e-9):
+        return None, (
+            f"Conflicting Sentinel-2 offset metadata: declared decode_offset ({declared_offset:g}) contradicts "
+            f"STAC-resolved offset ({stac_offset:g} from {offset_reason})."
+        ), meta
+    resolved_offset = declared_offset if declared_offset is not None else stac_offset
+    if ref_offset is not None and not math.isclose(ref_offset, resolved_offset, abs_tol=1e-9):
+        return None, (
+            f"Conflicting calibration metadata: input raster band offset ({ref_offset:g}) contradicts "
+            f"STAC-resolved offset ({resolved_offset:g})."
+        ), meta
+
+    # 3. Resolve source nodata value (Sentinel-2 DN 0 is always NO_DATA by product specification).
+    if asset_nodata is not None:
+        extra_nodata: float | None = asset_nodata
+        extra_nodata_int_only = False
+    elif is_s2:
+        extra_nodata = 0.0
+        extra_nodata_int_only = True
+    else:
+        extra_nodata = None
+        extra_nodata_int_only = False
+
+    meta["offset_resolution"] = offset_reason
+    meta["source_nodata_value"] = extra_nodata
+    resolved = {
+        "scale": resolved_scale,
+        "offset": resolved_offset,
+        "scale_source": f"STAC Item ({offset_reason})",
+        "extra_nodata": extra_nodata,
+        "extra_nodata_int_only": extra_nodata_int_only,
+        "is_sentinel2": is_s2,
+    }
+    return resolved, None, meta
+
+
 def check_scale_applied_once(
     output: dict,
-    reference_input: dict,
+    reference_input: dict | None,
     encoding: str | None = None,
     scale: float | None = None,
     offset: float | None = None,
     full_scan: bool = False,
     unit_conversion: str | None = None,
+    *,
+    stac_item: dict | None = None,
+    stac_asset: str | None = None,
 ) -> list:
     """Compare output pixels with `reference_input` DN through one declared calibration.
 
     The expected value is DN * scale + offset, plus a declared `unit_conversion` (for example
-    kelvin-to-celsius). `scale`/`offset` come from the input's own raster metadata unless the
-    caller declares them (for example from a STAC item) or `encoding` names a product whose
-    calibration is documented (s2-l2a, landsat-c2-l2). The output is compared against that
-    formula once, against the raw DN (decoding not applied), and against the formula applied twice.
+    kelvin-to-celsius). `scale`/`offset` come from a local STAC Item (`stac_item` / `stac_asset`),
+    the input's own raster metadata, caller-declared `decode_scale`/`decode_offset`, or `encoding`
+    (s2-l2a, landsat-c2-l2). The output is compared against that formula once, against the raw DN
+    (decoding not applied), against the formula applied twice, and (for Sentinel-2) against missing
+    or doubly applied baseline-04.00 offsets (-0.1).
 
     The Sentinel-2 L2A offset is not a property of the product alone: ESA's DNs carry -0.1 only
-    from processing baseline 04.00, and some distributions (Earth Search sentinel-2-l2a) already
-    applied it. So `s2-l2a` uses a declared `offset` when given; without one, an output matching
-    either 0 or -0.1 is not-run, naming the offset to declare, and only an output matching neither
-    fails (Phase 8 P4 found the preset certifying a doubly offset decode).
+    from processing baseline 04.00, and some distributions (Earth Search v1 sentinel-2-l2a) already
+    applied it (`earthsearch:boa_offset_applied: true`). Supply `stac_item` so Terraproof resolves
+    scale, offset, and DN 0 nodata strictly from real STAC metadata (never from acquisition date),
+    or declare `decode_offset` explicitly. Conflicting or missing metadata yields `not-run`.
     """
+    if stac_item is not None:
+        resolved, error, stac_meta = _resolve_stac_calibration(
+            stac_item, stac_asset, reference_input, encoding, scale, offset
+        )
+        if error is not None or resolved is None:
+            return [result(
+                "rs.scale_applied_once",
+                NOT_RUN,
+                error or "Cannot resolve calibration from STAC Item.",
+                output=output.get("path"),
+                reference_input=reference_input.get("path") if reference_input else None,
+                encoding=encoding,
+                **stac_meta,
+            )]
+        return _scale_applied_once(
+            output,
+            reference_input,
+            None,
+            resolved["scale"],
+            resolved["offset"],
+            full_scan,
+            unit_conversion,
+            scale_source_override=resolved["scale_source"],
+            extra_nodata=resolved["extra_nodata"],
+            extra_nodata_int_only=resolved["extra_nodata_int_only"],
+            extra_evidence=stac_meta,
+            is_sentinel2=resolved["is_sentinel2"],
+        )
+
     if encoding == "s2-l2a":
         scale = ENCODINGS[encoding]["scale"] if scale is None else scale
         if offset is not None:
-            return _scale_applied_once(output, reference_input, None, scale, offset, full_scan, unit_conversion)
-        trials = {candidate: _scale_applied_once(output, reference_input, None, scale, candidate, full_scan,
-                                                 unit_conversion) for candidate in (-0.1, 0.0)}
+            return _scale_applied_once(
+                output, reference_input, None, scale, offset, full_scan, unit_conversion,
+                extra_nodata=0.0, extra_nodata_int_only=True, is_sentinel2=True,
+            )
+        trials = {candidate: _scale_applied_once(
+            output, reference_input, None, scale, candidate, full_scan, unit_conversion,
+            extra_nodata=0.0, extra_nodata_int_only=True, is_sentinel2=True,
+        ) for candidate in (-0.1, 0.0)}
         matched = [candidate for candidate, found in trials.items() if any(r.status == PASS for r in found)]
         if not matched:
             return [result("rs.scale_applied_once", r.status, r.message, encoding=encoding,
@@ -146,19 +655,39 @@ def check_scale_applied_once(
         return [result("rs.scale_applied_once", NOT_RUN,
                        f"The output matches the s2-l2a decode with offset {matched[0]:g}, but the preset cannot tell "
                        "which offset is right: ESA's DNs carry -0.1 only from processing baseline 04.00, and some "
-                       "distributions (Earth Search sentinel-2-l2a) already applied it. Declare decode_offset.",
+                       "distributions (Earth Search sentinel-2-l2a) already applied it. Declare decode_offset or supply stac_item.",
                        encoding=encoding, matched_offset=matched[0], missing_bindings=["decode_offset"], **evidence)]
     return _scale_applied_once(output, reference_input, encoding, scale, offset, full_scan, unit_conversion)
 
 
-def _scale_applied_once(output, reference_input, encoding, scale, offset, full_scan, unit_conversion) -> list:
+def _scale_applied_once(
+    output,
+    reference_input,
+    encoding,
+    scale,
+    offset,
+    full_scan,
+    unit_conversion,
+    *,
+    scale_source_override: str | None = None,
+    extra_nodata: float | None = None,
+    extra_nodata_int_only: bool = False,
+    extra_evidence: dict | None = None,
+    is_sentinel2: bool = False,
+) -> list:
     if unit_conversion is not None and unit_conversion not in UNIT_CONVERSIONS:
         return [result("rs.scale_applied_once", NOT_RUN, f"Unknown unit_conversion '{unit_conversion}'. Known: "
-                       f"{', '.join(UNIT_CONVERSIONS)}.", output=output["path"], unit_conversion=unit_conversion)]
+                       f"{', '.join(UNIT_CONVERSIONS)}.", output=output["path"], unit_conversion=unit_conversion,
+                       **(extra_evidence or {}))]
     add = UNIT_CONVERSIONS.get(unit_conversion, 0.0)
     if full_scan:
         from terraproof.checks.processing_full import calibration
-        return calibration(output, reference_input, encoding, scale, offset, add=add, unit_conversion=unit_conversion)
+        return calibration(
+            output, reference_input, encoding, scale, offset, add=add, unit_conversion=unit_conversion,
+            scale_source=scale_source_override, extra_nodata=extra_nodata,
+            extra_nodata_int_only=extra_nodata_int_only, extra_evidence=extra_evidence,
+            is_sentinel2=is_sentinel2,
+        )
     if reference_input is None:
         return [
             result(
@@ -168,6 +697,7 @@ def _scale_applied_once(output, reference_input, encoding, scale, offset, full_s
                 f"{output['path']} could not be compared with the input.",
                 output=output["path"],
                 reference_input=None,
+                **(extra_evidence or {}),
             )
         ]
 
@@ -180,6 +710,7 @@ def _scale_applied_once(output, reference_input, encoding, scale, offset, full_s
                 f"is a {reference_input.get('kind')} dataset.",
                 output=output["path"],
                 reference_input=reference_input.get("path"),
+                **(extra_evidence or {}),
             )
         ]
 
@@ -192,6 +723,7 @@ def _scale_applied_once(output, reference_input, encoding, scale, offset, full_s
                 output=output["path"],
                 reference_input=reference_input["path"],
                 encoding=encoding,
+                **(extra_evidence or {}),
             )
         ]
 
@@ -206,18 +738,19 @@ def _scale_applied_once(output, reference_input, encoding, scale, offset, full_s
                 output=output["path"],
                 reference_input=reference_input["path"],
                 problems=grid_problems,
+                **(extra_evidence or {}),
             )
         ]
 
     if encoding is not None:
         scale, offset = ENCODINGS[encoding]["scale"], ENCODINGS[encoding]["offset"]
-        scale_source = f"encoding '{encoding}'"
+        scale_source = scale_source_override or f"encoding '{encoding}'"
     else:
         band = (reference_input.get("bands") or [{}])[0]
         declared = scale is not None or offset is not None
         scale = band.get("scale") if scale is None else scale
         offset = band.get("offset") if offset is None else offset
-        scale_source = "declared calibration" if declared else "input raster metadata"
+        scale_source = scale_source_override or ("declared calibration" if declared else "input raster metadata")
 
     if not all(isinstance(v, (int, float)) and math.isfinite(v) for v in (scale, offset)):
         return [
@@ -231,25 +764,37 @@ def _scale_applied_once(output, reference_input, encoding, scale, offset, full_s
                 scale=scale,
                 offset=offset,
                 scale_source=scale_source,
+                **(extra_evidence or {}),
             )
         ]
 
     try:
-        dn, dn_valid = _raw_window(reference_input["path"])
+        dn, dn_valid = _raw_window(
+            reference_input["path"], extra_nodata=extra_nodata, extra_nodata_int_only=extra_nodata_int_only
+        )
         out, out_valid = _raw_window(output["path"])
         # Nodata preservation is exhaustive (including pixels off the numeric stride).
         # Read bounded windows; extra output masks from QA are deliberately allowed.
         lost_nodata = 0
+        lost_dn_zero = 0
         with rasterio.open(reference_input["path"]) as src, rasterio.open(output["path"]) as dst:
             if src.shape != dst.shape or dn.shape != out.shape:
                 raise ValueError("input and output shapes differ")
+            raw_dtype = np.dtype(src.dtypes[0])
+            apply_extra = extra_nodata is not None and (not extra_nodata_int_only or raw_dtype.kind in "iu")
             for row in range(0, src.height, 256):
                 for col in range(0, src.width, 256):
                     window = rasterio.windows.Window(col, row, min(256, src.width - col), min(256, src.height - row))
                     raw = src.read(1, window=window, masked=True)
                     decoded = dst.read(1, window=window, masked=True)
-                    source_invalid = np.ma.getmaskarray(raw) | ~np.isfinite(np.ma.getdata(raw))
+                    raw_arr = np.ma.getdata(raw)
+                    source_invalid = np.ma.getmaskarray(raw) | ~np.isfinite(raw_arr)
                     output_valid = ~np.ma.getmaskarray(decoded) & np.isfinite(np.ma.getdata(decoded))
+                    if apply_extra:
+                        extra_mask = raw_arr == extra_nodata
+                        source_invalid = source_invalid | extra_mask
+                        if extra_nodata == 0.0:
+                            lost_dn_zero += int(np.count_nonzero(extra_mask & output_valid))
                     lost_nodata += int(np.count_nonzero(source_invalid & output_valid))
     except (ValueError, rasterio.errors.RasterioIOError) as error:
         return [
@@ -259,16 +804,30 @@ def _scale_applied_once(output, reference_input, encoding, scale, offset, full_s
                 f"Cannot read stored pixel values: {error}",
                 output=output["path"],
                 reference_input=reference_input["path"],
+                **(extra_evidence or {}),
             )
         ]
 
     if lost_nodata:
-        return [result(
-            "rs.scale_applied_once", FAIL,
-            "Source nodata became valid output pixels; calibration must preserve the source mask.",
-            output=output["path"], reference_input=reference_input["path"],
-            unmasked_source_nodata_pixels=lost_nodata, mask_scope="all band-1 pixels",
-        )]
+        nodata_ev = {
+            "output": output["path"],
+            "reference_input": reference_input["path"],
+            "scale": scale,
+            "offset": offset,
+            "scale_source": scale_source,
+            "unmasked_source_nodata_pixels": lost_nodata,
+            "mask_scope": "all band-1 pixels",
+            **(extra_evidence or {}),
+        }
+        if lost_dn_zero:
+            nodata_ev["unmasked_dn_zero_pixels"] = lost_dn_zero
+            msg = (
+                f"{lost_dn_zero} Sentinel-2 DN 0 (nodata) pixel(s) became valid output pixels "
+                f"({lost_nodata} total unmasked source nodata pixels); mask DN 0 before decoding or computing statistics."
+            )
+        else:
+            msg = "Source nodata became valid output pixels; calibration must preserve the source mask."
+        return [result("rs.scale_applied_once", FAIL, msg, **nodata_ev)]
 
     keep = dn_valid & out_valid & np.isfinite(dn) & np.isfinite(out)
     sampled = int(np.count_nonzero(keep))
@@ -284,6 +843,7 @@ def _scale_applied_once(output, reference_input, encoding, scale, offset, full_s
         "tolerance": {"rtol": RTOL, "atol": ATOL},
         "min_match_fraction": MIN_MATCH_FRACTION,
         "sampled_pixels": sampled,
+        **(extra_evidence or {}),
     }
     if sampled == 0:
         return [
@@ -321,6 +881,11 @@ def _scale_applied_once(output, reference_input, encoding, scale, offset, full_s
             "expected_max": float(once.max()),
         }
     )
+    if is_sentinel2:
+        matched_extra_offset = _match_fraction(out_k, once - 0.1)
+        matched_missing_offset = _match_fraction(out_k, once + 0.1)
+        evidence["matched_extra_boa_offset_fraction"] = matched_extra_offset
+        evidence["matched_missing_boa_offset_fraction"] = matched_missing_offset
 
     if matched_once >= MIN_MATCH_FRACTION:
         return [
@@ -337,6 +902,16 @@ def _scale_applied_once(output, reference_input, encoding, scale, offset, full_s
         relation = "equals the raw input DN (calibration not applied)"
     elif matched_twice >= MIN_MATCH_FRACTION:
         relation = "equals the calibration applied twice"
+    elif is_sentinel2 and evidence.get("matched_extra_boa_offset_fraction", 0.0) >= MIN_MATCH_FRACTION:
+        relation = (
+            "is shifted by -0.1 reflectance (-1000 DN) relative to expected (baseline-04.00 BOA offset "
+            "applied twice or subtracted from pixels whose catalog already removed it)"
+        )
+    elif is_sentinel2 and evidence.get("matched_missing_boa_offset_fraction", 0.0) >= MIN_MATCH_FRACTION:
+        relation = (
+            "is shifted by +0.1 reflectance (+1000 DN) relative to expected (baseline-04.00 BOA offset "
+            "-1000 DN / -0.1 reflectance was omitted)"
+        )
     else:
         relation = (
             f"matches neither the decoded values (DN x {scale:g} + {offset:g}) nor the raw DN nor the "
@@ -379,7 +954,7 @@ def check_cloud_mask_applied(output: dict, qa_path: str | None, qa_kind: str | N
     A declared validity mask (`valid_value`) is read in full: a pixel is unmasked only where it
     holds that value.
     """
-    if full_scan or valid_value is not None:
+    if full_scan or valid_value is not None or (qa_kind == "s2-scl" and keep_codes is not None):
         from terraproof.checks.processing_full import cloud_mask
         return cloud_mask(output, qa_path, qa_kind, keep_codes, qa_source, valid_value)
     if qa_kind == "keep-codes":
@@ -661,27 +1236,61 @@ def check_temporal_scope(items: list[dict], time_range: tuple[str, str] | list |
 
 
 def _baseline_regime(item: dict) -> tuple[str | None, str]:
-    """An item's Sentinel-2 radiometric offset regime from explicit metadata only: `s2:processing_baseline`, or
-    else the offsets of its asset bands that carry a scale (reflectance). Acquisition dates are not used:
-    ESA reprocessing gives older acquisitions newer baselines."""
-    stated = item.get("s2_processing_baseline")
-    if stated is not None:
-        try:
-            major, _, minor = str(stated).strip().partition(".")
-            version = (int(major), int(minor or 0))
-        except ValueError:
-            return None, f"unreadable s2:processing_baseline {stated!r}"
-        return ("post-04.00" if version >= (4, 0) else "pre-04.00"), f"s2:processing_baseline {stated}"
+    """An item's Sentinel-2 radiometric offset regime from explicit metadata only:
+    `earthsearch:boa_offset_applied`, `s2:processing_baseline`, and the offsets of its asset
+    bands that carry a scale (reflectance). Acquisition dates are not used: ESA reprocessing
+    gives older acquisitions newer baselines. Conflicting metadata returns None (not-run)."""
+    boa_applied = item.get("earthsearch_boa_offset_applied")
+    if boa_applied is not None and not isinstance(boa_applied, bool):
+        return None, f"unreadable earthsearch:boa_offset_applied {boa_applied!r}"
     offsets = {round(float(band["offset"]), 6) for asset in (item.get("assets") or {}).values()
                for band in asset.get("bands") or []
                if isinstance(band.get("scale"), (int, float)) and band["scale"] != 1
                and isinstance(band.get("offset"), (int, float)) and math.isfinite(band["offset"])}
+    if len(offsets) > 1:
+        return "mixed", f"asset raster:bands offsets {sorted(offsets)}"
+    asset_offset = next(iter(offsets), None)
+    if boa_applied is True:
+        if asset_offset is not None and math.isclose(asset_offset, -0.1, abs_tol=1e-6):
+            stated = item.get("s2_processing_baseline")
+            if stated is not None:
+                version, err = _parse_s2_baseline(stated)
+                if err or version is None:
+                    return None, err or f"unreadable s2:processing_baseline {stated!r}"
+                if version < (4, 0):
+                    return None, (
+                        f"conflicting s2:processing_baseline {stated} (< 04.00) and "
+                        "earthsearch:boa_offset_applied=true with asset raster:bands offset -0.1"
+                    )
+            return "pre-04.00", "earthsearch:boa_offset_applied=true (stored offset 0; stale raster:bands offset -0.1)"
+        if asset_offset is not None and not math.isclose(asset_offset, 0.0, abs_tol=1e-6):
+            return None, (
+                f"conflicting earthsearch:boa_offset_applied=true and asset raster:bands offset {asset_offset:g}"
+            )
+        return "pre-04.00", "earthsearch:boa_offset_applied=true (stored offset 0)"
+    stated = item.get("s2_processing_baseline")
+    if stated is not None:
+        version, err = _parse_s2_baseline(stated)
+        if err or version is None:
+            return None, err or f"unreadable s2:processing_baseline {stated!r}"
+        regime = "post-04.00" if version >= (4, 0) else "pre-04.00"
+        if regime == "post-04.00" and _is_earthsearch_v1_s2_l2a(item):
+            flag_label = "false" if boa_applied is False else "missing"
+            return None, (
+                f"unreliable earthsearch:boa_offset_applied={flag_label} on Earth Search v1 sentinel-2-l2a "
+                f"(baseline {stated}); inspect pixels via rs.scale_applied_once"
+            )
+        expected_offset = -0.1 if regime == "post-04.00" else 0.0
+        if asset_offset is not None and not math.isclose(asset_offset, expected_offset, abs_tol=1e-6):
+            return None, (
+                f"conflicting s2:processing_baseline {stated} (expects offset {expected_offset:g}) "
+                f"and asset raster:bands offset {asset_offset:g}"
+            )
+        return regime, f"s2:processing_baseline {stated}"
     if offsets == {-0.1}:
         return "post-04.00", "asset raster:bands offset -0.1"
     if offsets == {0.0}:
         return "pre-04.00", "asset raster:bands offset 0"
-    if len(offsets) > 1:
-        return "mixed", f"asset raster:bands offsets {sorted(offsets)}"
     return None, "no s2:processing_baseline or reflectance band offset"
 
 

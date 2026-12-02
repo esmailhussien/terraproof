@@ -102,6 +102,8 @@ def run_checks(
     encoding: str | None = None,
     decode_scale: float | None = None,
     decode_offset: float | None = None,
+    stac_item: str | None = None,
+    stac_asset: str | None = None,
     unit_conversion: str | None = None,
     qa_path: str | None = None,
     qa_kind: str | None = None,
@@ -122,6 +124,7 @@ def run_checks(
     red: str | None = None,
     bands: dict[str, str] | None = None,
     band_numbers: dict[str, int] | None = None,
+    band_assets: dict[str, str] | None = None,
     stack: list[str] | None = None,
     stack_reduction: str | None = None,
     stack_weights: list[float] | None = None,
@@ -270,6 +273,7 @@ def run_checks(
         inspections = [_inspect_dataset(path) for path in paths]
         compare = _inspect_dataset(compare_to) if compare_to else None
         reference = _inspect_dataset(reference_input) if reference_input else None
+        stac_item_dataset = _inspect_dataset(stac_item) if stac_item else None
         dem_dataset = _inspect_dataset(dem) if dem else None
         nir_dataset = _inspect_dataset(nir) if nir else None
         red_dataset = _inspect_dataset(red) if red else None
@@ -300,6 +304,8 @@ def run_checks(
             inputs.append(input_record(compare_to, "compare-to", compare["kind"]))
         if reference is not None:
             inputs.append(input_record(reference_input, "reference-input", reference["kind"]))
+        if stac_item_dataset is not None:
+            inputs.append(input_record(stac_item, "stac-item", stac_item_dataset["kind"]))
         if dem_dataset is not None:
             inputs.append(input_record(dem, "dem", dem_dataset["kind"]))
         if nir_dataset is not None:
@@ -366,6 +372,8 @@ def run_checks(
             encoding=encoding,
             decode_scale=decode_scale,
             decode_offset=decode_offset,
+            stac_item=stac_item_dataset,
+            stac_asset=stac_asset,
             unit_conversion=unit_conversion,
             qa_path=qa_path,
             qa_kind=qa_kind,
@@ -383,6 +391,7 @@ def run_checks(
             raster_identity=raster_identity,
             index_formula=index_formula,
             index_bands=index_bands or None,
+            band_assets=band_assets or None,
             stack=stack_layers or None,
             stack_reduction=stack_reduction,
             stack_weights=stack_weights,
@@ -439,7 +448,7 @@ def run_checks(
         checked_paths = list(paths)
         if bathymetry_config is not None:
             checked_paths.extend([bathymetry, *(path for path, _, _ in bathymetry_files)])
-        for path in (compare_to, reference_input, dem, nir, red, *(bands or {}).values(), *(stack or []),
+        for path in (compare_to, reference_input, stac_item, dem, nir, red, *(bands or {}).values(), *(stack or []),
                      *(vertical_sources or []), *(support_sources or []), qa_source, buffer_source, qa_path,
                      categorical_source, sar_filter_source, summary_source, summary_mask,
                      aoi, *mass_paths, train_split, test_split,
@@ -474,6 +483,8 @@ def run_checks(
         "encoding": encoding,
         "decode_scale": decode_scale,
         "decode_offset": decode_offset,
+        "stac_item": stac_item,
+        "stac_asset": stac_asset,
         "unit_conversion": unit_conversion,
         "dem": dem,
         "dem_vertical_unit": dem_vertical_unit,
@@ -481,6 +492,7 @@ def run_checks(
         "raster_identity": raster_identity,
         "index_formula": index_formula,
         "index_bands": {role: [path, (band_numbers or {}).get(role)] for role, path in (bands or {}).items()} or None,
+        "band_assets": band_assets or None,
         "stack": stack or None,
         "stack_reduction": stack_reduction,
         "stack_weights": stack_weights,
