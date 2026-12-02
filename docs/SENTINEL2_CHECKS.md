@@ -168,6 +168,36 @@ Planetary Computer post-04.00 scene (stored offset `-0.1`) fails; Earth Search v
 post-04.00 items with `boa_offset_applied` `false`/missing or contradictory baseline/offset metadata
 return `not-run`.
 
+### STAC-driven spectral index check (`rs.index_formula`)
+
+Pass `--stac-item` alongside `--index-formula` and `--band` so integer Sentinel-2 L2A DN sources
+(whose GeoTIFF headers declare scale `1`, offset `0`) are decoded with the same STAC BOA-offset
+resolver as `rs.scale_applied_once` (never from acquisition dates):
+
+```bash
+python -m terraproof check out/ndvi.tif \
+    --index-formula ndvi \
+    --band red=raw/B04.tif --band nir=raw/B08.tif \
+    --stac-item raw/item.json
+```
+
+- **Role-to-asset mapping:** for Sentinel-2 Items, each index role maps automatically to its
+  standard asset key (`red` → `B04`/`red`, `green` → `B03`/`green`, `blue` → `B02`/`blue`,
+  `nir` → `B08`/`nir`, `swir1` → `B11`/`swir16`, `swir2` → `B12`/`swir22`, including `pre_*` /
+  `post_*` roles). Use repeatable `--band-asset ROLE=ASSET` (or `band_assets` in MCP, contracts, and
+  `terraproof.toml`) to select another asset (such as `nir=B8A`) or disambiguate when both keys
+  exist; unresolvable or missing assets return `not-run`.
+- **Decode rule:** the resolved STAC `(scale, offset)` is applied only to integer DN bands whose
+  GeoTIFF header has scale `1` and offset `0`. Float reflectance sources are taken as delivered
+  (`source_decode: "as-delivered"`), and integer headers that disagree with STAC return `not-run`.
+  When a `fail` matches the index recomputed on raw DN (`matches_raw_dn_index: true`) or after
+  subtracting `1000` DN on a zero-offset scene (`matches_offset_subtracted_index: true`) on `>= 99%`
+  of supported cells, the message diagnoses the BOA offset error directly.
+- **Limit without `--stac-item`:** `rs.index_formula` never guesses Sentinel-2 from filenames, pixel
+  values, or dtype. When every source header has scale `1` and offset `0` and `--stac-item` is
+  omitted, source decoding comes from file headers only (`source_decode_verified: false`) and the
+  `pass` message explicitly notes that source decoding was not verified against product metadata.
+
 ---
 
 ## 2. SCL class mask check (`rs.cloud_mask_applied`)

@@ -39,6 +39,15 @@ Phases 13–15: Sentinel-2 data checks and lint rules, measured on real public c
   `dn_below_500_fraction`, `dn_below_1000_fraction`, and `dn_median` in `evidence`. Missing or
   genuinely conflicting metadata returns `not-run` (never `pass`). Sentinel-2 DN `0` pixels must
   remain nodata in delivered outputs even when the raw GeoTIFF header omits `nodata=0`.
+- **STAC-driven Sentinel-2 spectral index verification (`rs.index_formula`).** Passing
+  `--stac-item` (and optional repeatable `--band-asset ROLE=ASSET` / `band_assets` in CLI, MCP,
+  verification contracts, and `terraproof.toml`) now decodes integer Sentinel-2 L2A DN source bands
+  whose GeoTIFF headers declare scale `1` / offset `0` using the existing `_resolve_stac_calibration`
+  resolver from `rs.scale_applied_once` (never from dates), while taking float reflectance sources as
+  delivered (`source_decode: "as-delivered"`). Index failures that match raw-DN or erroneously
+  offset-subtracted indices on `>= 99%` of supported cells diagnose the BOA offset error directly
+  (`matches_raw_dn_index` / `matches_offset_subtracted_index`). Without `--stac-item`, identity-header
+  sources record `source_decode_verified: false` and no longer report "calibrated".
 - **Cross-catalog baseline consistency (`rs.baseline_consistency`).** Respects
   `earthsearch:boa_offset_applied` and flags conflicting baseline/offset metadata as `not-run`.
 - **SCL class mask verification (`rs.cloud_mask_applied`).** `--qa-kind s2-scl` now supports

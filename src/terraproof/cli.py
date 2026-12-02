@@ -95,6 +95,8 @@ def build_parser() -> argparse.ArgumentParser:
                           help="time window the output is labelled with; checked against --stack-time")
     bindings.add_argument("--band-number", action="append", default=[], metavar="ROLE=N",
                               help="1-based band of a multi-band --band source; repeatable")
+    bindings.add_argument("--band-asset", action="append", default=[], metavar="ROLE=ASSET",
+                              help="STAC asset key inside --stac-item for an index --band role (for example nir=B8A); repeatable")
     bindings.add_argument("--nir", metavar="PATH", help="single-band NIR source; calibration comes from its scale/offset metadata")
     bindings.add_argument("--red", metavar="PATH", help="single-band red source; calibration comes from its scale/offset metadata")
     bindings.add_argument("--processing-full-scan", action="store_true",
@@ -402,6 +404,7 @@ def _binding_parameters(args: argparse.Namespace) -> dict:
     """The declared bindings, keyed as verification-contract parameters."""
     band_paths = _role_pairs(args.band, "--band")
     band_numbers = {role: int(value) for role, value in _role_pairs(args.band_number, "--band-number").items()}
+    band_assets = _role_pairs(args.band_asset, "--band-asset") or None
     support_nodata = [None if value == "file" else _float_arg(value, "--support-source-nodata")
                       for value in args.support_source_nodata] or None
     time_range = tuple(args.time_range) if args.time_range else None
@@ -425,6 +428,7 @@ def _binding_parameters(args: argparse.Namespace) -> dict:
         "raster_identity": args.raster_identity,
         "index_formula": args.index_formula,
         "index_bands": {role: [path, band_numbers.get(role)] for role, path in band_paths.items()} or None,
+        "band_assets": band_assets,
         "stack": args.stack or None,
         "stack_reduction": args.stack_reduction,
         "stack_weights": args.stack_weight or None,
@@ -502,6 +506,7 @@ def check_report(args: argparse.Namespace) -> dict:
     red = _inspect_if_exists(args.red)
     band_paths = _role_pairs(args.band, "--band")
     band_numbers = {role: int(value) for role, value in _role_pairs(args.band_number, "--band-number").items()}
+    band_assets = _role_pairs(args.band_asset, "--band-asset") or None
     index_bands = {role: dict(inspect_dataset(path), band=band_numbers.get(role)) for role, path in band_paths.items()}
     stack = [inspect_dataset(path) for path in args.stack]
     vertical_sources = [inspect_dataset(path) for path in args.vertical_source]
@@ -598,6 +603,7 @@ def check_report(args: argparse.Namespace) -> dict:
         raster_identity=args.raster_identity,
         index_formula=args.index_formula,
         index_bands=index_bands or None,
+        band_assets=band_assets,
         stack=stack or None,
         stack_reduction=args.stack_reduction,
         stack_weights=args.stack_weight or None,
