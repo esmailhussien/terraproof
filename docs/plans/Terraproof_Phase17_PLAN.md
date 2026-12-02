@@ -129,7 +129,28 @@ A selector agent gathers the scenes. It never runs Terraproof and does not read 
 
 ### Scenes
 
-(not collected yet)
+**Draw rule, written 2026-12-02 before any search:**
+- **Seed:** `2026120217` (`seed.json`, SHA-256 `97f30233…5331`).
+- **Candidates:** the 420 points of the Phase 15 grid (`candidates.json`, SHA-256 `cef5cbe9…f2bb`), as `[lon, lat]`, latitude-major. Points over the ocean return no Items.
+- **Procedure:**
+  1. Create `rng = random.Random(seed)` once.
+  2. Visit the slots in this fixed order:
+     - Landsat 8: 2021, 2022, 2023, 2024, 2025, 4 picks each;
+     - then Landsat 9: 2022, 2023, 2024, 2025, 5 picks each.
+  3. For each slot year, shuffle the points not yet used (`rng.shuffle`).
+  4. Search each point in turn on Planetary Computer `landsat-c2-l2`:
+     - Items that contain the point (`intersects`);
+     - that calendar year;
+     - `platform` equal to the slot's;
+     - `landsat:collection_category` T1;
+     - `eo:cloud_cover` ≤ 30;
+     - all pages.
+  5. An Item is eligible when all of these hold:
+     - it has the `red`, `nir08` and `mtl.json` assets;
+     - its WRS-2 path/row is not 176/039;
+     - its path/row was not already picked.
+  6. Pick `rng.choice(sorted eligible IDs)`, then mark the point and the path/row as used.
+- **Saved per pick:** the Item JSON as served by the Item endpoint, with its SHA-256.
 
 ## 9. Out of scope
 
