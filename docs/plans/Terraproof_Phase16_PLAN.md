@@ -166,6 +166,24 @@ Bands keep their served header (including a missing `nodata` tag) and georeferen
   6. Pick `rng.choice(sorted eligible IDs)`. Each tile is used at most once across all sets.
 - **Saved per pick:** the Item JSON as served by the API's Item endpoint, with its SHA-256.
 
+**Scenes frozen (2026-12-02):** `D:\AgentLayer-p16-scenes\manifest.json`, SHA-256 `611fde68…2a88`.
+- **Who drew them:** a selector agent. It never read `src/terraproof/`, never ran Terraproof and downloaded only STAC JSON. The draw ran once, with no network retries.
+- **Picks:** 40 of 40.
+  - P-post: 24, all 6 per year, baselines 04.00–05.11.
+  - P-pre: 8, baselines 02.12 (7) and 03.00 (1).
+  - C: 8, baselines 05.09–05.11.
+- **Walk:** 87 tile tries: 40 picked, 41 with no Items and 6 with none eligible. In all 6, the nodata filter removed Items.
+- **My check:**
+  - Replaying the seeded walk order against the draw log reproduces all 87 tries.
+  - Each of the 40 Items matches its hash, its collection, the year, the side of 04.00, cloud ≤ 30, nodata ≤ 50 and its B04/B08 assets.
+  - The 40 tiles are all distinct.
+- **Tile codes:**
+  - Planetary Computer `s2:mgrs_tile` is zero-padded.
+  - Earth Search c1 `grid:code` appears in both forms. Both were searched and merged by ID. This affected two walked tiles, and both returned nothing.
+- **Product metadata link:** the c1 Items link their product metadata as `product_metadata.xml`, not by the name `MTD_MSIL2A.xml`.
+  - The truth script must therefore confirm that the XML is a Level-2A product metadata document.
+  - It may read the offset as 0 only from such a document with no `BOA_ADD_OFFSET`. Anything else is `undetermined`.
+
 ## 9. Out of scope
 
 - The `nodata=0` tag missing from Planetary Computer files ([microsoft/PlanetaryComputer#513](https://github.com/microsoft/PlanetaryComputer/issues/513)). The scenes keep their served header, so the result covers both header states; this phase makes no separate claim about it.
