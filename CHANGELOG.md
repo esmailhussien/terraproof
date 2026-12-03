@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.0] — 2026-12-04
+
 Phase 18: points with latitude written as x are named as swapped when checked against an AOI. Phase 19: fill values a raster holds but does not declare as nodata are named.
 
 - **Measured (Phase 19):** `raster.nodata_declared` on windows of real files from 24 Planetary Computer collections, each declaring a non-zero fill in its own nodata tag.
