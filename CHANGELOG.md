@@ -9,7 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Phase 18: points with latitude written as x are named as swapped when checked against an AOI.
+Phase 18: points with latitude written as x are named as swapped when checked against an AOI. Phase 19: fill values a raster holds but does not declare as nodata are named.
+
+- **Measured (Phase 19):** `raster.nodata_declared` on windows of real files from 24 Planetary Computer collections, each declaring a non-zero fill in its own nodata tag.
+  - With the tag removed, 8 of 9 conventional fills fail with the value, count and mean with and without it. Before, all 9 only warned.
+  - 0 false alarms: 18 of 18 declared windows pass, and 12 of 12 fill-free windows warn.
+  - The registered bar was 90 %, and 8 of 9 missed it. The miss is NOAA OISST's -999, which sits 180 below its data, closer than the data's range. Fill values not on the list (-1, 9999, 15 and others) are not named, 9 of 9. The table is in [Opt-in screens](docs/FRONTIER_CHECKS_AND_AUDIT.md#undeclared-fill-values).
+- **Undeclared fill in `raster.nodata_declared`:** a band without nodata is now read in full. A conventional fill value lying beyond all the band's other values by at least their range fails, with `undeclared_fill` in the evidence. Conventional fills are the dtype's extremes, ±3.40282e+38, -999, -9999, -99999, -999999, -32767 and -32768. Bands that declare nodata are not read, and their verdicts are unchanged.
 
 - **Measured (Phase 18):** `crs.area_of_use` with `--aoi` on Natural Earth populated places of 40 seed-drawn countries, each against its own polygon, as delivered and with x and y exchanged.
   - 39 of 40 swapped layers fail with the swap named; before, 37 failed without naming it and 3 passed. 0 of 40 correct layers fail.

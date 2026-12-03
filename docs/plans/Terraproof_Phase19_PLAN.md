@@ -83,4 +83,48 @@ terraproof check dem.tif
 
 ## 7. Product, material and run record
 
-_Empty until each step is done._
+### Product (pinned 2026-12-03, before any download)
+
+**Commit `18251aa`** on `geova/post-0.15.0`. Only `checks/raster.py` and `tests/python/test_checks.py` change; the plan's §3.3 was narrowed in the same commit (only bands without nodata are read).
+- **Synthetic tests only:**
+  - **Fill cases:** -9999 float32, -32767 int16, -3.40282e+38 float32, 65535 uint16 and -32768 int16 fill; a band of fill only; fill in one of two bands.
+  - **Must not fire:** clean data, -999 inside the range, -9999 closer than the range, fill 0, -3000, uint8 without its maximum, and fill under an internal mask.
+- **Timing:** a full 10980 × 10980 uint16 band with fill takes 3.2 s for both passes.
+- **Full Python suite:** 2401 passed, 6 skipped, the 2 known environment tests deselected.
+
+### Material (frozen 2026-12-03)
+
+- **Built by `tests/phase19_build.py` (`f4a293c`):** 138 collections listed, 24 eligible (amended rule in §4), all 24 walked and all yielded material, 0 skipped. No eligible collection was left over for a dry file.
+- **Deliverables:** 18 fill windows (A and B) and 12 fill-free windows (C).
+- **Manifest:** `D:\AgentLayer-evidence\phase19\material\manifest.json`, SHA-256 `d562095b…8269`.
+- **Run script `tests/phase19_run.py` (`cd6db98`):** checked on a synthetic case outside the draw, built with numpy and rasterio. Product: A `pass`, B `fail` naming -9999, C `warn`. Baseline `0550716`: A `pass`, B `warn`, C `warn`.
+
+### Run (2026-12-03, once)
+
+**Setup:** product `18251aa`, baseline `0550716`, manifest `d562095b…8269`. Evidence in `D:\AgentLayer-evidence\phase19\`:
+- `p19-result.json` (SHA-256 `553f0fb9…1482`);
+- `p19-run.log` (`a8c24a7c…1491`).
+
+| Measure | Bar | Result |
+| --- | --- | --- |
+| False alarm, declared (A `fail`) | 0 | **0 of 18. Met.** |
+| False alarm, clean (C `fail`) | 0 | **0 of 12. Met.** |
+| Answer rate, conventional fill (B `fail` naming the value) | ≥ 90 % | **8 of 9 (88.9 %). Missed.** |
+| Answer rate, all fill | reported | 8 of 18 |
+| Before (`0550716`) | reported | 0 of 18 named; all 18 `warn` |
+| Time per file (CLI) | reported | 0.96 s median, 3.01 s max |
+
+**Misses (B `warn`):**
+- **Conventional:** `noaa-cdr-sea-surface-temperature-optimum-interpolation`, int16 -999. Its other cells span -819 … 769, so the fill sits 180 below them against a range of 1588. This is the rule's own limit (§3.4), read after the run.
+- **Not conventional (scope limit):**
+  - `gnatsgo-rasters` 2147483648 (float32);
+  - three `noaa-mrms-qpe-*` -1 (float64);
+  - `3dep-lidar-intensity` 9999 (uint16);
+  - `hrea` -3.4e+38;
+  - `chesapeake-lc-7` 15 (uint8);
+  - `3dep-seamless` -3.4028231e+38, the ArcGIS-style value one step from the float32 minimum;
+  - `chloris-biomass` 2147483647 (uint32).
+
+### Outcome (rule 22)
+
+A required bar was missed by one file, so the check ships with its use narrowed, with no fix and no second run (rule 21). The documented use becomes the following. When a band without nodata holds a conventional fill value at least the data's own range beyond its other values, `raster.nodata_declared` fails and names the fill. Fill near the data (NOAA OISST here), fill values off the list, and fill 0 still get only the plain warning. The table and limits are in [docs/FRONTIER_CHECKS_AND_AUDIT.md](../FRONTIER_CHECKS_AND_AUDIT.md#undeclared-fill-values) and the CHANGELOG. A wider list or a looser gap needs a new documented problem and a new plan.

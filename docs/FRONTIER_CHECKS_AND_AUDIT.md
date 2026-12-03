@@ -55,6 +55,45 @@ seed-drawn countries, each checked against its own country polygon, as delivered
 **Limit:** countries close to latitude = longitude (Egypt here: 61.9 % of its swapped places still fall inside its own
 box) can pass. Points only, geographic CRSs only; lines, polygons, projected CRSs and rasters are not claimed.
 
+### Undeclared fill values
+
+This one runs by default, not opt-in. A raster can hold fill cells (-9999, -32768, ±3.40282e+38 …) whose value was
+never declared as nodata, or whose tag was lost on a later write. Every mean or zonal statistic then counts them as data.
+
+```bash
+python -m terraproof check dem.tif
+```
+
+For each band with no nodata, `raster.nodata_declared` reads every cell. It fails when a conventional fill value lies
+beyond all the band's other values by at least their range. The message names the band, the value, its count and share,
+and the band mean with and without it (`undeclared_fill` in the evidence). Otherwise it still warns that nodata is
+missing. Bands that declare nodata are not read.
+
+**Conventional fill values:**
+- the dtype's own extremes (never unsigned 0);
+- ±3.40282e+38 and ±1.79769e+308 for floats;
+- -999, -9999, -99999, -999999, -32767 and -32768, where the dtype holds them.
+
+**Measured once (Phase 19, [plan](plans/Terraproof_Phase19_PLAN.md)):** windows of real files from 24 Planetary Computer
+collections, each declaring a non-zero fill. The fill came from the file's own nodata tag. Each window was checked as
+served, with the tag removed, and (where one exists) as a fill-free window with the tag removed.
+
+| File | Files | Now | Before |
+| --- | --- | --- | --- |
+| Fill, nodata declared | 18 | 18 `pass` | 18 `pass` |
+| Fill-free, no nodata | 12 | 12 `warn`, none `fail` | 12 `warn` |
+| Fill, tag removed, conventional value | 9 | 8 `fail` naming the value; 1 `warn` | 9 `warn` |
+| Fill, tag removed, other value | 9 | 9 `warn` | 9 `warn` |
+
+**Limits, measured:**
+- **Fill close to the data:** NOAA OISST's -999 sits 180 below its data (-819 … 769), closer than the data's own range,
+  and is not named. The registered bar was 90 % of conventional fills, and 8 of 9 is 88.9 %, so this check is shipped
+  with that limit.
+- **Fill values that are not on the list:** -1 (MRMS), 9999 (3DEP intensity), 15 (Chesapeake), 2147483648, the int32
+  maximum in a uint32 band, and -3.4e+38 / -3.4028231e+38. These are the ArcGIS-style near-minimum float values.
+- **Not detected by design:** fill 0, and fill inside the data range.
+- **Time:** 0.96 s median per file, 3.0 s at most, CLI start-up included. A full 10980 × 10980 uint16 band takes about 3 s.
+
 `inspect FILE --layer NAME` (MCP: `layer`) selects a layer of a GeoPackage; the report lists every
 layer in `layers`. Vector layers are read in chunks.
 
