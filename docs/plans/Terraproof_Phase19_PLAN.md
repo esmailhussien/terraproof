@@ -41,8 +41,9 @@ terraproof check dem.tif
 ## 4. Material, fixed before any run
 
 - **Source:** Planetary Computer STAC. Each collection's metadata is read; no product run.
-- **Eligible collections:** those whose `item_assets` declare, on a GeoTIFF data asset, a `raster:bands` nodata that is a number other than 0 and not NaN.
-- **Draw:** `rng = random.Random(2026120319)`, shuffle the sorted eligible IDs, then walk them until 30 collections have yielded material or the list ends. For each collection, `rng.choice` picks among the sorted IDs of the first search page (up to 50 Items), and the first asset (sorted key) whose Item `raster:bands` declares such a nodata is used, band 1.
+- **Eligible collections:** those whose first Item (items endpoint, `limit=1`) has a GeoTIFF data asset whose served file declares a band-1 nodata that is a number other than 0 and not NaN.
+- **Draw:** `rng = random.Random(2026120319)`, shuffle the sorted eligible IDs, then walk them until 30 collections have yielded material or the list ends. For each collection, `rng.choice` picks among the sorted IDs of the first search page (up to 50 Items), and the first asset (sorted key) whose served file declares such a nodata is used, band 1.
+- **Amended before any draw, 2026-12-03:** the registered wording took the nodata from STAC `raster:bands`. Only 6 of the 138 collections declare it in `item_assets`, and 11 counting their first Item, too few for the 30 registered. The truth is now the nodata the producer wrote in the served file itself, which is the declaration a user's tools read.
 - **Windows:** 512 × 512, or the whole raster if smaller. The positions are tried in a fixed order: centre, the four quarter points, then the four corners.
   - **Fill window:** the first window where ≥ 1 % of cells equal the declared nodata.
   - **Clean window:** the first window with no such cell and more than one distinct value.
@@ -52,7 +53,8 @@ terraproof check dem.tif
   - (C) the clean window with the nodata tag removed.
 
   A window type that cannot be found leaves its deliverables out, with the reason recorded.
-- **Truth:** by construction, from the declared nodata. The builder never imports `terraproof`.
+- **Truth:** by construction, from the nodata declared in the served file. The builder never imports `terraproof`.
+- **Dry file:** the next eligible collection after the walk, drawn with `random.Random(2026120320)`, for checking the run script only.
 - **Manifest:** collection, Item and asset IDs, declared nodata, dtype, window offsets and file SHA-256, frozen and hashed before any run.
 
 ## 5. Bars, registered now
