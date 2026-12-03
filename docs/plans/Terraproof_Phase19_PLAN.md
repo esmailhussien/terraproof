@@ -33,7 +33,7 @@ terraproof check dem.tif
 2. **Candidate fill values, fixed now, per band dtype (0 is never a candidate):**
    - the dtype's own extremes: the minimum of a signed integer type, the maximum of any integer type, and ±the float32 and float64 maxima for float types;
    - for signed integer and float types: -999, -9999, -99999, -999999, -32767 and -32768, where the dtype can hold them.
-3. **Cells read:** every cell, block by block. NaN, the declared nodata value and cells masked by an internal mask or alpha band are left out.
+3. **Cells read:** every cell of each band that declares no nodata, block by block; a band that declares nodata is not read and passes as today. NaN and cells masked by an internal mask or alpha band are left out. (Narrowed before any build or draw, 2026-12-03: the first wording also read declared bands, which the use in §2 does not need.)
 4. **Rule, fixed now:** a candidate `v` that occurs is undeclared fill when it lies outside the range `[lo, hi]` of all the other cells and is separated from it by at least that range's width: `lo − v ≥ hi − lo` below, or `v − hi ≥ hi − lo` above. A band holding only `v` counts too.
 5. **Verdict:** `fail` naming each such band and value, with `undeclared_fill` in the evidence (band, value, count, share, mean with and without).
 6. **Leave the rest alone:** no other check changes. Not claimed: fill value 0, fills that are not candidates (such as MODIS -3000), and fill inside the data range.

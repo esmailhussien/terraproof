@@ -2,7 +2,13 @@
 
 from __future__ import annotations
 
+import math
+
+import numpy as np
+import rasterio
 from pyproj import CRS
+from rasterio.enums import MaskFlags
+from rasterio.windows import Window
 
 from terraproof.checks.base import FAIL, NOT_RUN, PASS, WARN, result
 
@@ -10,16 +16,149 @@ from terraproof.checks.base import FAIL, NOT_RUN, PASS, WARN, result
 GRID_TOLERANCE = 1e-6
 SAFE_CATEGORICAL_METHODS = frozenset({"nearest", "mode"})
 
+# Conventional fill values beyond a dtype's own extremes (Phase 19 plan, fixed before measuring).
+# 0 is never a candidate: it is too often real data.
+CONVENTIONAL_FILLS = (-999, -9999, -99999, -999999, -32767, -32768)
+# Cells read per block when scanning a band for undeclared fill.
+FILL_SCAN_CELLS = 4_000_000
+
+
+def _fill_candidates(dtype: str) -> set[float]:
+    """Values a band of this dtype conventionally uses as fill: the dtype's extremes (not unsigned 0),
+    the float32/float64 maxima of either sign, and the conventional nines where the dtype holds them."""
+    kind = np.dtype(dtype)
+    if kind.kind in "iu":
+        info = np.iinfo(kind)
+        values = {info.max} | ({info.min, *CONVENTIONAL_FILLS} if kind.kind == "i" else set())
+        values = {v for v in values if info.min <= v <= info.max}
+    elif kind.kind == "f":
+        values = {*CONVENTIONAL_FILLS}
+        for big in (float(np.finfo(np.float32).max), float(np.finfo(np.float64).max)):
+            values |= {big, -big}
+        with np.errstate(over="ignore"):
+            values = {v for v in values if float(kind.type(v)) == v}
+    else:
+        return set()
+    return {float(v) for v in values if v != 0}
+
+
+def _strips(src):
+    rows = max(1, FILL_SCAN_CELLS // max(1, src.width))
+    for row in range(0, src.height, rows):
+        yield Window(0, row, src.width, min(rows, src.height - row))
+
+
+def _undeclared_fill(path: str, band: int, dtype: str) -> list[dict]:
+    """Every conventional fill value the band holds beyond all its other values, by at least their range.
+
+    Reads every cell block by block; NaN and cells masked by an internal mask or alpha band are left out.
+    A first pass finds the extremes; a second runs only when an extreme is a fill candidate."""
+    candidates = _fill_candidates(dtype)
+    if not candidates:
+        return []
+    with rasterio.open(path) as src:
+        flags = src.mask_flag_enums[band - 1]
+        masked = MaskFlags.per_dataset in flags or MaskFlags.alpha in flags
+
+        def cells(window):
+            data = src.read(band, window=window)
+            keep = src.read_masks(band, window=window) > 0 if masked else np.ones(data.shape, bool)
+            if data.dtype.kind == "f":
+                keep &= ~np.isnan(data)
+            return data[keep].astype(np.float64)
+
+        lo, hi = math.inf, -math.inf
+        for window in _strips(src):
+            values = cells(window)
+            if values.size:
+                lo, hi = min(lo, float(values.min())), max(hi, float(values.max()))
+        targets = [value for value in dict.fromkeys((lo, hi)) if value in candidates]
+        if not targets:
+            return []
+        total, count = 0, dict.fromkeys(targets, 0)
+        total_sum, rest_sum = 0.0, dict.fromkeys(targets, 0.0)
+        above_lo, below_hi = math.inf, -math.inf
+        for window in _strips(src):
+            values = cells(window)
+            total += values.size
+            with np.errstate(over="ignore", invalid="ignore"):
+                total_sum += float(values.sum())
+                for value in targets:
+                    hit = values == value
+                    count[value] += int(np.count_nonzero(hit))
+                    rest_sum[value] += float(values[~hit].sum())
+            rest = values[values != lo]
+            if rest.size:
+                above_lo = min(above_lo, float(rest.min()))
+            rest = values[values != hi]
+            if rest.size:
+                below_hi = max(below_hi, float(rest.max()))
+    found = []
+    for value in targets:
+        other_lo, other_hi = (above_lo, hi) if value == lo else (lo, below_hi)
+        if other_lo > other_hi:  # the band holds only this value
+            other_lo = other_hi = None
+        elif not (other_lo - value >= other_hi - other_lo if value == lo else value - other_hi >= other_hi - other_lo):
+            continue
+        rest = total - count[value]
+        found.append({
+            "band": band,
+            "value": int(value) if value.is_integer() and abs(value) < 2**53 else value,
+            "count": count[value],
+            "share": round(count[value] / total, 6),
+            "other_min": other_lo,
+            "other_max": other_hi,
+            "mean_with": total_sum / total if math.isfinite(total_sum) else None,
+            "mean_without": rest_sum[value] / rest if rest else None,
+        })
+    return found
+
+
+def _describe_fill(fill: dict) -> str:
+    def num(value):
+        return "n/a" if value is None else f"{value:.6g}"
+
+    others = ("it holds no other value" if fill["other_min"] is None
+              else f"far outside its other values [{num(fill['other_min'])}, {num(fill['other_max'])}]")
+    return (f"band {fill['band']} holds {fill['count']} cells ({fill['share']:.1%}) of {num(fill['value'])}, "
+            f"a conventional fill value, {others}; its mean is {num(fill['mean_with'])} with those cells "
+            f"and {num(fill['mean_without'])} without")
+
 
 def check_nodata(dataset: dict, valid_value: float | None = None) -> list:
     """Every band declares nodata, unless the output is a declared validity mask (`valid_value`): its
-    form already says how invalid cells are written, as every value but the valid one."""
+    form already says how invalid cells are written, as every value but the valid one.
+
+    A band without nodata is read in full: a conventional fill value (-9999, -32768, the dtype's extremes,
+    ±3.40282e+38 ...) lying beyond all its other values by at least their range is undeclared fill, and
+    fails, because every statistic would count it as data. Fill 0 and fill inside the data range are not
+    detected."""
     path = dataset["path"]
     if valid_value is not None:
         return [result("raster.nodata_declared", PASS, f"{path} is a declared validity mask: {valid_value:g} is "
                        "valid and every other value invalid, so it needs no nodata value.", input=path,
                        output_valid_value=valid_value)]
     missing = [band["index"] for band in dataset["bands"] if band["nodata"] is None]
+    fills = []
+    for band in dataset["bands"]:
+        if band["nodata"] is None:
+            try:
+                fills += _undeclared_fill(path, band["index"], band["dtype"])
+            except Exception:  # an unreadable band keeps the plain warning below
+                pass
+    if fills:
+        return [
+            result(
+                "raster.nodata_declared",
+                FAIL,
+                f"{path} declares no nodata, but " + "; ".join(_describe_fill(fill) for fill in fills)
+                + ". Those cells are counted as data. Declare the fill as nodata (gdal_edit.py -a_nodata VALUE) "
+                "or mask it before computing statistics.",
+                input=path,
+                bands_without_nodata=missing,
+                undeclared_fill=fills,
+            )
+        ]
     if missing:
         return [
             result(

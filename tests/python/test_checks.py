@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import numpy as np
+import pytest
 from shapely.geometry import Polygon
 
 from terraproof.evidence import ADVISORY, CHECKS_PASSED, REVIEW
@@ -124,6 +125,103 @@ def test_raster_without_nodata_warns(make_raster, evaluate):
 
     assert one(results, "raster.nodata_declared").status == "warn"
     assert grade == REVIEW
+
+
+def _dem(fill_value, dtype="float32", fill_share=0.22, low=0.0, high=40.0):
+    """A 50 x 50 band of values in [low, high] whose first rows hold `fill_value`."""
+    data = np.linspace(low, high, 2500).reshape(50, 50).astype(dtype)
+    data[: round(50 * fill_share)] = fill_value
+    return data
+
+
+@pytest.mark.parametrize(
+    ("fill_value", "dtype", "low", "high"),
+    [
+        (-9999, "float32", 0.0, 40.0),  # the outside review's DEM: mean -2221.7 instead of 0.41
+        (-32767, "int16", 0, 3000),  # GIS SE 432729
+        (-np.finfo(np.float32).max, "float32", -20.0, 900.0),  # GIS SE 334073
+        (65535, "uint16", 0, 10000),  # reflectance with the uint16 maximum as fill
+        (-32768, "int16", -400, 2500),
+    ],
+)
+def test_undeclared_conventional_fill_fails_with_its_count_and_means(make_raster, evaluate, fill_value, dtype, low,
+                                                                      high):
+    path = make_raster("fill.tif", _dem(fill_value, dtype, low=low, high=high), nodata=None)
+
+    found = one(evaluate([path])[0], "raster.nodata_declared")
+
+    assert found.status == "fail"
+    (fill,) = found.evidence["undeclared_fill"]
+    assert fill["band"] == 1
+    assert fill["value"] == pytest.approx(float(np.dtype(dtype).type(fill_value)))
+    assert fill["count"] == 550 and fill["share"] == pytest.approx(0.22)
+    assert low <= fill["mean_without"] <= high
+    assert fill["mean_with"] != pytest.approx(fill["mean_without"])
+    assert f"{float(np.dtype(dtype).type(fill_value)):.6g}" in found.message
+    assert found.evidence["bands_without_nodata"] == [1]
+
+
+def test_declared_fill_passes_without_reading_cells(make_raster, evaluate):
+    path = make_raster("declared.tif", _dem(-9999), nodata=-9999.0)
+
+    assert one(evaluate([path])[0], "raster.nodata_declared").status == "pass"
+
+
+@pytest.mark.parametrize(
+    ("data", "why"),
+    [
+        (_dem(-50.0, low=-50.0, high=300.0, fill_share=0.0), "clean data, negative values included"),
+        (_dem(-999, "int16", low=-1500, high=1000), "-999 lies inside the data range"),
+        (_dem(-9999, low=0.0, high=12000.0, fill_share=0.02), "-9999 is closer to the data than the data's own range"),
+        (_dem(0, low=100.0, high=200.0), "fill 0 is not a candidate (documented limit)"),
+        (_dem(-3000, "int16", low=0, high=500), "-3000 is not a conventional fill (documented limit)"),
+        (np.full((50, 50), 254, dtype="uint8"), "uint8 without its maximum"),
+    ],
+)
+def test_bands_without_conventional_fill_beyond_their_data_keep_the_plain_warning(make_raster, evaluate, data, why):
+    path = make_raster("plain.tif", data, nodata=None)
+
+    found = one(evaluate([path])[0], "raster.nodata_declared")
+
+    assert found.status == "warn", why
+    assert "undeclared_fill" not in found.evidence
+
+
+def test_a_band_holding_only_fill_fails(make_raster, evaluate):
+    path = make_raster("all_fill.tif", np.full((20, 20), -9999, dtype="float32"), nodata=None)
+
+    found = one(evaluate([path])[0], "raster.nodata_declared")
+
+    assert found.status == "fail"
+    assert found.evidence["undeclared_fill"][0]["other_min"] is None
+    assert "holds no other value" in found.message
+
+
+def test_fill_under_an_internal_mask_is_not_counted(tmp_path, evaluate):
+    import rasterio
+    from rasterio.transform import from_origin
+
+    data = _dem(-9999)
+    path = tmp_path / "masked.tif"
+    with rasterio.open(path, "w", driver="GTiff", width=50, height=50, count=1, dtype="float32",
+                       crs="EPSG:32636", transform=from_origin(500000, 5000000, 10, 10)) as dst:
+        dst.write(data, 1)
+        dst.write_mask(np.where(data == -9999, 0, 255).astype("uint8"))
+
+    found = one(evaluate([str(path)])[0], "raster.nodata_declared")
+
+    assert found.status == "warn"
+
+
+def test_only_the_band_with_fill_is_named(make_raster, evaluate):
+    clean, filled = _dem(0.0, fill_share=0.0), _dem(-9999)
+    path = make_raster("two_bands.tif", np.stack([clean, filled]), nodata=None)
+
+    found = one(evaluate([path])[0], "raster.nodata_declared")
+
+    assert found.status == "fail"
+    assert [fill["band"] for fill in found.evidence["undeclared_fill"]] == [2]
+    assert found.evidence["bands_without_nodata"] == [1, 2]
 
 
 def test_categorical_bilinear_resampling_fails_and_nearest_passes(make_raster, evaluate):
