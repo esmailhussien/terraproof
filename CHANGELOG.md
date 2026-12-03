@@ -13,6 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `rs.scale_applied_once` no longer calls a Landsat DN 0 fill pixel "Sentinel-2".
   - When every compared cell matches but fill cells still hold values, `rs.index_formula` now gives their count and says to mask source fill before decoding, instead of the generic "disagrees … or contains unmasked values" message.
   - Verdicts are unchanged. A probe on one Landsat scene is recorded in [Sentinel-2 checks](docs/SENTINEL2_CHECKS.md#landsat-collection-2-level-2-landsat-c2-l2).
+- **`rs.baseline_consistency` no longer fails consistent Earth Search items:**
+  - Earth Search v1 Items declare AOT and WVP at scale 0.001 with offset 0, beside reflectance at scale 0.0001 with offset −0.1. The check read every scaled asset as reflectance, so it called each Item "mixed" and failed any set of them.
+  - Seen on two real items of one tile and baseline 05.10 (`S2B_35RQQ_20240714_0_L2A`, `S2B_35RQQ_20240704_0_L2A`), which failed before and now pass.
+  - Only bands at the L2A reflectance scale 0.0001 are read now. Reflectance bands that disagree within an Item still fail.
+- **Tests without the `mcp` extra:** `pip install -e ".[dev]"` alone no longer breaks test collection. The four test files that imported the MCP server at load now skip only their MCP tests.
 
 ## [0.15.0] — 2026-12-02
 
