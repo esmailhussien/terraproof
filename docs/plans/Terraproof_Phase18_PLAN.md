@@ -77,4 +77,18 @@ terraproof check places.gpkg --check-area-of-use --aoi aoi.gpkg
 
 ## 7. Product, material and run record
 
-_Empty until each step is done._
+### Product (pinned 2026-12-03, before any download)
+
+**Commit `6ff5d73`** on `geova/post-0.15.0`. Only `checks/crs.py` and `tests/python/test_frontier_and_html.py` change.
+- **Synthetic tests only:** a swapped grid in Germany, a swap past ±90° in Kansas, a correct grid near the diagonal, and a half-inside layer. The two swap tests fail on `5353bcd`.
+- **Full Python suite:** 2382 passed, 10 skipped, the 2 known environment tests deselected. The 4 skips beyond the last run are held-out tests whose network fetch failed (`test_verification_heldout_t1`, `RasterioIOError`), unrelated to this change.
+
+### Material (frozen 2026-12-03)
+
+- **Natural Earth zips from `naciscdn.org`:**
+  - `ne_10m_admin_0_countries.zip`, SHA-256 `ce1ac703…a7f6`;
+  - `ne_10m_populated_places_simple.zip`, SHA-256 `2963ee08…b251`.
+- **Built by `tests/phase18_build.py`:** 258 countries, no duplicate codes, 154 eligible (≥ 5 places inside the polygon).
+- **Drawn (seed `2026120318`, 40):** BFA KAZ ZAF SDS DZA BGR SAU ARM SEN FIN GEO AGO MWI PRK ETH GAB EGY MLI ERI AUT HND UKR HUN LVA JOR SDN CUB NOR JPN MAR GBR COL VNM ARE TKM HTI USA CHN SWZ PNG.
+- **Manifest:** `.tp-suite/p18/cases/manifest.json`, SHA-256 `1d9d0e0d…fff7`.
+- **Outside the draw, for checking the run script:** `AFG`. Product: correct `pass`, swapped `fail` with the swap named (0 % → 100 %). Baseline `5353bcd`: correct `pass`, swapped `fail` "does not touch the AOI", with no swap named.
