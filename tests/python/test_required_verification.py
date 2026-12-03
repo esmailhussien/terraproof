@@ -152,6 +152,7 @@ def strict_case(tmp_path):
 
 
 def test_no_check_cannot_complete_under_a_declared_policy(tmp_path):
+    pytest.importorskip("mcp")
     project, args, policy = strict_case(tmp_path)
     model = FakeModel([[]])
     result = api_agent.ApiAgentAdapter("openai", "gpt-4o", PRICES, transport=model,
@@ -163,6 +164,7 @@ def test_no_check_cannot_complete_under_a_declared_policy(tmp_path):
 
 
 def test_real_current_check_after_repair_allows_verified_completion(tmp_path):
+    pytest.importorskip("mcp")
     project, args, policy = strict_case(tmp_path)
     model = FakeModel([[('run_python', {'code': REPAIR})], [("terraproof_run_checks", args)], []])
     result = api_agent.ApiAgentAdapter("openai", "gpt-4o", PRICES, transport=model,
@@ -174,6 +176,7 @@ def test_real_current_check_after_repair_allows_verified_completion(tmp_path):
 
 
 def test_changing_data_after_real_check_blocks_completion_until_rechecked(tmp_path):
+    pytest.importorskip("mcp")
     project, args, policy = strict_case(tmp_path)
     model = FakeModel([[('run_python', {'code': REPAIR})], [("terraproof_run_checks", args)],
                        [("write_file", {"path": "outputs/mask-policy.txt", "content": "data membership changed"})], []])
@@ -235,6 +238,7 @@ def test_preflight_and_direct_run_refuse_bad_contract_before_provider(tmp_path, 
 
 
 def test_warn_and_fail_from_real_checker_never_label_verified(tmp_path):
+    pytest.importorskip("mcp")
     project, args, policy = strict_case(tmp_path)
     model = FakeModel([[("terraproof_run_checks", args)], []])
     result = api_agent.ApiAgentAdapter("openai", "gpt-4o", PRICES, transport=model,
@@ -244,6 +248,7 @@ def test_warn_and_fail_from_real_checker_never_label_verified(tmp_path):
 
 
 def test_rechecking_after_all_writes_restores_verified_state(tmp_path):
+    pytest.importorskip("mcp")
     project, args, policy = strict_case(tmp_path)
     model = FakeModel([[('run_python', {'code': REPAIR})], [("terraproof_run_checks", args)],
                        [("write_file", {"path": "outputs/note.txt", "content": "updated data tree"})], [],
@@ -264,6 +269,7 @@ def test_final_state_change_cannot_return_completed(tmp_path, monkeypatch):
 
 
 def test_required_context_is_admitted_under_original_token_cap(tmp_path):
+    pytest.importorskip("mcp")
     project, args, policy = strict_case(tmp_path)
     model = FakeModel([[]])
     limits = api_agent.ApiLimits(2, 8, max_tokens=100)

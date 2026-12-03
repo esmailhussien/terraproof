@@ -190,6 +190,7 @@ def test_terraproof_use_in_without_is_labelled_contamination(tmp_path, monkeypat
 
 
 def test_with_condition_exposes_terraproof_tools_from_the_installed_server(tmp_path, monkeypatch):
+    pytest.importorskip("mcp")
     monkeypatch.setenv("OPENAI_API_KEY", FAKE_KEY)
     project = _project(tmp_path, WITH)
     (project / "CLAUDE.md").write_text("unrelated-local-instructions", encoding="utf-8")
@@ -218,6 +219,7 @@ def test_with_condition_exposes_terraproof_tools_from_the_installed_server(tmp_p
 
 
 def test_run_lift_integration_with_a_fake_model(tmp_path, monkeypatch):
+    pytest.importorskip("mcp")
     monkeypatch.setenv("OPENAI_API_KEY", FAKE_KEY)
     model = FakeModel([[("list_files", {})], []] * 2)
     # The "with" interpreter is product-only in real runs (Phase 6 B6); its probe is tested in
@@ -540,6 +542,7 @@ def test_instructions_consume_the_request_allowance(tmp_path, monkeypatch):
 
 
 def test_preflight_rejects_missing_instructions_even_when_tools_are_served(tmp_path, monkeypatch):
+    pytest.importorskip("mcp")
     from types import SimpleNamespace
     import mcp
 
@@ -564,6 +567,7 @@ def test_preflight_rejects_missing_instructions_even_when_tools_are_served(tmp_p
 
 
 def test_agent_receives_source_check_results_without_automatic_repair(tmp_path, monkeypatch):
+    pytest.importorskip("mcp")
     from test_index_formula import _case, GRID
     from terraproof.evals.fixtures import write_raster_grid
 

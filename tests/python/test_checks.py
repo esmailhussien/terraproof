@@ -161,6 +161,16 @@ def test_undeclared_conventional_fill_fails_with_its_count_and_means(make_raster
     assert found.evidence["bands_without_nodata"] == [1]
 
 
+def test_undeclared_fill_is_named_in_the_arabic_report(make_raster, evaluate):
+    from terraproof.evidence.report import arabic_message
+
+    path = make_raster("fill_ar.tif", _dem(-9999), nodata=None)
+
+    message = arabic_message(one(evaluate([path])[0], "raster.nodata_declared").to_dict())
+
+    assert "قيمة تعبئة" in message and "-9999" in message and "550 خلية" in message
+
+
 def test_declared_fill_passes_without_reading_cells(make_raster, evaluate):
     path = make_raster("declared.tif", _dem(-9999), nodata=-9999.0)
 
@@ -176,6 +186,10 @@ def test_declared_fill_passes_without_reading_cells(make_raster, evaluate):
         (_dem(0, low=100.0, high=200.0), "fill 0 is not a candidate (documented limit)"),
         (_dem(-3000, "int16", low=0, high=500), "-3000 is not a conventional fill (documented limit)"),
         (np.full((50, 50), 254, dtype="uint8"), "uint8 without its maximum"),
+        (np.where(np.arange(2500).reshape(50, 50) % 3, 0, 255).astype("uint8"), "a 0/255 mask"),
+        (np.where(np.arange(2500).reshape(50, 50) % 3, 0, 65535).astype("uint16"), "a 0/65535 mask"),
+        (np.where(np.arange(2500).reshape(50, 50) % 3, 254, 255).astype("uint8"), "two adjacent values"),
+        (np.where(np.arange(2500).reshape(50, 50) % 3, -32767, -32768).astype("int16"), "two adjacent int16 values"),
     ],
 )
 def test_bands_without_conventional_fill_beyond_their_data_keep_the_plain_warning(make_raster, evaluate, data, why):

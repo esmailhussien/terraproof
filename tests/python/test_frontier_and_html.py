@@ -145,6 +145,7 @@ def test_a_web_mercator_split_is_measured_in_local_metres(tmp_path, capsys):
 # --- crs.area_of_use -------------------------------------------------------------------------------------------
 
 def test_area_of_use_passes_inside_the_zone_and_through_mcp(tmp_path, capsys):
+    pytest.importorskip("mcp")
     from terraproof.mcp.server import run_checks as mcp_run_checks
 
     cairo = _write_vector(tmp_path / "cairo.gpkg", [box(325000, 3320000, 335000, 3330000)], "EPSG:32636")
@@ -248,6 +249,7 @@ def test_null_island_inside_the_declared_aoi_does_not_fail_and_rasters_keep_the_
 # --- crs.metric_operation measurement basis --------------------------------------------------------------------
 
 def test_a_geodesic_measurement_passes_any_crs_with_an_ellipsoid(tmp_path, capsys):
+    pytest.importorskip("mcp")
     from terraproof.evidence.report import arabic_message
     from terraproof.mcp.server import run_checks as mcp_run_checks
 
@@ -294,6 +296,7 @@ def _grid(lon0: float, lat0: float, n: int = 4, step: float = 0.5) -> list:
 
 
 def test_points_with_latitude_written_as_x_fail_as_swapped_against_the_aoi(tmp_path, capsys):
+    pytest.importorskip("mcp")
     from terraproof.mcp.server import run_checks as mcp_run_checks
 
     aoi = _write_vector(tmp_path / "germany.gpkg", [box(5.9, 47.3, 15.0, 55.1)], "EPSG:4326")
@@ -431,6 +434,7 @@ def test_one_mass_source_is_checked_bound_and_reported_as_before(tmp_path, capsy
 
 
 def test_several_mass_sources_through_mcp_a_contract_and_a_project_file(tmp_path, capsys):
+    pytest.importorskip("mcp")
     from terraproof.mcp.server import run_checks as mcp_run_checks
 
     daily = _daily_rasters(tmp_path / "daily", days=5)
@@ -487,6 +491,7 @@ def _s1(tmp_path: Path, name: str, state: str | None, orbit: int | None) -> str:
 
 
 def test_a_declared_orbit_direction_and_relative_orbit_replace_the_shared_orbit_rule(tmp_path, capsys):
+    pytest.importorskip("mcp")
     from terraproof.mcp.server import run_checks as mcp_run_checks
 
     asc_87, asc_160 = _s1(tmp_path, "asc_87", "ascending", 87), _s1(tmp_path, "asc_160", "ascending", 160)
@@ -521,6 +526,7 @@ def test_a_declared_orbit_direction_and_relative_orbit_replace_the_shared_orbit_
 
 
 def test_a_declared_baseline_rule_requires_every_item_on_its_side(tmp_path, capsys):
+    pytest.importorskip("mcp")
     from terraproof.mcp.server import run_checks as mcp_run_checks
 
     def s2(year: int, baseline: str | None) -> str:
