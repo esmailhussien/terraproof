@@ -474,6 +474,19 @@ def check_index_formula(
                 f"matches {name} computed after subtracting 1000 DN from a scene whose resolved BOA offset is 0.",
                 **evidence,
             )]
+        if unsupported and not mismatched:
+            reference = (
+                f"{label} decoded from file headers only (source decoding was not verified)"
+                if headers_only_unverified else f"calibrated {label}"
+            )
+            return [result(
+                CHECK_ID,
+                FAIL,
+                f"Every compared {name} cell matches {reference}, but {unsupported} delivered cell(s) "
+                f"hold values where a source band is nodata or {name} is undefined; they must be nodata "
+                "(mask source fill such as DN 0 before decoding).",
+                **evidence,
+            )]
         if headers_only_unverified:
             return [result(
                 CHECK_ID,

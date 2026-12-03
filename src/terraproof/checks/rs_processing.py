@@ -822,7 +822,7 @@ def _scale_applied_once(
         if lost_dn_zero:
             nodata_ev["unmasked_dn_zero_pixels"] = lost_dn_zero
             msg = (
-                f"{lost_dn_zero} Sentinel-2 DN 0 (nodata) pixel(s) became valid output pixels "
+                f"{lost_dn_zero} source DN 0 (nodata) pixel(s) became valid output pixels "
                 f"({lost_nodata} total unmasked source nodata pixels); mask DN 0 before decoding or computing statistics."
             )
         else:

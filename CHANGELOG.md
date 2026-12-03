@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Unmasked fill messages name the cause:**
+  - `rs.scale_applied_once` no longer calls a Landsat DN 0 fill pixel "Sentinel-2".
+  - When every compared cell matches but fill cells still hold values, `rs.index_formula` now gives their count and says to mask source fill before decoding, instead of the generic "disagrees … or contains unmasked values" message.
+  - Verdicts are unchanged. A probe on one Landsat scene is recorded in [Sentinel-2 checks](docs/SENTINEL2_CHECKS.md#landsat-collection-2-level-2-landsat-c2-l2).
+
 ## [0.15.0] — 2026-12-02
 
 Phase 17: the NDVI check no longer certifies NDVI computed on raw Landsat Collection 2 Level-2 DN when given the scene's STAC Item.
