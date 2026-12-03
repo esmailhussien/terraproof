@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Phase 18: points with latitude written as x are named as swapped when checked against an AOI.
+
+- **Measured (Phase 18):** `crs.area_of_use` with `--aoi` on Natural Earth populated places of 40 seed-drawn countries, each against its own polygon, as delivered and with x and y exchanged.
+  - 39 of 40 swapped layers fail with the swap named; before, 37 failed without naming it and 3 passed. 0 of 40 correct layers fail.
+  - The miss is Egypt, near latitude = longitude, where 61.9 % of the swapped places still fall inside its box. The table is in [Opt-in screens](docs/FRONTIER_CHECKS_AND_AUDIT.md#swapped-latitude-and-longitude).
+- **Swapped axes in `crs.area_of_use`:** for a vector layer in a geographic CRS with `--aoi`, the check counts coordinates inside the AOI box as read and with latitude and longitude exchanged. It fails as swapped when at least 90 % land inside only when exchanged and at most 50 % do as read. The evidence carries `swapped_axes_suspected`, `aoi_coordinate_share` and `swapped_aoi_coordinate_share`. Without `--aoi` nothing changes.
 - **Unmasked fill messages name the cause:**
   - `rs.scale_applied_once` no longer calls a Landsat DN 0 fill pixel "Sentinel-2".
   - When every compared cell matches but fill cells still hold values, `rs.index_formula` now gives their count and says to mask source fill before decoding, instead of the generic "disagrees … or contains unmasked values" message.

@@ -92,3 +92,32 @@ terraproof check places.gpkg --check-area-of-use --aoi aoi.gpkg
 - **Drawn (seed `2026120318`, 40):** BFA KAZ ZAF SDS DZA BGR SAU ARM SEN FIN GEO AGO MWI PRK ETH GAB EGY MLI ERI AUT HND UKR HUN LVA JOR SDN CUB NOR JPN MAR GBR COL VNM ARE TKM HTI USA CHN SWZ PNG.
 - **Manifest:** `.tp-suite/p18/cases/manifest.json`, SHA-256 `1d9d0e0d…fff7`.
 - **Outside the draw, for checking the run script:** `AFG`. Product: correct `pass`, swapped `fail` with the swap named (0 % → 100 %). Baseline `5353bcd`: correct `pass`, swapped `fail` "does not touch the AOI", with no swap named.
+
+### Run (2026-12-03, once)
+
+**Setup:** scripts `235fe9f`, product `6ff5d73`, baseline `5353bcd`, manifest `1d9d0e0d…fff7`. Evidence in `D:\AgentLayer-evidence\phase18\`:
+- `p18-result.json` (SHA-256 `40dd4808…c283`);
+- `p18-run.log` (`9427f6e1…ff1f`);
+- `manifest.json`.
+
+| Layer | Countries | Product `6ff5d73` | Before (`5353bcd`) |
+| --- | --- | --- | --- |
+| Correct | 40 | 40 `pass`; 0 with a swap suspected | 40 `pass` |
+| Swapped | 40 | **39 `fail` with the swap named**; 1 `pass` (Egypt) | 37 `fail`, **none naming the swap** (31 "does not touch the AOI", 6 degree range); 3 `pass` (Kazakhstan, Georgia, Egypt) |
+
+- Every answered swap had 100 % of its coordinates inside the AOI box when exchanged, and at most 42.9 % as read.
+- Every correct layer had 100 % inside as read.
+
+### Outcome (§5)
+
+| Bar | Result |
+| --- | --- |
+| False alarm 0 | **met** (0 of 40) |
+| Wrong cause 0 | **met** (0 of 40) |
+| Answer rate ≥ 80 % | **met** (39 of 40) |
+
+**The miss, as predicted in §5:** Egypt. Its swapped places put 61.9 % of coordinates inside Egypt's own box (longitude 25–37, latitude 22–32 map largely onto each other), above the 50 % cut, so the layer `pass`es. Countries near latitude = longitude stay a limit: a swap there cannot be told from real data by a box alone.
+
+**What to tell users (narrow):** for a point layer in a geographic CRS, pass `--aoi`. On 40 seed-drawn countries the check named every swap except Egypt's, and raised no alarm on correct layers. Not claimed: lines or polygons, projected CRSs, rasters, and swaps without an AOI.
+
+**Next (rule 22):** the command and this table in the docs, shipped in the open post-0.15.0 PR.

@@ -14,7 +14,7 @@ binding.
 | Check | Argument | Fails on |
 |---|---|---|
 | `crs.metric_operation` | `--operation` (`--metric-basis`) | A geographic or geocentric CRS, and Web Mercator (`EPSG:3857`): its metre units hide a scale of sec(latitude), so the evidence gives the distance and area error at the data's latitude. This grades the CRS the data is stored in, for a planar measurement (`--metric-basis planar`, the default). With `--metric-basis geodesic` the length or area is measured on the ellipsoid, which does not depend on the storage CRS: any CRS that defines an ellipsoid passes (geographic, projected, Web Mercator), one without warns, and the measured values themselves are not checked (`--metric-quantity` checks delivered values). |
-| `crs.area_of_use` | `--check-area-of-use`, or `--aoi FILE` | Bounds collapsed at Null Island (0, 0), degree bounds outside [-180, 180] x [-90, 90], bounds wholly outside the CRS's declared area of use (with a hint when swapped latitude and longitude land inside it), or bounds that do not touch the AOI. Bounds that only extend past the area of use warn. A vector layer also fails when any of its points or vertices, transformed to WGS 84, lies within 0.01 degrees of (0, 0), with the count and share in the evidence, unless the AOI contains (0, 0); the layer is read in chunks, and rasters keep the bounds rule. A transverse Mercator CRS (a UTM zone, a national grid) passes bounds up to 3 degrees of longitude past its area of use (inside its latitude range), with the overflow in the evidence, since national grids extend zones; past that margin the rule above applies. |
+| `crs.area_of_use` | `--check-area-of-use`, or `--aoi FILE` | Bounds collapsed at Null Island (0, 0), degree bounds outside [-180, 180] x [-90, 90], bounds wholly outside the CRS's declared area of use (with a hint when swapped latitude and longitude land inside it), or bounds that do not touch the AOI. With `--aoi`, a vector layer in a geographic CRS also fails as swapped when at least 90 % of its coordinates fall inside the AOI box only with latitude and longitude exchanged and at most 50 % do as read (see [Swapped latitude and longitude](#swapped-latitude-and-longitude)). Bounds that only extend past the area of use warn. A vector layer also fails when any of its points or vertices, transformed to WGS 84, lies within 0.01 degrees of (0, 0), with the count and share in the evidence, unless the AOI contains (0, 0); the layer is read in chunks, and rasters keep the bounds rule. A transverse Mercator CRS (a UTM zone, a national grid) passes bounds up to 3 degrees of longitude past its area of use (inside its latitude range), with the overflow in the evidence, since national grids extend zones; past that margin the rule above applies. |
 | `geometry.duplicates`, `geometry.overlaps` | `--topology` | Two topologically equal features (whatever their vertex order), and two polygons sharing a positive area. Shared edges pass; a layer without polygons gets no overlap check. |
 | `raster.mass_conservation` | `--mass-source FILE`, repeated for several sources (`--mass-rtol`, default 0.01) | An extensive raster (counts, emissions, volume per cell) whose total differs from its source's: area-weighted over the output's valid cells on the same north-up CRS, the whole source total otherwise. With several sources (a monthly total from daily rasters), the expected total is the sum of their totals on any grid (`summed-sources-total`), each source's total in `source_totals`; a source that is not a single-band real-valued raster with a CRS and valid cells makes the check not-run and is named. In a contract or project file, `mass_source` is one path or a list; a list of one is that path. |
 | `sar.orbit_consistency` | `--check-orbit`, `--orbit-direction`, `--relative-orbit` | STAC Items with different `sat:orbit_state` or `sat:relative_orbit`. `--orbit-direction ascending\|descending` requires every Item to have that direction instead, and `--relative-orbit N\|any` that relative orbit, or any; each also enables the check, and a declared value can judge a single Item. An Item that does not state what the rule needs is not-run. |
@@ -31,6 +31,29 @@ python -m terraproof check s1_2024-01-10.json s1_2024-01-22.json --check-orbit
 python -m terraproof check s1_*.json --orbit-direction descending --relative-orbit any
 python -m terraproof check parcels_3857.gpkg --operation area --metric-basis geodesic
 ```
+
+### Swapped latitude and longitude
+
+Since GDAL 3 and PROJ 6, `EPSG:4326` follows the EPSG axis order, latitude first, and code that mixes the two
+orders writes latitude as x. A swapped point usually still lands somewhere valid, so only a declared AOI can show it:
+
+```bash
+python -m terraproof check places.gpkg --aoi country.gpkg
+```
+
+`crs.area_of_use` then fails with the share of coordinates inside the AOI box as read and as swapped, and
+`swapped_axes_suspected: true`. Without `--aoi` nothing changes.
+
+**Measured once (Phase 18, [plan](plans/Terraproof_Phase18_PLAN.md)):** Natural Earth populated places of 40
+seed-drawn countries, each checked against its own country polygon, as delivered and with x and y exchanged.
+
+| Layer | Countries | Now | Before |
+| --- | --- | --- | --- |
+| Correct | 40 | 40 `pass`, no swap suspected | 40 `pass` |
+| Swapped | 40 | 39 `fail` naming the swap; Egypt `pass` | 37 `fail` without naming the swap; 3 `pass` |
+
+**Limit:** countries close to latitude = longitude (Egypt here: 61.9 % of its swapped places still fall inside its own
+box) can pass. Points only, geographic CRSs only; lines, polygons, projected CRSs and rasters are not claimed.
 
 `inspect FILE --layer NAME` (MCP: `layer`) selects a layer of a GeoPackage; the report lists every
 layer in `layers`. Vector layers are read in chunks.
