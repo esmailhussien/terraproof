@@ -17,7 +17,7 @@ Phase 18: points with latitude written as x are named as swapped when checked ag
   - With the tag removed, 8 of 9 conventional fills fail with the value, count and mean with and without it. Before, all 9 only warned.
   - 0 false alarms: 18 of 18 declared windows pass, and 12 of 12 fill-free windows warn.
   - The registered bar was 90 %, and 8 of 9 missed it. The miss is NOAA OISST's -999, which sits 180 below its data, closer than the data's range. Fill values not on the list (-1, 9999, 15 and others) are not named, 9 of 9. The table is in [Opt-in screens](docs/FRONTIER_CHECKS_AND_AUDIT.md#undeclared-fill-values).
-- **Undeclared fill in `raster.nodata_declared`:** a band without nodata is now read in full. A conventional fill value lying beyond all the band's other values by at least their range fails, with `undeclared_fill` in the evidence. Conventional fills are the dtype's extremes, ±3.40282e+38, -999, -9999, -99999, -999999, -32767 and -32768. Bands that declare nodata are not read, and their verdicts are unchanged.
+- **Undeclared fill in `raster.nodata_declared`:** a band without nodata is now read in full. A conventional fill value lying beyond all the band's other values by at least their range fails, with `undeclared_fill` in the evidence. Conventional fills are the dtype's extremes, ±3.40282e+38, -999, -9999, -99999, -999999, -32767 and -32768. Bands that declare nodata are not read, and their verdicts are unchanged. A band of two values only (a 0/255 mask) is not judged. This was found by an independent review after the run, and the 48 measured files are unchanged by it. Arabic reports translate the failure with its numbers.
 
 - **Measured (Phase 18):** `crs.area_of_use` with `--aoi` on Natural Earth populated places of 40 seed-drawn countries, each against its own polygon, as delivered and with x and y exchanged.
   - 39 of 40 swapped layers fail with the swap named; before, 37 failed without naming it and 3 passed. 0 of 40 correct layers fail.
@@ -32,7 +32,8 @@ Phase 18: points with latitude written as x are named as swapped when checked ag
   - Seen on two real items of one tile and baseline 05.10 (`S2B_35RQQ_20240714_0_L2A`, `S2B_35RQQ_20240704_0_L2A`), which failed before and now pass.
   - Only bands at the L2A reflectance scale 0.0001 are read now. Reflectance bands that disagree within an Item still fail.
   - Messages name each side by its stored offset: "stored offset 0 (before baseline 04.00, or removed by the catalog)" or "stored offset -0.1 (baseline 04.00 or later)". Before, Earth Search 05.10 items were reported as "pre-04.00". Evidence keys (`regime`, `regimes`) and `--baseline-rule` values are unchanged.
-- **Tests without the `mcp` extra:** `pip install -e ".[dev]"` alone no longer breaks test collection. The four test files that imported the MCP server at load now skip only their MCP tests.
+- **Tests without the `mcp` extra:** `pip install -e ".[dev]"` alone now runs the whole Python suite. The tests that need the MCP server skip without it, and four test files no longer import it at load.
+- **Arabic summaries for `rs.baseline_consistency`** name the stored offset, as the English messages do.
 
 ## [0.15.0] — 2026-12-02
 

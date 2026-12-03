@@ -128,3 +128,9 @@ terraproof check dem.tif
 ### Outcome (rule 22)
 
 A required bar was missed by one file, so the check ships with its use narrowed, with no fix and no second run (rule 21). The documented use becomes the following. When a band without nodata holds a conventional fill value at least the data's own range beyond its other values, `raster.nodata_declared` fails and names the fill. Fill near the data (NOAA OISST here), fill values off the list, and fill 0 still get only the plain warning. The table and limits are in [docs/FRONTIER_CHECKS_AND_AUDIT.md](../FRONTIER_CHECKS_AND_AUDIT.md#undeclared-fill-values) and the CHANGELOG. A wider list or a looser gap needs a new documented problem and a new plan.
+
+### Correction after independent review (2026-12-04)
+
+- **Found by the review:** a band of two values only failed. In a 0/255 mask, or in 254/255, the other value has range 0, so any gap passed the rule. That made a false `fail` on common binary masks with no nodata.
+- **The change, commit `c4419d2`:** such a band is no longer judged, and keeps the plain warning. This only removes verdicts, and the rule is otherwise unchanged. A band holding only a candidate value (for example a constant 255) still fails, as §3.4 registered.
+- **Not a new measurement:** the 48 frozen files were re-checked on `c4419d2` with the product status and named values compared, using `tests/phase19_recheck.py`. All 48 are unchanged, so the table above stands.
