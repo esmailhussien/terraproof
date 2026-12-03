@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Earth Search v1 Items declare AOT and WVP at scale 0.001 with offset 0, beside reflectance at scale 0.0001 with offset −0.1. The check read every scaled asset as reflectance, so it called each Item "mixed" and failed any set of them.
   - Seen on two real items of one tile and baseline 05.10 (`S2B_35RQQ_20240714_0_L2A`, `S2B_35RQQ_20240704_0_L2A`), which failed before and now pass.
   - Only bands at the L2A reflectance scale 0.0001 are read now. Reflectance bands that disagree within an Item still fail.
+  - Messages name each side by its stored offset: "stored offset 0 (before baseline 04.00, or removed by the catalog)" or "stored offset -0.1 (baseline 04.00 or later)". Before, Earth Search 05.10 items were reported as "pre-04.00". Evidence keys (`regime`, `regimes`) and `--baseline-rule` values are unchanged.
 - **Tests without the `mcp` extra:** `pip install -e ".[dev]"` alone no longer breaks test collection. The four test files that imported the MCP server at load now skip only their MCP tests.
 
 ## [0.15.0] — 2026-12-02

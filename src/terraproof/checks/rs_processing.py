@@ -1296,6 +1296,12 @@ def _baseline_regime(item: dict) -> tuple[str | None, str]:
 
 
 BASELINE_RULES = {"same-side": None, "04.00-or-later": "post-04.00", "before-04.00": "pre-04.00"}
+# Messages describe a regime by its stored offset: Earth Search v1 serves 04.00+ scenes with the
+# offset already removed, so they share the "pre-04.00" regime although their baseline is newer.
+REGIME_LABELS = {
+    "pre-04.00": "stored offset 0 (before baseline 04.00, or removed by the catalog)",
+    "post-04.00": "stored offset -0.1 (baseline 04.00 or later)",
+}
 
 
 def check_baseline_consistency(items: list[dict], baseline_rule: str | None = None) -> list:
@@ -1333,7 +1339,7 @@ def check_baseline_consistency(items: list[dict], baseline_rule: str | None = No
         breaking = [r["id"] or r["item"] for r in records if r["regime"] is not None and r["regime"] != required]
         if breaking:
             return [result("rs.baseline_consistency", FAIL,
-                           f"Baseline rule {baseline_rule}: {len(breaking)} STAC item(s) are not {required} "
+                           f"Baseline rule {baseline_rule}: {len(breaking)} STAC item(s) are not {REGIME_LABELS[required]} "
                            f"({breaking}). Use items from the declared side of the 04.00 offset change, or apply "
                            "each item's own offset.", **evidence)]
         if unknown:
@@ -1341,12 +1347,13 @@ def check_baseline_consistency(items: list[dict], baseline_rule: str | None = No
                            f"Cannot check baseline rule {baseline_rule}: {len(unknown)} item(s) state neither "
                            "s2:processing_baseline nor a reflectance band offset.", **evidence)]
         return [result("rs.baseline_consistency", PASS,
-                       f"All {len(items)} STAC items satisfy baseline rule {baseline_rule} ({required}).", **evidence)]
+                       f"All {len(items)} STAC items satisfy baseline rule {baseline_rule}: "
+                       f"{REGIME_LABELS[required]}.", **evidence)]
     if "mixed" in regimes or {"pre-04.00", "post-04.00"} <= set(regimes):
         pre = [r["id"] or r["item"] for r in records if r["regime"] == "pre-04.00"]
         post = [r["id"] or r["item"] for r in records if r["regime"] == "post-04.00"]
         mixed = [r["id"] or r["item"] for r in records if r["regime"] == "mixed"]
-        detail = f"before 04.00 (offset 0): {pre}; from 04.00 (offset -0.1): {post}"
+        detail = f"{REGIME_LABELS['pre-04.00']}: {pre}; {REGIME_LABELS['post-04.00']}: {post}"
         if mixed:
             detail += f"; mixed band offsets within an item: {mixed}"
         return [result("rs.baseline_consistency", FAIL,
@@ -1357,4 +1364,4 @@ def check_baseline_consistency(items: list[dict], baseline_rule: str | None = No
                        f"Cannot compare processing baselines: {len(unknown)} item(s) state neither "
                        "s2:processing_baseline nor a reflectance band offset.", **evidence)]
     return [result("rs.baseline_consistency", PASS,
-                   f"All {len(items)} STAC items share one processing-baseline regime ({regimes[0]}).", **evidence)]
+                   f"All {len(items)} STAC items share one BOA offset regime: {REGIME_LABELS[regimes[0]]}.", **evidence)]

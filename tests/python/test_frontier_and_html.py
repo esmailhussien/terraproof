@@ -485,7 +485,7 @@ def test_a_declared_baseline_rule_requires_every_item_on_its_side(tmp_path, caps
     assert code == 0 and result["status"] == "pass" and result["evidence"]["baseline_rule"] == "04.00-or-later"
     assert mcp_run_checks(paths=[new, newer], baseline_rule="04.00-or-later")["report"] == report
     code, result, _ = baseline(new, newer, "--baseline-rule", "before-04.00")
-    assert code == 3 and result["status"] == "fail" and "2 STAC item(s) are not pre-04.00" in result["message"]
+    assert code == 3 and result["status"] == "fail" and "2 STAC item(s) are not stored offset 0 (before baseline 04.00, or removed by the catalog)" in result["message"]
     assert baseline(old, "--baseline-rule", "before-04.00")[1]["status"] == "pass"  # one item, a declared side
     assert baseline(old, "--check-baseline")[1]["status"] == "not-run"
     assert baseline(new, unknown, "--baseline-rule", "04.00-or-later")[1]["status"] == "not-run"

@@ -597,6 +597,9 @@ def test_baseline_consistency_ignores_aot_wvp_scale_on_real_earth_search_items(t
     res = _one(evaluate([str(p) for p in items], check_baseline=True)[0], "rs.baseline_consistency")
     assert res.status == "pass", res.message
     assert "mixed" not in res.message
+    # 05.10 items with the offset removed are described by stored offset, not as "pre-04.00" scenes
+    assert "stored offset 0 (before baseline 04.00, or removed by the catalog)" in res.message
+    assert "pre-04.00" not in res.message
 
     mixed = _write_stac(tmp_path / "mixed.json", _s2_stac_doc(
         item_id="MIXED_REFLECTANCE", properties={}, assets=_es_v1_assets(nir_offset=0.0),
