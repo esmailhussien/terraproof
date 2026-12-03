@@ -20,6 +20,10 @@ NULL_ISLAND_EPS_DEG = 0.01
 # Degrees of longitude past its area of use that a transverse Mercator CRS (a UTM zone, a national grid) accepts:
 # national grids routinely extend zones.
 TRANSVERSE_MERCATOR_MARGIN_DEG = 3.0
+# Swapped axes (Phase 18): a geographic vector layer with an AOI fails as swapped when at least this share of its
+# coordinates falls inside the AOI box with x and y exchanged, and at most SWAP_READ_SHARE_MAX does as read.
+SWAP_INSIDE_SHARE_MIN = 0.9
+SWAP_READ_SHARE_MAX = 0.5
 METRIC_BASES = ("planar", "geodesic")
 
 
@@ -284,6 +288,32 @@ def _null_island_coordinates(dataset: dict, crs_wkt: str) -> tuple[int, int]:
     return at_null, total
 
 
+def _aoi_coordinate_shares(dataset: dict, aoi_wgs: tuple) -> tuple[int, int, int]:
+    """(coordinates inside the AOI box as read, inside it with x and y exchanged, all coordinates) of a vector
+    layer in a geographic CRS, where x is longitude. Read in bounded chunks as the inspector reads them."""
+    west, south, east, north = aoi_wgs
+
+    def _in_box(lon: np.ndarray, lat: np.ndarray) -> int:
+        return int(((lon >= west) & (lon <= east) & (lat >= south) & (lat <= north)).sum())
+
+    inside = swapped = total = offset = 0
+    source, source_layer = resolve_vector_source(dataset["path"], dataset.get("layer"))
+    while True:
+        _meta, _fids, wkb, _fields = pyogrio.raw.read(source, layer=source_layer, columns=[],
+                                                       skip_features=offset, max_features=CHUNK_SIZE)
+        if wkb is None or not len(wkb):
+            break
+        xy = shapely.get_coordinates(shapely.from_wkb(wkb))
+        if len(xy):
+            inside += _in_box(xy[:, 0], xy[:, 1])
+            swapped += _in_box(xy[:, 1], xy[:, 0])
+            total += len(xy)
+        offset += len(wkb)
+        if len(wkb) < CHUNK_SIZE:
+            break
+    return inside, swapped, total
+
+
 def _overlaps(wgs: tuple, west: float, south: float, east: float, north: float) -> bool:
     minx, miny, maxx, maxy = wgs
     if maxy < south or miny > north:
@@ -313,6 +343,8 @@ def check_area_of_use(datasets: list[dict], *, aoi: dict | None = None) -> list:
     """Opt-in geographic sanity: each dataset's bounds are valid degrees when its CRS is geographic, do not
     collapse at Null Island (0, 0), touch a declared AOI, and lie inside the CRS's declared area of use. A vector
     layer also fails when any of its coordinates lies at Null Island, unless the declared AOI contains (0, 0).
+    A vector layer in a geographic CRS checked against an AOI fails as swapped when most of its coordinates
+    fall inside the AOI box only with latitude and longitude exchanged (SWAP_INSIDE_SHARE_MIN, SWAP_READ_SHARE_MAX).
 
     Bounds wholly outside the area of use fail (with a hint when swapping latitude and longitude lands
     inside it); bounds that only extend past it warn. A transverse Mercator CRS (a UTM zone, a national grid)
@@ -344,6 +376,24 @@ def check_area_of_use(datasets: list[dict], *, aoi: dict | None = None) -> list:
             results.append(result("crs.area_of_use", NOT_RUN, f"Cannot check {path} against its CRS area of use: no "
                                   "finite bounds.", **evidence))
             continue
+        if aoi_wgs is not None and dataset.get("kind") == "vector" and crs["horizontal_kind"] == "geographic":
+            try:
+                inside, swapped, total = _aoi_coordinate_shares(dataset, aoi_wgs)
+            except Exception:
+                total = 0  # unreadable coordinates: the checks below report it
+            if total:
+                read_share, swapped_share = inside / total, swapped / total
+                evidence.update(coordinate_count=total, aoi_coordinate_share=round(read_share, 6),
+                                swapped_aoi_coordinate_share=round(swapped_share, 6))
+                if swapped_share >= SWAP_INSIDE_SHARE_MIN and read_share <= SWAP_READ_SHARE_MAX:
+                    evidence["swapped_axes_suspected"] = True
+                    results.append(result(
+                        "crs.area_of_use", FAIL,
+                        f"{path}: {read_share:.1%} of its {total} coordinates lie inside the AOI box "
+                        f"{evidence['aoi_wgs84_bounds']} as read, but {swapped_share:.1%} do with latitude and "
+                        "longitude exchanged. The axes are swapped: latitude was written as x. Write longitude as x "
+                        "(pyproj always_xy=True, GDAL OAMS_TRADITIONAL_GIS_ORDER).", **evidence))
+                    continue
         minx, miny, maxx, maxy = (float(v) for v in bounds)
         if crs["horizontal_kind"] == "geographic" and (max(abs(miny), abs(maxy)) > 90.0001
                                                         or max(abs(minx), abs(maxx)) > 180.0001):

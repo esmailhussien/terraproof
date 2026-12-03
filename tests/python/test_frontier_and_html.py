@@ -289,6 +289,60 @@ def test_a_dataset_that_does_not_touch_the_aoi_fails(tmp_path, capsys):
     assert any(r["role"] == "aoi" for r in report["inputs"])
 
 
+def _grid(lon0: float, lat0: float, n: int = 4, step: float = 0.5) -> list:
+    return [(lon0 + i * step, lat0 + j * step) for i in range(n) for j in range(n)]
+
+
+def test_points_with_latitude_written_as_x_fail_as_swapped_against_the_aoi(tmp_path, capsys):
+    from terraproof.mcp.server import run_checks as mcp_run_checks
+
+    aoi = _write_vector(tmp_path / "germany.gpkg", [box(5.9, 47.3, 15.0, 55.1)], "EPSG:4326")
+    places = _grid(8.0, 49.0)  # inside Germany as (lon, lat)
+    correct = _write_vector(tmp_path / "correct.gpkg", [Point(x, y) for x, y in places], "EPSG:4326")
+    swapped = _write_vector(tmp_path / "swapped.gpkg", [Point(y, x) for x, y in places], "EPSG:4326")
+
+    code, report = _run(["check", str(correct), "--aoi", str(aoi)], capsys)
+    area = _check(report, "crs.area_of_use")
+    assert code == 0 and area["status"] == "pass" and "swapped_axes_suspected" not in area["evidence"]
+    assert (area["evidence"]["aoi_coordinate_share"], area["evidence"]["coordinate_count"]) == (1.0, 16)
+
+    code, report = _run(["check", str(swapped), "--aoi", str(aoi)], capsys)
+    area = _check(report, "crs.area_of_use")
+    assert code == 3 and area["status"] == "fail" and area["evidence"]["swapped_axes_suspected"] is True
+    assert area["evidence"]["aoi_coordinate_share"] == 0.0 and area["evidence"]["swapped_aoi_coordinate_share"] == 1.0
+    assert "0.0% of its 16 coordinates" in area["message"] and "latitude was written as x" in area["message"]
+    assert mcp_run_checks(paths=[str(swapped)], aoi=str(aoi))["report"] == report
+
+    # Without an AOI a swap inside valid degrees cannot be told from real data: unchanged (the documented limit).
+    area = _check(_run(["check", str(swapped), "--check-area-of-use"], capsys)[1], "crs.area_of_use")
+    assert area["status"] == "pass" and "swapped_axes_suspected" not in area["evidence"]
+
+
+def test_a_swap_past_ninety_degrees_is_named_as_a_swap_with_an_aoi(tmp_path, capsys):
+    aoi = _write_vector(tmp_path / "kansas.gpkg", [box(-102.1, 36.9, -94.6, 40.1)], "EPSG:4326")
+    swapped = _write_vector(tmp_path / "swapped.gpkg", [Point(y, x) for x, y in _grid(-100.0, 37.5)], "EPSG:4326")
+    area = _check(_run(["check", str(swapped), "--aoi", str(aoi)], capsys)[1], "crs.area_of_use")
+    assert area["status"] == "fail" and area["evidence"]["swapped_axes_suspected"] is True
+    assert "invalid_geographic_bounds" not in area["evidence"]
+    # Without the AOI the same layer keeps the degree-range failure.
+    area = _check(_run(["check", str(swapped), "--check-area-of-use"], capsys)[1], "crs.area_of_use")
+    assert area["status"] == "fail" and area["evidence"]["invalid_geographic_bounds"] is True
+
+
+@pytest.mark.parametrize("name, places", [
+    # Near latitude = longitude a correct layer also lands inside when swapped: as read wins, no swap.
+    ("diagonal.gpkg", _grid(29.0, 28.0, step=0.25)),
+    # Half the points inside as read is not a swap, whatever the swapped share.
+    ("half.gpkg", _grid(8.0, 49.0, n=2) + [(y, x) for x, y in _grid(8.0, 49.0, n=2)]),
+])
+def test_layers_mostly_inside_as_read_are_not_called_swapped(tmp_path, capsys, name, places):
+    aoi = _write_vector(tmp_path / "aoi.gpkg", [box(5.9, 24.0, 35.0, 55.1)], "EPSG:4326")
+    layer = _write_vector(tmp_path / name, [Point(x, y) for x, y in places], "EPSG:4326")
+    area = _check(_run(["check", str(layer), "--aoi", str(aoi)], capsys)[1], "crs.area_of_use")
+    assert "swapped_axes_suspected" not in area["evidence"]
+    assert area["evidence"]["aoi_coordinate_share"] >= 0.5
+
+
 # --- raster.mass_conservation ---------------------------------------------------------------------------------
 
 def test_mass_conservation_passes_an_area_weighted_transfer_and_fails_bilinear(tmp_path, capsys):
