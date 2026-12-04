@@ -551,6 +551,14 @@ def _arabic_details(check: dict) -> list[str]:
     return details
 
 
+# A GeoTIFF nodata value applies to every band, so a multi-band file is told to mask the fill, as in English.
+AR_NODATA_FAIL_MULTI_BAND = (
+    "قيمة عدم البيانات (nodata) غير معرّفة، والنطاق يحمل قيمة تعبئة (fill) معروفة بعيدة عن بقية قيمه، فتُحسب كبيانات؛ "
+    "احجب هذه الخلايا في النطاق المذكور قبل حساب الإحصاءات. قيمة nodata في GeoTIFF تسري على كل النطاقات، "
+    "فلا تعرّفها إلا إذا لم يحملها نطاق آخر كبيانات صالحة."
+)
+
+
 def arabic_message(check: dict) -> str:
     """The Arabic summary of a check outcome with its numbers, or its English message when none is written."""
     summary = AR_CHECK_SUMMARIES.get(check["id"], {}).get(check["status"])
@@ -559,6 +567,8 @@ def arabic_message(check: dict) -> str:
         summary = AR_GEODESIC_PASS
     if check["id"] == "raster.mass_conservation" and (check.get("evidence") or {}).get("source_totals"):
         summary = AR_SUMMED_SOURCES.get(check["status"], summary)
+    if check["id"] == "raster.nodata_declared" and check["status"] == "fail"             and (check.get("evidence") or {}).get("band_count", 1) > 1:
+        summary = AR_NODATA_FAIL_MULTI_BAND
     if summary is None:
         return check["message"]
     details = _arabic_details(check)

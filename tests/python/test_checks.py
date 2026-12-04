@@ -330,9 +330,16 @@ def test_the_nodata_advice_does_not_mask_valid_cells_of_other_bands(make_raster,
     assert found.status == "fail"
     assert [fill["band"] for fill in found.evidence["undeclared_fill"]] == [1]
     assert "-a_nodata 65535" not in found.message and "applies to every band" in found.message
+    # Sixth review: the Arabic report gave the old "declare it as nodata or mask it" advice.
+    from terraproof.evidence.report import arabic_message
+
+    arabic = arabic_message(found.to_dict())
+    assert "احجب هذه الخلايا في النطاق المذكور" in arabic and "تسري على كل النطاقات" in arabic
+    assert "عرّفها كقيمة nodata أو احجبها" not in arabic
 
     found = one(evaluate([make_raster("one.tif", _dem(-9999), nodata=None)])[0], "raster.nodata_declared")
     assert "gdal_edit.py -a_nodata -9999)" in found.message
+    assert "عرّفها كقيمة nodata أو احجبها" in arabic_message(found.to_dict())
 
 
 def test_the_mean_without_fill_keeps_tiny_values(make_raster, evaluate):

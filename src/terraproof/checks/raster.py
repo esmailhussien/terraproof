@@ -205,6 +205,7 @@ def check_nodata(dataset: dict, valid_value: float | None = None) -> list:
                 f"{path} declares no nodata, but " + "; ".join(_describe_fill(fill) for fill in fills)
                 + ". Those cells are counted as data. " + _fill_advice(fills, len(dataset["bands"])),
                 input=path,
+                band_count=len(dataset["bands"]),
                 bands_without_nodata=missing,
                 undeclared_fill=fills,
             )
