@@ -12,7 +12,7 @@ Terraproof helps AI coding agents do geospatial work they can prove. It gives an
 
 Routing, local inspection and checks run offline. No model API key is needed.
 
-**Status:** experimental (v0.15.0). See [Evaluation status](#evaluation-status) for what has and has not been measured.
+**Status:** experimental (v0.16.0). See [Evaluation status](#evaluation-status) for what has and has not been measured.
 
 **Scientific workflow core (experimental):** [scientific workflows](docs/SCIENTIFIC_WORKFLOWS.md)
 adds a Landsat surface-temperature route from reviewed intent through local processing,
@@ -260,6 +260,8 @@ Each skill lives in `skills/<name>/` with a `SKILL.md`, references, and a `skill
   - **Earth Search v1 Items users reported:** the offset check never passed a wrong decode. It answered for 15 of 24 offset-removed scenes.
   - **NDVI on Planetary Computer and Earth Search c1:** with `--stac-item`, `rs.index_formula` answered all 40 real scenes drawn by seed. 0 wrong NDVIs passed and 0 correct ones failed. Without the Item, NDVI on raw Planetary Computer DN still passes.
 - **Landsat Collection 2 Level-2 (Phase 17):** with `--stac-item`, `rs.index_formula` answered all 40 real Planetary Computer Landsat 8/9 scenes drawn by seed. 0 raw-DN NDVIs passed and 0 correct ones failed. Without the Item, NDVI on raw Landsat DN still passes.
+- **Swapped latitude/longitude (Phase 18):** with `--aoi`, `crs.area_of_use` named the swap in 39 of 40 seed-drawn countries' point layers, and flagged 0 of 40 correct layers.
+- **Undeclared fill (Phase 19):** on real files from 24 Planetary Computer collections with the nodata tag removed, `raster.nodata_declared` named 8 of 9 conventional fill values, below its registered 90 % bar. It raised 0 false alarms on 30 declared or fill-free windows. Fill close to the data and fill values not on its list are not named.
   - **Lint rules `TP006`/`TP007`:** on 80 fresh public projects, 80 % of decided flags were real, but they found only 3 of 16 consequential errors. They are narrow, and silence is not a clean bill.
   - See [Sentinel-2 checks](docs/SENTINEL2_CHECKS.md) and [Earth Search v1 offset state](docs/SENTINEL2_OFFSET_STATE.md).
 - **Real hosts:** tool use through MCP has been verified with Codex, Claude Code, Antigravity (Gemini) and OpenCode (Phase 8 P4, ten runs with real tool calls). Cursor and Copilot are unit-tested against their documented layouts only.

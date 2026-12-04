@@ -5,20 +5,46 @@ Section 1 records the **v0.4.0 (Phase 4)** release evidence, the post-0.4.0 v5 r
 ---
 
 
-## v0.15.0 release — prepared 2026-12-02
+## v0.16.0 release — prepared 2026-12-04
+
+Phases 18–19 and fixes. Measured:
+- **Swapped latitude/longitude in `crs.area_of_use` with `--aoi`:** 40 Natural Earth countries; 39 of 40 swapped layers named, 0 of 40 correct layers flagged.
+- **Undeclared fill in `raster.nodata_declared`:** real files from 24 Planetary Computer collections; 8 of 9 conventional fills named (registered bar 90 %, missed by one file, shipped with the limit documented), 0 false alarms on 30 windows.
+- **Fixes:** `rs.baseline_consistency` no longer fails consistent Earth Search v1 Items (two real Items checked); tests collect without the `mcp` extra.
+
+No agent run.
+
+- [ ] PR CI green on the release head, then merged with a regular merge commit.
+- [ ] Tag the merge commit `v0.16.0` and push the tag (annotated); `publish-python.yml` runs.
+- [ ] Publish the npm tarball (`npm whoami` first; `npm publish --access public`; browser/2FA).
+- [ ] Approve the `pypi` deployment only after the TestPyPI install jobs pass.
+- [ ] GitHub release *Terraproof v0.16.0* with the npm tarball, wheel and sdist, verified against
+  both registries. Marked Latest.
+- [ ] Post-release: `npx terraproof@0.16.0 --version` and `route` from a blank directory outside the
+  repository, and `pip install "terraproof[mcp]==0.16.0"` in a fresh venv (short path) runs `inspect`,
+  `check`, `verify --plan`, `lint`, `demo`, and lists eight MCP tools.
+
+## v0.15.0 release — 2026-12-02
+
+Released:
+- **Merge and tag:** merge `aaeb281` (#51), annotated tag `v0.15.0`.
+- **PyPI:** wheel `471aaba1…`, sdist `18c23151…`.
+- **npm:** shasum `0e2e8b8e…`, tagged latest.
+- **GitHub release:** marked Latest; its three files match both registries' hashes.
+- **Smoke test:** passed. On a measured Landsat 8 scene, the PyPI package passed the correct NDVI and failed the raw-DN one with its cause named.
 
 Phase 17: `rs.index_formula` decodes Landsat Collection 2 Level-2 sources from the STAC Item. Measured:
 - **NDVI check with `--stac-item` on Landsat 8/9:** 40 real Planetary Computer scenes, all 40 answered, with no false assurance and no wrong answer.
 
 No agent run.
 
-- [ ] PR CI green on the release head, then merged with a regular merge commit.
-- [ ] Tag the merge commit `v0.15.0` and push the tag (annotated); `publish-python.yml` runs.
-- [ ] Publish the npm tarball (`npm whoami` first; `npm publish --access public`; browser/2FA).
-- [ ] Approve the `pypi` deployment only after the TestPyPI install jobs pass.
-- [ ] GitHub release *Terraproof v0.15.0* with the npm tarball, wheel and sdist, verified against
+- [x] PR CI green on the release head, then merged with a regular merge commit.
+- [x] Tag the merge commit `v0.15.0` and push the tag (annotated); `publish-python.yml` runs.
+- [x] Publish the npm tarball (`npm whoami` first; `npm publish --access public`; browser/2FA).
+- [x] Approve the `pypi` deployment only after the TestPyPI install jobs pass.
+- [x] GitHub release *Terraproof v0.15.0* with the npm tarball, wheel and sdist, verified against
   both registries. Marked Latest.
-- [ ] Post-release: `npx terraproof@0.15.0 --version` and `route` from a blank directory outside the
+- [x] Post-release: `npx terraproof@0.15.0 --version` and `route` from a blank directory outside the
   repository, and `pip install "terraproof[mcp]==0.15.0"` in a fresh venv (short path) runs `inspect`,
   `check`, `verify --plan`, `lint`, `demo`, and lists eight MCP tools.
 

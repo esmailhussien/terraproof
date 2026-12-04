@@ -16,7 +16,12 @@ from terraproof.checks import run_checks
 from terraproof.checks.index_formula import check_index_formula
 from terraproof.cli import main as cli_main
 from terraproof.inspect import inspect_dataset
-from terraproof.mcp.server import mcp
+try:  # optional [mcp] extra
+    from terraproof.mcp.server import mcp
+except ImportError:
+    mcp = None
+
+needs_mcp = pytest.mark.skipif(mcp is None, reason="the mcp extra is not installed")
 
 GRID = from_origin(500000, 5000000, 10, 10)
 OUT_NODATA = -9999.0
@@ -443,6 +448,7 @@ def test_dnbr_pre_and_post_roles_map_to_s2_assets(tmp_path):
     assert not any(c.id == "rs.scale_applied_once" for c in results)
 
 
+@needs_mcp
 def test_cli_mcp_and_project_plumbing_for_stac_item_and_band_assets(tmp_path, capsys):
     red_refl, nir_refl = _make_reflectance_pair(shape=(32, 32), seed=99)
     red_dn = np.round(red_refl * 10000.0 + 1000.0).astype("uint16")

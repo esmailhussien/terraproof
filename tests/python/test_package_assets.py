@@ -8,7 +8,13 @@ from terraproof import _common
 from terraproof.evals import specs
 from terraproof.evals.harness import run_benchmark
 from terraproof.evals.recipes import REGISTRY
-from terraproof.mcp.skills import SectionError, load_section
+
+try:  # terraproof.mcp loads the server, which needs the optional [mcp] extra
+    from terraproof.mcp.skills import SectionError, load_section
+except ImportError:
+    load_section = None
+
+needs_mcp = pytest.mark.skipif(load_section is None, reason="the mcp extra is not installed")
 
 
 def test_common_and_eval_locators_find_assets_beside_installed_package(tmp_path, monkeypatch):
@@ -35,12 +41,14 @@ def test_default_eval_fixtures_use_working_project_cache(tmp_path, monkeypatch):
     assert list(cache.iterdir()) == []
 
 
+@needs_mcp
 def test_registered_unicode_heading_anchor_is_loadable():
     section = load_section('sar-basics', 'calibrate-to-β⁰-σ⁰-or-γ⁰-with-the-product-luts')
     assert section['text'].strip()
     assert section['skill'] == 'sar-basics'
 
 
+@needs_mcp
 @pytest.mark.parametrize('identifier', ['../SKILL.md', 'σ⁰/../SKILL.md', 'σ⁰\\SKILL.md', 'quick-reference\n', 'σ⁰\x00'])
 def test_unicode_identifier_support_still_rejects_paths_and_control_characters(identifier):
     with pytest.raises(SectionError, match='invalid section name'):

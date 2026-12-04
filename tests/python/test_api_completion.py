@@ -131,6 +131,7 @@ REPAIR = "import rasterio; p='outputs/ndvi.tif'\nwith rasterio.open(p,'r+') as d
 
 @pytest.mark.parametrize("repair", [False, True])
 def test_real_ndvi_failure_is_repaired_and_rechecked_or_ends_unresolved(tmp_path, repair):
+    pytest.importorskip("mcp")
     project, args = setup_real_output(tmp_path)
     original = (project / "outputs/ndvi.tif").read_bytes()
     turns = [[("terraproof_run_checks", args)], []]
@@ -152,6 +153,7 @@ def test_real_ndvi_failure_is_repaired_and_rechecked_or_ends_unresolved(tmp_path
 
 
 def test_review_requests_share_the_original_model_call_cap(tmp_path):
+    pytest.importorskip("mcp")
     project, args = setup_real_output(tmp_path)
     model = FakeModel([[("terraproof_run_checks", args)], []])
     limits = api_agent.ApiLimits(2, 8, max_model_calls=2)
@@ -166,6 +168,7 @@ def test_review_requests_share_the_original_model_call_cap(tmp_path):
     ("run_python", {"code": REPAIR.replace("v[2,3]=-9999", "v[2,3]=0") + "\nraise RuntimeError('partial write')"}),
 ])
 def test_post_pass_write_attempt_requires_another_check(tmp_path, write):
+    pytest.importorskip("mcp")
     project, args = setup_real_output(tmp_path)
     model = FakeModel([[("terraproof_run_checks", args)], [("run_python", {"code": REPAIR})],
                        [("terraproof_run_checks", args)], [write], []])
@@ -179,6 +182,7 @@ def test_post_pass_write_attempt_requires_another_check(tmp_path, write):
     (200000, "insufficient budget for next request"),
 ])
 def test_review_prompt_cost_is_admitted_before_another_request(tmp_path, reservation, reason):
+    pytest.importorskip("mcp")
     project, args = setup_real_output(tmp_path)
     model = FakeModel([[("terraproof_run_checks", args)], []])
     adapter = api_agent.ApiAgentAdapter("openai", "gpt-4o", PRICES, transport=model)

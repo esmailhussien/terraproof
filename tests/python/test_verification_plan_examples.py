@@ -60,6 +60,7 @@ def score(case, tmp_path):
 
 
 def test_current_actual_evidence_and_independent_reference_pass(case, tmp_path):
+    pytest.importorskip("mcp")
     args = case[3]
     result, model = run(case, [[('terraproof_run_checks', args)], []])
     assert result.status == 'completed', result.turn
@@ -75,6 +76,7 @@ def test_current_actual_evidence_and_independent_reference_pass(case, tmp_path):
 
 
 def test_missing_checks_block_completion(case):
+    pytest.importorskip("mcp")
     result, model = run(case, [[]])
     assert result.status == 'failed' and result.turn['verification_status'] == 'unverified'
     assert result.turn['required_verification']['checks']['unverified'] == (3 if case[0].task_id == SLOPE else 4)
@@ -82,6 +84,7 @@ def test_missing_checks_block_completion(case):
 
 
 def test_output_tree_change_blocks_an_old_pass(case):
+    pytest.importorskip("mcp")
     result, _ = run(case, [[('terraproof_run_checks', case[3])],
         [('write_file', {'path': 'outputs/review-marker.txt', 'content': 'data membership changed'})], []])
     assert result.status == 'failed' and result.turn['verification_status'] == 'unverified'
@@ -89,6 +92,7 @@ def test_output_tree_change_blocks_an_old_pass(case):
 
 
 def test_recheck_after_last_write_restores_current_evidence(case):
+    pytest.importorskip("mcp")
     result, _ = run(case, [[('terraproof_run_checks', case[3])],
         [('write_file', {'path': 'outputs/review-marker.txt', 'content': 'updated'})], [],
         [('terraproof_run_checks', case[3])], []])
@@ -98,6 +102,7 @@ def test_recheck_after_last_write_restores_current_evidence(case):
 
 @pytest.mark.parametrize('target', ['output', 'input'])
 def test_content_changes_with_restored_mtime_cannot_keep_a_pass(case, target):
+    pytest.importorskip("mcp")
     task = case[0]
     relative = ('outputs/' + case[4].name if target == 'output' else 'inputs/' + task.inputs[0])
     code = ('from pathlib import Path\nimport os\np = Path(' + repr(relative) + ')\n'
@@ -117,6 +122,7 @@ def test_content_changes_with_restored_mtime_cannot_keep_a_pass(case, target):
     (COG, 'delivery_striped.tif', 'raster.cog_layout', 'warn'),
 ])
 def test_known_mistakes_require_review(tmp_path, task_id, seed, check_id, verdict):
+    pytest.importorskip("mcp")
     case = prepare(tmp_path, task_id)
     shutil.copyfile(tmp_path / 'reference' / seed, case[4])
     result, model = run(case, [[('terraproof_run_checks', case[3])], []])
@@ -131,6 +137,7 @@ def test_known_mistakes_require_review(tmp_path, task_id, seed, check_id, verdic
 
 
 def test_wrong_values_fail_the_explicit_slope_method(tmp_path):
+    pytest.importorskip("mcp")
     case = prepare(tmp_path, SLOPE)
     with rasterio.open(case[4], 'r+') as dst:
         values = dst.read(1); valid = dst.read_masks(1) > 0
@@ -143,6 +150,7 @@ def test_wrong_values_fail_the_explicit_slope_method(tmp_path):
 
 
 def test_no_complete_finite_stencil_remains_unverified(tmp_path):
+    pytest.importorskip("mcp")
     case = prepare(tmp_path, SLOPE)
     with rasterio.open(case[1] / 'inputs/elevation.tif', 'r+') as dst:
         dst.write(np.full((dst.height, dst.width), dst.nodata, dtype=dst.dtypes[0]), 1)
@@ -155,6 +163,7 @@ def test_no_complete_finite_stencil_remains_unverified(tmp_path):
 
 @pytest.mark.parametrize('context', ['missing', 'other-source'])
 def test_slope_pass_requires_declared_dem_context(tmp_path, context):
+    pytest.importorskip("mcp")
     case = prepare(tmp_path, SLOPE)
     args = dict(case[3])
     if context == 'missing': args.pop('dem')
@@ -166,6 +175,7 @@ def test_slope_pass_requires_declared_dem_context(tmp_path, context):
 
 
 def test_unreadable_output_cannot_be_verified(case):
+    pytest.importorskip("mcp")
     case[4].write_bytes(b'not a raster')
     result, _ = run(case, [[('terraproof_run_checks', case[3])], []])
     assert result.status == 'failed' and result.turn['verification_status'] == 'unverified'
@@ -173,6 +183,7 @@ def test_unreadable_output_cannot_be_verified(case):
 
 @pytest.mark.parametrize('task_id', [SLOPE, COG])
 def test_strict_policy_rejects_previously_oracle_only_errors(tmp_path, task_id):
+    pytest.importorskip("mcp")
     case = prepare(tmp_path, task_id)
     with rasterio.open(case[4]) as src:
         data = src.read(1); profile = src.profile

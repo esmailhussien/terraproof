@@ -249,7 +249,8 @@ terraproof check out/ndvi.tif \
 | Landsat 9 | 20 | **20** | **20** |
 
 - **Pass `--stac-item`.** Without it, every raw-DN NDVI in the run passed. This is the limit the table measures.
-- **Not claimed:** Landsat 4–7, other indices, unmasked fill (DN 0), and other catalogues.
+- **Not claimed:** Landsat 4–7, other indices, and other catalogues.
+- **Unmasked fill (DN 0), probed but not measured:** on one scene outside the drawn set (`LC08_L2SP_176039_20240326_02_T1`, a 512 × 512 edge window with 128,613 fill cells), fill decoded to −0.2 failed in every run. That covers NDVI and reflectance, with or without a declared nodata, and with or without the Item. `rs.index_formula` names the cell count (`unsupported_output_cells`), and `rs.scale_applied_once` names the DN 0 pixels (`unmasked_dn_zero_pixels`). This is one probe, not a measurement.
 - **A Planetary Computer gap found along the way:** 17 of the 40 Items link an `mtl.json` file that does not exist, though their `mtl.xml` does. The check does not read the MTL, so this does not affect it.
 
 ---

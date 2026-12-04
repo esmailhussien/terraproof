@@ -822,7 +822,7 @@ def _scale_applied_once(
         if lost_dn_zero:
             nodata_ev["unmasked_dn_zero_pixels"] = lost_dn_zero
             msg = (
-                f"{lost_dn_zero} Sentinel-2 DN 0 (nodata) pixel(s) became valid output pixels "
+                f"{lost_dn_zero} source DN 0 (nodata) pixel(s) became valid output pixels "
                 f"({lost_nodata} total unmasked source nodata pixels); mask DN 0 before decoding or computing statistics."
             )
         else:
@@ -1238,14 +1238,16 @@ def check_temporal_scope(items: list[dict], time_range: tuple[str, str] | list |
 def _baseline_regime(item: dict) -> tuple[str | None, str]:
     """An item's Sentinel-2 radiometric offset regime from explicit metadata only:
     `earthsearch:boa_offset_applied`, `s2:processing_baseline`, and the offsets of its asset
-    bands that carry a scale (reflectance). Acquisition dates are not used: ESA reprocessing
-    gives older acquisitions newer baselines. Conflicting metadata returns None (not-run)."""
+    bands at the L2A reflectance scale 0.0001, also when stored as float32 (AOT and WVP use 0.001 and
+    carry no BOA offset).
+    Acquisition dates are not used: ESA reprocessing gives older acquisitions newer baselines.
+    Conflicting metadata returns None (not-run)."""
     boa_applied = item.get("earthsearch_boa_offset_applied")
     if boa_applied is not None and not isinstance(boa_applied, bool):
         return None, f"unreadable earthsearch:boa_offset_applied {boa_applied!r}"
     offsets = {round(float(band["offset"]), 6) for asset in (item.get("assets") or {}).values()
                for band in asset.get("bands") or []
-               if isinstance(band.get("scale"), (int, float)) and band["scale"] != 1
+               if isinstance(band.get("scale"), (int, float)) and math.isclose(band["scale"], 1e-4, rel_tol=1e-5)
                and isinstance(band.get("offset"), (int, float)) and math.isfinite(band["offset"])}
     if len(offsets) > 1:
         return "mixed", f"asset raster:bands offsets {sorted(offsets)}"
@@ -1295,6 +1297,25 @@ def _baseline_regime(item: dict) -> tuple[str | None, str]:
 
 
 BASELINE_RULES = {"same-side": None, "04.00-or-later": "post-04.00", "before-04.00": "pre-04.00"}
+# Messages describe a regime by its stored offset: Earth Search v1 serves 04.00+ scenes with the
+# offset already removed, so they share the "pre-04.00" regime although their baseline is newer.
+REGIME_LABELS = {
+    "pre-04.00": "stored offset 0 (before baseline 04.00, or removed by the catalog)",
+    "post-04.00": "stored offset -0.1 (baseline 04.00 or later)",
+}
+# A declared side rule names the processing baseline, so an item's side is its stated baseline. An item that
+# states none is placed only by a stored offset of -0.1, which exists from 04.00 on; a stored offset of 0 may be
+# a catalog's removal, so it places the item on neither side.
+SIDE_LABELS = {"pre-04.00": "before baseline 04.00", "post-04.00": "baseline 04.00 or later"}
+
+
+def _baseline_side(item: dict, regime: str | None) -> str | None:
+    if regime is None:
+        return None
+    version, err = _parse_s2_baseline(item["s2_processing_baseline"]) if item.get("s2_processing_baseline") else (None, None)
+    if err or version is None:
+        return regime if regime in ("post-04.00", "mixed") else None
+    return "post-04.00" if version >= (4, 0) else "pre-04.00"
 
 
 def check_baseline_consistency(items: list[dict], baseline_rule: str | None = None) -> list:
@@ -1304,7 +1325,8 @@ def check_baseline_consistency(items: list[dict], baseline_rule: str | None = No
     do not. Compositing or differencing across the change without harmonising the offset adds a 0.1 step.
 
     `baseline_rule` is `same-side` (the default: all items on one side of 04.00), `04.00-or-later` or
-    `before-04.00` (every item on that side)."""
+    `before-04.00` (every item on that side, by its stated s2:processing_baseline, or by its stored offset when
+    it states none). A declared side still fails when the items' stored offsets differ."""
     evidence: dict = {"inputs": [item["path"] for item in items]}
     if baseline_rule is not None:
         evidence["baseline_rule"] = baseline_rule
@@ -1324,36 +1346,41 @@ def check_baseline_consistency(items: list[dict], baseline_rule: str | None = No
         regime, source = _baseline_regime(item)
         records.append({"item": item["path"], "id": item.get("id"),
                         "s2:processing_baseline": item.get("s2_processing_baseline"), "regime": regime,
-                        "source": source})
+                        "side": _baseline_side(item, regime), "source": source})
     regimes = sorted({r["regime"] for r in records if r["regime"] is not None})
     unknown = [r["item"] for r in records if r["regime"] is None]
     evidence.update(items=records, regimes=regimes, unknown_items=unknown)
     if required is not None:
-        breaking = [r["id"] or r["item"] for r in records if r["regime"] is not None and r["regime"] != required]
+        breaking = [r["id"] or r["item"] for r in records if r["side"] not in (None, "mixed", required)]
         if breaking:
             return [result("rs.baseline_consistency", FAIL,
-                           f"Baseline rule {baseline_rule}: {len(breaking)} STAC item(s) are not {required} "
+                           f"Baseline rule {baseline_rule}: {len(breaking)} STAC item(s) are not {SIDE_LABELS[required]} "
                            f"({breaking}). Use items from the declared side of the 04.00 offset change, or apply "
                            "each item's own offset.", **evidence)]
-        if unknown:
+        known_conflict = "mixed" in regimes or len(regimes) > 1
+        unsided = [r["item"] for r in records if r["side"] is None]
+        if unsided and not known_conflict:
             return [result("rs.baseline_consistency", NOT_RUN,
-                           f"Cannot check baseline rule {baseline_rule}: {len(unknown)} item(s) state neither "
-                           "s2:processing_baseline nor a reflectance band offset.", **evidence)]
-        return [result("rs.baseline_consistency", PASS,
-                       f"All {len(items)} STAC items satisfy baseline rule {baseline_rule} ({required}).", **evidence)]
+                           f"Cannot check baseline rule {baseline_rule}: {len(unsided)} item(s) state no "
+                           "s2:processing_baseline, and their stored offsets (0, which a catalog may have removed, "
+                           "or none) do not tell their side.", unsided_items=unsided, **evidence)]
+        if not known_conflict:
+            return [result("rs.baseline_consistency", PASS,
+                           f"All {len(items)} STAC items satisfy baseline rule {baseline_rule}: "
+                           f"{SIDE_LABELS[required]}, {REGIME_LABELS[regimes[0]]}.", **evidence)]
     if "mixed" in regimes or {"pre-04.00", "post-04.00"} <= set(regimes):
         pre = [r["id"] or r["item"] for r in records if r["regime"] == "pre-04.00"]
         post = [r["id"] or r["item"] for r in records if r["regime"] == "post-04.00"]
         mixed = [r["id"] or r["item"] for r in records if r["regime"] == "mixed"]
-        detail = f"before 04.00 (offset 0): {pre}; from 04.00 (offset -0.1): {post}"
+        detail = f"{REGIME_LABELS['pre-04.00']}: {pre}; {REGIME_LABELS['post-04.00']}: {post}"
         if mixed:
             detail += f"; mixed band offsets within an item: {mixed}"
         return [result("rs.baseline_consistency", FAIL,
-                       f"The STAC items mix Sentinel-2 processing baselines across the 04.00 offset change ({detail}). "
+                       f"The STAC items mix Sentinel-2 stored BOA offsets across the 04.00 offset change ({detail}). "
                        "Apply each item's own offset before compositing or differencing them.", **evidence)]
     if unknown:
         return [result("rs.baseline_consistency", NOT_RUN,
                        f"Cannot compare processing baselines: {len(unknown)} item(s) state neither "
                        "s2:processing_baseline nor a reflectance band offset.", **evidence)]
     return [result("rs.baseline_consistency", PASS,
-                   f"All {len(items)} STAC items share one processing-baseline regime ({regimes[0]}).", **evidence)]
+                   f"All {len(items)} STAC items share one BOA offset regime: {REGIME_LABELS[regimes[0]]}.", **evidence)]

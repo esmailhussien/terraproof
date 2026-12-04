@@ -385,6 +385,9 @@ def check_index_formula(
             )
 
             compared = mismatched = unsupported = extra_masked = 0
+            # unsupported = finite values without source support + NaN where the source is nodata (NaN not
+            # declared) + NaN where every source is valid (a value missing from the output).
+            value_unsupported = nan_unsupported = nan_supported = 0
             for row in range(0, dst.height, WINDOW_SIZE):
                 for col in range(0, dst.width, WINDOW_SIZE):
                     window = Window(col, row, min(WINDOW_SIZE, dst.width - col), min(WINDOW_SIZE, dst.height - row))
@@ -405,16 +408,24 @@ def check_index_formula(
                     observed = np.ma.getdata(out) * calibration["output"]["scale"] + calibration["output"]["offset"]
                     output_unmasked = ~np.ma.getmaskarray(out)
                     output_valid = output_unmasked & np.isfinite(observed)
-                    unsupported += int(np.count_nonzero(output_unmasked & (~source_valid | ~np.isfinite(observed))))
+                    nonfinite = output_unmasked & ~np.isfinite(observed)
+                    value_unsupported += int(np.count_nonzero(output_unmasked & ~source_valid & ~nonfinite))
+                    nan_unsupported += int(np.count_nonzero(nonfinite & ~source_valid))
+                    nan_supported += int(np.count_nonzero(nonfinite & source_valid))
+                    unsupported += int(np.count_nonzero(output_unmasked & (~source_valid | nonfinite)))
                     extra_masked += int(np.count_nonzero(source_valid & ~output_unmasked))
                     keep = source_valid & output_valid
                     compared += int(np.count_nonzero(keep))
                     mismatched += int(np.count_nonzero(keep & ~np.isclose(observed, expected, rtol=RTOL, atol=ATOL)))
             evidence.update(compared_cells=compared, mismatched_cells=mismatched,
                             unsupported_output_cells=unsupported, extra_masked_cells=extra_masked)
+            if unsupported:
+                evidence.update(unsupported_value_cells=value_unsupported,
+                                undeclared_nan_cells=nan_unsupported, nan_with_valid_source_cells=nan_supported)
 
-            # On fail with STAC-decoded integer bands, diagnose common BOA offset mistakes.
-            if (mismatched or unsupported) and stac_applied_roles:
+            # On mismatched cells with STAC-decoded integer bands, diagnose common BOA offset mistakes. When every
+            # compared cell matches, an offset mistake cannot be the cause, so unsupported cells alone are not diagnosed.
+            if mismatched and stac_applied_roles:
                 has_nonzero_offset = any(
                     not math.isclose(res["offset"], 0.0, abs_tol=1e-9)
                     for res in stac_applied_roles.values()
@@ -472,6 +483,29 @@ def check_index_formula(
                 FAIL,
                 f"Delivered {name} disagrees with calibrated {label}: "
                 f"matches {name} computed after subtracting 1000 DN from a scene whose resolved BOA offset is 0.",
+                **evidence,
+            )]
+        if unsupported and not mismatched:
+            reference = (
+                f"{label} decoded from file headers only (source decoding was not verified)"
+                if headers_only_unverified else f"calibrated {label}"
+            )
+            causes = []
+            if value_unsupported:
+                causes.append(f"holds values in {value_unsupported} cell(s) where a source band is nodata or {name} "
+                              "is undefined. Those output cells must be nodata: write them as the output's nodata, "
+                              f"for example by masking source fill such as DN 0 before computing {name}")
+            if nan_unsupported:
+                causes.append(f"holds NaN in {nan_unsupported} cell(s) where a source band is nodata or {name} is "
+                              "undefined, but does not declare NaN as its nodata, so they count as data. Declare "
+                              "nodata = NaN on the output")
+            if nan_supported:
+                causes.append(f"holds NaN in {nan_supported} cell(s) where every source band is valid and {name} is "
+                              "defined. Those values are missing from the output: the sources are not at fault")
+            return [result(
+                CHECK_ID,
+                FAIL,
+                f"Every compared {name} cell matches {reference}, but the delivered {name} " + "; it also ".join(causes) + ".",
                 **evidence,
             )]
         if headers_only_unverified:

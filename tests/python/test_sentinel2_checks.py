@@ -8,17 +8,24 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-import anyio
 import numpy as np
 import pytest
 import rasterio
-from mcp import Client
 from rasterio.transform import from_origin
 
 from terraproof.cli import main as cli_main
 from terraproof.inspect import inspect_dataset
 from terraproof.lint import lint_notebook, lint_paths, lint_source, render_lint_markdown
-from terraproof.mcp.server import mcp
+
+try:  # optional [mcp] extra
+    import anyio
+    from mcp import Client
+
+    from terraproof.mcp.server import mcp
+except ImportError:
+    mcp = None
+
+needs_mcp = pytest.mark.skipif(mcp is None, reason="the mcp extra is not installed")
 
 SIDE = 32
 TRANSFORM = from_origin(500000.0, 3330000.0, 10.0, 10.0)
@@ -467,6 +474,7 @@ def test_s2_conflicting_or_missing_stac_metadata_is_not_run_never_pass(
     assert res.status == "not-run"
 
 
+@needs_mcp
 def test_s2_stac_item_cli_and_mcp_exact_parity(tmp_path, capsys):
     """CLI --stac-item / --stac-asset and MCP run_checks produce identical evidence reports on real ES v1 shape."""
     dn = np.full((SIDE, SIDE), 2400, dtype="uint16")
@@ -560,6 +568,45 @@ def test_baseline_consistency_detects_earthsearch_vs_planetary_computer_mismatch
     )
     res_unreliable = _one(evaluate([str(es_real_1), str(es_false)], check_baseline=True)[0], "rs.baseline_consistency")
     assert res_unreliable.status == "not-run"
+
+
+def _es_v1_assets(red_offset: float = -0.1, nir_offset: float = -0.1) -> dict:
+    """Asset bands as Earth Search v1 serves them (S2B_35RQQ_20240714_0_L2A): reflectance at scale 0.0001,
+    AOT and WVP at scale 0.001 with offset 0, SCL unscaled; every asset carries the role "reflectance"."""
+    roles = ["data", "reflectance"]
+    return {
+        "red": {"href": "red.tif", "roles": roles, "raster:bands": [{"scale": 0.0001, "offset": red_offset}]},
+        "nir": {"href": "nir.tif", "roles": roles, "raster:bands": [{"scale": 0.0001, "offset": nir_offset}]},
+        "aot": {"href": "aot.tif", "roles": roles, "raster:bands": [{"scale": 0.001, "offset": 0}]},
+        "wvp": {"href": "wvp.tif", "roles": roles, "raster:bands": [{"scale": 0.001, "offset": 0}]},
+        "scl": {"href": "scl.tif", "roles": roles, "raster:bands": [{"nodata": 0}]},
+    }
+
+
+def test_baseline_consistency_ignores_aot_wvp_scale_on_real_earth_search_items(tmp_path, evaluate):
+    """Two Earth Search v1 items of one tile and baseline 05.10 pass: AOT/WVP (scale 0.001, offset 0) are
+    not reflectance bands and do not make an item "mixed". Reflectance bands that disagree still fail."""
+    items = [
+        _write_stac(tmp_path / f"{item_id}.json", _s2_stac_doc(
+            item_id=item_id,
+            properties={"s2:processing_baseline": "05.10", "earthsearch:boa_offset_applied": True},
+            assets=_es_v1_assets(),
+        ))
+        for item_id in ("S2B_35RQQ_20240714_0_L2A", "S2B_35RQQ_20240704_0_L2A")
+    ]
+    res = _one(evaluate([str(p) for p in items], check_baseline=True)[0], "rs.baseline_consistency")
+    assert res.status == "pass", res.message
+    assert "mixed" not in res.message
+    # 05.10 items with the offset removed are described by stored offset, not as "pre-04.00" scenes
+    assert "stored offset 0 (before baseline 04.00, or removed by the catalog)" in res.message
+    assert "pre-04.00" not in res.message
+
+    mixed = _write_stac(tmp_path / "mixed.json", _s2_stac_doc(
+        item_id="MIXED_REFLECTANCE", properties={}, assets=_es_v1_assets(nir_offset=0.0),
+    ))
+    res_mixed = _one(evaluate([str(items[0]), str(mixed)], check_baseline=True)[0], "rs.baseline_consistency")
+    assert res_mixed.status == "fail"
+    assert "mixed band offsets within an item: ['MIXED_REFLECTANCE']" in res_mixed.message
 
 
 @pytest.mark.parametrize("full_scan", [False, True])

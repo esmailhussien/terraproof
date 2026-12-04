@@ -24,7 +24,12 @@ except ImportError:
 from terraproof._common import InputError
 from terraproof.cli import main as cli_main
 from terraproof.inspect import inspect_dataset
-from terraproof.mcp.server import run_checks as mcp_run_checks
+try:  # optional [mcp] extra
+    from terraproof.mcp.server import run_checks as mcp_run_checks
+except ImportError:
+    mcp_run_checks = None
+
+needs_mcp = pytest.mark.skipif(mcp_run_checks is None, reason="the mcp extra is not installed")
 
 
 def _write_raster(path: Path, data: np.ndarray, *, crs: str = "EPSG:32636", transform=None, nodata=-9999.0) -> Path:
@@ -338,6 +343,7 @@ def test_bathymetry_invalid_new_config_fields_raise_usage_error(tmp_path: Path, 
 # ---------------------------------------------------------------------------
 
 
+@needs_mcp
 @pytest.mark.parametrize("subdir", ["", "tl_2023_us_county"])
 def test_zipped_shapefile_works_with_inspect_summary_value_and_mcp_parity(tmp_path: Path, capsys, subdir):
     # County polygon around latitude ~40.5N (where EPSG:3857 area is ~73% too large!)

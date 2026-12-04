@@ -372,6 +372,8 @@ AR_CHECK_SUMMARIES: dict[str, dict[str, str]] = {
     "raster.nodata_declared": {
         "pass": "قيمة عدم البيانات (nodata) معرّفة.",
         "warn": "قيمة عدم البيانات (nodata) غير معرّفة.",
+        "fail": "قيمة عدم البيانات (nodata) غير معرّفة، والنطاق يحمل قيمة تعبئة (fill) معروفة بعيدة عن بقية قيمه، فتُحسب "
+                "كبيانات؛ عرّفها كقيمة nodata أو احجبها قبل حساب الإحصاءات.",
     },
     "raster.cog_layout": {
         "pass": "تخطيط GeoTIFF اجتاز الفحص التخطيطي (وليس تحققاً كاملاً من COG).",
@@ -422,8 +424,9 @@ AR_CHECK_SUMMARIES: dict[str, dict[str, str]] = {
         "not-run": "تعذّر تقييم النطاق الزمني.",
     },
     "rs.baseline_consistency": {
-        "pass": "جميع مشاهد Sentinel-2 من نفس نظام Processing Baseline.",
-        "fail": "المشاهد تخلط بين ما قبل Baseline 04.00 وما بعده (فرق offset قدره -0.1)؛ طبّق offset كل مشهد قبل الدمج أو الطرح.",
+        "pass": "جميع مشاهد Sentinel-2 لها نفس الـ offset المخزَّن لقيم الانعكاس (BOA).",
+        "fail": "المشاهد لا تتفق في الـ offset المخزَّن لقيم الانعكاس، أو لا تحقق قاعدة Baseline المعلنة: offset مخزَّن 0 "
+                "(قبل Baseline 04.00، أو أزاله الكتالوج) أو -0.1 (Baseline 04.00 أو بعده)؛ طبّق offset كل مشهد قبل الدمج أو الطرح.",
         "not-run": "تعذّر تأكيد اتساق Processing Baseline لغياب البيانات الوصفية.",
     },
     "rs.index_formula": {
@@ -536,11 +539,24 @@ def _arabic_details(check: dict) -> list[str]:
                        ("interleaved_split_suspected", "تقسيم متداخل")):
         if evidence.get(key):
             details.append(label)
+    for fill in evidence.get("undeclared_fill") or []:
+        means = "" if fill.get("mean_without") is None or fill.get("mean_with") is None else (
+            f"، المتوسط {fill['mean_with']:.6g} معها و{fill['mean_without']:.6g} بدونها")
+        details.append(f"النطاق {fill['band']}: القيمة {fill.get('value_text', fill['value'])} في {fill['count']} خلية "
+                       f"({fill['share']:.1%}){means}")
     if check["id"] == "raster.mass_conservation" and evidence.get("source_totals"):
         details.append(f"عدد المصادر المجموعة: {len(evidence['source_totals'])}")
     if check["id"] == "raster.mass_conservation" and evidence.get("mass_ratio") is not None:
         details.append(f"نسبة الكمية المحفوظة: {evidence['mass_ratio']}")
     return details
+
+
+# A GeoTIFF nodata value applies to every band, so a multi-band file is told to mask the fill, as in English.
+AR_NODATA_FAIL_MULTI_BAND = (
+    "قيمة عدم البيانات (nodata) غير معرّفة، والنطاق يحمل قيمة تعبئة (fill) معروفة بعيدة عن بقية قيمه، فتُحسب كبيانات؛ "
+    "احجب هذه الخلايا في النطاق المذكور قبل حساب الإحصاءات. قيمة nodata في GeoTIFF تسري على كل النطاقات، "
+    "فلا تعرّفها إلا إذا لم يحملها نطاق آخر كبيانات صالحة."
+)
 
 
 def arabic_message(check: dict) -> str:
@@ -551,6 +567,8 @@ def arabic_message(check: dict) -> str:
         summary = AR_GEODESIC_PASS
     if check["id"] == "raster.mass_conservation" and (check.get("evidence") or {}).get("source_totals"):
         summary = AR_SUMMED_SOURCES.get(check["status"], summary)
+    if check["id"] == "raster.nodata_declared" and check["status"] == "fail"             and (check.get("evidence") or {}).get("band_count", 1) > 1:
+        summary = AR_NODATA_FAIL_MULTI_BAND
     if summary is None:
         return check["message"]
     details = _arabic_details(check)

@@ -144,7 +144,7 @@ def calibration(
     if lost_dn_zero:
         return answer(
             FAIL,
-            f"{lost_dn_zero} Sentinel-2 DN 0 (nodata) pixel(s) became valid output pixels; "
+            f"{lost_dn_zero} source DN 0 (nodata) pixel(s) became valid output pixels; "
             "mask DN 0 before decoding or computing statistics.",
         )
     if unsupported or nonfinite or matched != compared:

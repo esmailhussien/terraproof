@@ -314,6 +314,63 @@ def test_landsat_mndwi_ndwi_and_dnbr_role_mappings(tmp_path):
     }
 
 
+@pytest.mark.parametrize("full_scan", [False, True])
+def test_landsat_unmasked_fill_named_without_sentinel2_wording(tmp_path, full_scan):
+    """DN 0 fill decoded to -0.2 (reflectance) or to NDVI 0 fails, and the message names the cause."""
+    red_p, nir_p, _, _, _ = _make_ndvi_fixture(tmp_path)
+    item_p = _write_item(tmp_path / "landsat_item.json", _landsat_pc_item())
+    with rasterio.open(red_p) as src:
+        red_dn = src.read(1)
+    with rasterio.open(nir_p) as src:
+        nir_dn = src.read(1)
+    red_phys = red_dn.astype("float64") * L2_SCALE + L2_OFFSET
+    nir_phys = nir_dn.astype("float64") * L2_SCALE + L2_OFFSET
+    fill = (red_dn == 0) | (nir_dn == 0)
+    fill_cells = int(fill.sum())
+
+    # NDVI decoded correctly but with fill left unmasked (fill -> -0.2 in both bands -> NDVI 0).
+    ndvi_unmasked = _normalized_index(nir_phys, red_phys, np.ones(red_dn.shape, dtype=bool))
+    ndvi_p = _write_tif(tmp_path / "ndvi_fill.tif", ndvi_unmasked, nodata=np.nan)
+    ndvi_res = _run(ndvi_p, {"red": red_p, "nir": nir_p}, item_p)
+    assert ndvi_res.status == "fail"
+    assert ndvi_res.evidence["mismatched_cells"] == 0
+    assert ndvi_res.evidence["unsupported_output_cells"] == fill_cells
+    # Third review: the fault is in the delivered output, and the message says so.
+    assert f"the delivered NDVI holds values in {fill_cells} cell(s)" in ndvi_res.message
+    assert "Those output cells must be nodata" in ndvi_res.message
+    assert "matches calibrated" in ndvi_res.message
+    assert "DN 0" in ndvi_res.message
+    assert "matches_raw_dn_index" not in ndvi_res.evidence
+
+    # Reflectance with fill decoded to -0.2.
+    refl_p = _write_tif(tmp_path / f"red_refl_fill_{full_scan}.tif", red_phys.astype("float32"), nodata=np.nan)
+    results = run_checks(
+        [inspect_dataset(str(refl_p))],
+        reference_input=inspect_dataset(str(red_p)),
+        stac_item=inspect_dataset(str(item_p)),
+        stac_asset="red",
+        processing_full_scan=full_scan,
+    )
+    refl_res = next(c for c in results if c.id == "rs.scale_applied_once")
+    assert refl_res.status == "fail"
+    assert refl_res.evidence["unmasked_dn_zero_pixels"] == int((red_dn == 0).sum())
+    assert "Sentinel-2" not in refl_res.message
+    assert "DN 0" in refl_res.message
+
+
+def test_unsupported_cells_alone_are_not_diagnosed_as_an_offset_mistake(tmp_path):
+    # Fifth review: with every compared cell matching, a raw-DN hypothesis could still "match" (equal red and
+    # NIR give NDVI 0 either way) and the message named an offset mistake that was not there.
+    dn = np.full((64, 64), 12000, dtype="uint16")
+    dn[0, 0] = 0  # fill
+    red_p, nir_p = _write_tif(tmp_path / "red.tif", dn, nodata=0), _write_tif(tmp_path / "nir.tif", dn, nodata=0)
+    out_p = _write_tif(tmp_path / "ndvi.tif", np.zeros((64, 64), dtype="float32"), nodata=np.nan)  # 0 on the fill too
+    res = _run(out_p, {"red": red_p, "nir": nir_p}, _write_item(tmp_path / "landsat_item.json", _landsat_pc_item()))
+    assert res.status == "fail" and res.evidence["mismatched_cells"] == 0
+    assert "matches_raw_dn_index" not in res.evidence and "raw_dn_index_match_fraction" not in res.evidence
+    assert "holds values in 1 cell(s) where a source band is nodata" in res.message
+
+
 def test_landsat_float_sources_conflicting_header_and_unknown_item_unchanged(tmp_path):
     rng = np.random.default_rng(41)
     red_refl = rng.uniform(0.03, 0.14, size=(32, 32)).astype("float32")
