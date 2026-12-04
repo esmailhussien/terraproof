@@ -72,6 +72,26 @@ def test_wrong_values_or_invalid_source_support_fail(tmp_path, mistake):
     assert _check(out, nir, red).status == 'fail'
 
 
+def test_nan_in_the_output_is_named_by_its_cause(tmp_path):
+    # Fourth review: NaN written where every source is valid was reported as a source nodata problem.
+    out, nir, red, values = _case(tmp_path)
+    kept = values[-1, -1]
+    values[-1, -1] = np.nan  # every source valid: a value missing from the output
+    write_raster_grid(out, values, transform=GRID)
+    found = _check(out, nir, red)
+    assert found.status == 'fail' and found.evidence['nan_with_valid_source_cells'] == 1
+    assert found.evidence['unsupported_value_cells'] == found.evidence['undeclared_nan_cells'] == 0
+    assert 'holds NaN in 1 cell(s) where every source band is valid' in found.message
+    assert 'the sources are not at fault' in found.message and 'source band is nodata' not in found.message
+
+    values[-1, -1] = kept
+    values[2, 3] = np.nan  # nir is nodata here, and NaN is not the output's declared nodata
+    write_raster_grid(out, values, transform=GRID)
+    found = _check(out, nir, red)
+    assert found.evidence['undeclared_nan_cells'] == 1 and found.evidence['nan_with_valid_source_cells'] == 0
+    assert 'does not declare NaN as its nodata' in found.message
+
+
 def test_extra_qa_mask_warns_and_empty_output_is_not_run(tmp_path):
     out, nir, red, values = _case(tmp_path)
     values[0, 0] = NODATA

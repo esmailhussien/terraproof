@@ -19,6 +19,8 @@ SAFE_CATEGORICAL_METHODS = frozenset({"nearest", "mode"})
 # Conventional fill values beyond a dtype's own extremes (Phase 19 plan, fixed before measuring).
 # 0 is never a candidate: it is too often real data.
 CONVENTIONAL_FILLS = (-999, -9999, -99999, -999999, -32767, -32768)
+# Colour interpretations of measurement bands; colour, palette and alpha bands are not scanned for fill.
+DATA_COLOR_INTERP = frozenset({ColorInterp.gray, ColorInterp.undefined})
 # Cells read per block when scanning a band for undeclared fill.
 FILL_SCAN_CELLS = 4_000_000
 
@@ -53,13 +55,14 @@ def _undeclared_fill(path: str, band: int, dtype: str) -> list[dict]:
     """Every conventional fill value the band holds beyond all its other values, by at least their range.
 
     Reads every cell block by block; NaN and cells masked by an internal mask or alpha band are left out.
-    An alpha band is itself a mask, not data, and is not judged.
+    Only bands whose colour interpretation is gray or undefined are judged: in a colour (RGB) image 255 is
+    white, in a palette band it is a class code, and an alpha band is a mask.
     A first pass finds the extremes; a second runs only when an extreme is a fill candidate."""
     candidates = _fill_candidates(dtype)
     if not candidates:
         return []
     with rasterio.open(path) as src:
-        if src.colorinterp[band - 1] == ColorInterp.alpha:
+        if src.colorinterp[band - 1] not in DATA_COLOR_INTERP:
             return []
         flags = src.mask_flag_enums[band - 1]
         masked = MaskFlags.per_dataset in flags or MaskFlags.alpha in flags
@@ -81,17 +84,20 @@ def _undeclared_fill(path: str, band: int, dtype: str) -> list[dict]:
         if not targets:
             return []
         total, count = 0, dict.fromkeys(targets, 0)
+        # Sums of values / scale stay within the cell count, so the means cannot overflow where they are finite.
+        scale = float(max(abs(lo), abs(hi), 1))
         total_sum, rest_sum = 0.0, dict.fromkeys(targets, 0.0)
         above_lo, below_hi = math.inf, -math.inf
         for window in _strips(src):
             values = cells(window)
             total += values.size
             with np.errstate(over="ignore", invalid="ignore"):
-                total_sum += float(values.sum(dtype=np.float64))
+                scaled = values / scale
+                total_sum += float(scaled.sum(dtype=np.float64))
                 for value in targets:
                     hit = values == value
                     count[value] += int(np.count_nonzero(hit))
-                    rest_sum[value] += float(values[~hit].sum(dtype=np.float64))
+                    rest_sum[value] += float(scaled[~hit].sum(dtype=np.float64))
             rest = values[values != lo]
             if rest.size:
                 above_lo = min(above_lo, rest.min().item())
@@ -115,10 +121,15 @@ def _undeclared_fill(path: str, band: int, dtype: str) -> list[dict]:
             "share": round(count[value] / total, 6),
             "other_min": other_lo,
             "other_max": other_hi,
-            "mean_with": total_sum / total if math.isfinite(total_sum) else None,
-            "mean_without": rest_sum[value] / rest if rest else None,
+            "mean_with": total_sum / total * scale,
+            "mean_without": rest_sum[value] / rest * scale if rest else None,
         })
     return found
+
+
+def exact_value(value) -> str:
+    """A fill value as it must be typed to declare it (gdal_edit.py -a_nodata): ints whole, floats round-tripping."""
+    return str(value) if isinstance(value, int) else repr(float(value))
 
 
 def _describe_fill(fill: dict) -> str:
@@ -127,7 +138,7 @@ def _describe_fill(fill: dict) -> str:
 
     others = ("it holds no other value" if fill["other_min"] is None
               else f"far outside its other values [{num(fill['other_min'])}, {num(fill['other_max'])}]")
-    return (f"band {fill['band']} holds {fill['count']} cells ({fill['share']:.1%}) of {num(fill['value'])}, "
+    return (f"band {fill['band']} holds {fill['count']} cells ({fill['share']:.1%}) of {exact_value(fill['value'])}, "
             f"a conventional fill value, {others}; its mean is {num(fill['mean_with'])} with those cells "
             f"and {num(fill['mean_without'])} without")
 
@@ -140,7 +151,7 @@ def check_nodata(dataset: dict, valid_value: float | None = None) -> list:
     ±3.40282e+38 ...) lying beyond all its other values by at least their range is undeclared fill, and
     fails, because every statistic would count it as data. Fill 0 and fill inside the data range are not
     detected, and neither is an unsigned integer band of two values only (a 0/255 or 0/65535 mask), whose
-    other value gives no range to judge the gap by. An alpha band is a mask and is not read."""
+    other value gives no range to judge the gap by. Colour (RGB), palette and alpha bands are not read."""
     path = dataset["path"]
     if valid_value is not None:
         return [result("raster.nodata_declared", PASS, f"{path} is a declared validity mask: {valid_value:g} is "

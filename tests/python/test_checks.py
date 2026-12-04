@@ -142,6 +142,7 @@ def _dem(fill_value, dtype="float32", fill_share=0.22, low=0.0, high=40.0):
         (-np.finfo(np.float32).max, "float32", -20.0, 900.0),  # GIS SE 334073
         (65535, "uint16", 0, 10000),  # reflectance with the uint16 maximum as fill
         (-32768, "int16", -400, 2500),
+        (255, "uint8", 0, 100),  # a gray uint8 band, as 3dep-lidar-returns in the Phase 19 measurement
     ],
 )
 def test_undeclared_conventional_fill_fails_with_its_count_and_means(make_raster, evaluate, fill_value, dtype, low,
@@ -157,7 +158,9 @@ def test_undeclared_conventional_fill_fails_with_its_count_and_means(make_raster
     assert fill["count"] == 550 and fill["share"] == pytest.approx(0.22)
     assert low <= fill["mean_without"] <= high
     assert fill["mean_with"] != pytest.approx(fill["mean_without"])
-    assert f"{float(np.dtype(dtype).type(fill_value)):.6g}" in found.message
+    # Fourth review: the message gives the value exactly, as gdal_edit.py -a_nodata needs it.
+    exact = str(fill["value"]) if isinstance(fill["value"], int) else repr(float(fill["value"]))
+    assert f"of {exact}, a conventional fill value" in found.message
     assert found.evidence["bands_without_nodata"] == [1]
 
 
@@ -248,16 +251,17 @@ def test_only_the_band_with_fill_is_named(make_raster, evaluate):
     assert found.evidence["bands_without_nodata"] == [1, 2]
 
 
-def _rgba(path, rgb, alpha):
+def _rgba(path, rgb, alpha, colours=("red", "green", "blue")):
     import rasterio
     from rasterio.enums import ColorInterp
     from rasterio.transform import from_origin
 
     with rasterio.open(path, "w", driver="GTiff", width=50, height=50, count=4, dtype=rgb.dtype, crs="EPSG:32636",
-                       transform=from_origin(500000, 5000000, 10, 10), photometric="RGB") as dst:
+                       transform=from_origin(500000, 5000000, 10, 10),
+                       photometric="RGB" if colours[0] == "red" else "MINISBLACK") as dst:
         dst.write(rgb, [1, 2, 3])
         dst.write(alpha, 4)
-        dst.colorinterp = [ColorInterp.red, ColorInterp.green, ColorInterp.blue, ColorInterp.alpha]
+        dst.colorinterp = [*(ColorInterp[name] for name in colours), ColorInterp.alpha]
     return str(path)
 
 
@@ -271,15 +275,49 @@ def test_an_opaque_alpha_band_is_not_read_as_fill(tmp_path, evaluate):
     assert found.status == "warn" and "undeclared_fill" not in found.evidence
 
 
-def test_fill_in_a_colour_band_is_still_named_beside_an_alpha_band(tmp_path, evaluate):
+def test_fill_in_a_data_band_is_still_named_beside_an_alpha_band(tmp_path, evaluate):
     clean = _dem(0, "uint16", fill_share=0.0, high=10000)
-    rgb = np.stack([_dem(65535, "uint16", high=10000), clean, clean])
-    path = _rgba(tmp_path / "rgba16.tif", rgb, np.full((50, 50), 65535, "uint16"))
+    bands = np.stack([_dem(65535, "uint16", high=10000), clean, clean])
+    path = _rgba(tmp_path / "bands16.tif", bands, np.full((50, 50), 65535, "uint16"),
+                 colours=("gray", "undefined", "undefined"))
 
     found = one(evaluate([path])[0], "raster.nodata_declared")
 
     assert found.status == "fail"
     assert [fill["band"] for fill in found.evidence["undeclared_fill"]] == [1]
+
+
+def test_colour_images_and_palette_classes_are_not_read_as_fill(tmp_path, evaluate):
+    # Fourth review: in an RGB image 255 is white (saturated cloud), and in a palette band it is a class code.
+    import rasterio
+    from rasterio.transform import from_origin
+
+    rgb = np.stack([_dem(255, "uint8", fill_share=0.16, high=100)] * 3)
+    path = _rgba(tmp_path / "clouds.tif", rgb, np.full((50, 50), 255, "uint8"))
+    found = one(evaluate([path])[0], "raster.nodata_declared")
+    assert found.status == "warn" and "undeclared_fill" not in found.evidence
+
+    classes = (np.arange(2500).reshape(50, 50) % 5 + 1).astype("uint8")
+    classes[:4] = 255  # "unclassified" in the legend
+    palette = tmp_path / "classes.tif"
+    with rasterio.open(palette, "w", driver="GTiff", width=50, height=50, count=1, dtype="uint8", crs="EPSG:32636",
+                       transform=from_origin(500000, 5000000, 10, 10)) as dst:
+        dst.write(classes, 1)
+        dst.write_colormap(1, {**{code: (40 * code, 120, 200, 255) for code in range(1, 6)}, 255: (0, 0, 0, 255)})
+    found = one(evaluate([str(palette)])[0], "raster.nodata_declared")
+    assert found.status == "warn" and "undeclared_fill" not in found.evidence
+
+
+def test_means_stay_finite_when_the_sum_would_overflow(make_raster, evaluate):
+    # Fourth review: with the float64 maximum as fill, summing the cells overflowed and the means were dropped.
+    data = np.linspace(0.0, 1e308, 2500).reshape(50, 50)
+    data[:11] = -np.finfo(np.float64).max
+    found = one(evaluate([make_raster("huge.tif", data, nodata=None)])[0], "raster.nodata_declared")
+    assert found.status == "fail"
+    [fill] = found.evidence["undeclared_fill"]
+    scale = np.finfo(np.float64).max
+    assert fill["mean_with"] == pytest.approx(float(np.mean(data / scale)) * scale)
+    assert fill["mean_without"] == pytest.approx(float(np.mean(data[11:] / scale)) * scale)
 
 
 def _uint64(path, data):
@@ -301,6 +339,7 @@ def test_uint64_fill_is_compared_exactly(tmp_path, evaluate):
     assert found.status == "fail"
     [fill] = found.evidence["undeclared_fill"]
     assert (fill["value"], fill["count"]) == (int(top), 250)
+    assert "of 18446744073709551615, a conventional fill value" in found.message
 
     data[:5] = top - 1  # a large value that is not the maximum: no conventional fill
     found = one(evaluate([_uint64(tmp_path / "near64.tif", data)])[0], "raster.nodata_declared")

@@ -542,7 +542,7 @@ def _arabic_details(check: dict) -> list[str]:
     for fill in evidence.get("undeclared_fill") or []:
         means = "" if fill.get("mean_without") is None or fill.get("mean_with") is None else (
             f"، المتوسط {fill['mean_with']:.6g} معها و{fill['mean_without']:.6g} بدونها")
-        details.append(f"النطاق {fill['band']}: القيمة {fill['value']:.6g} في {fill['count']} خلية "
+        details.append(f"النطاق {fill['band']}: القيمة {fill['value'] if isinstance(fill['value'], int) else repr(float(fill['value']))} في {fill['count']} خلية "
                        f"({fill['share']:.1%}){means}")
     if check["id"] == "raster.mass_conservation" and evidence.get("source_totals"):
         details.append(f"عدد المصادر المجموعة: {len(evidence['source_totals'])}")

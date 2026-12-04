@@ -571,7 +571,7 @@ def test_a_declared_baseline_rule_requires_every_item_on_its_side(tmp_path, caps
     if mcp_run_checks:
         assert mcp_run_checks(paths=[new, newer], baseline_rule="04.00-or-later")["report"] == report
     code, result, _ = baseline(new, newer, "--baseline-rule", "before-04.00")
-    assert code == 3 and result["status"] == "fail" and "2 STAC item(s) are not stored offset 0 (before baseline 04.00, or removed by the catalog)" in result["message"]
+    assert code == 3 and result["status"] == "fail" and "2 STAC item(s) are not before baseline 04.00" in result["message"]
     assert baseline(old, "--baseline-rule", "before-04.00")[1]["status"] == "pass"  # one item, a declared side
     assert baseline(old, "--check-baseline")[1]["status"] == "not-run"
     assert baseline(new, unknown, "--baseline-rule", "04.00-or-later")[1]["status"] == "not-run"
@@ -639,6 +639,27 @@ def test_band_offsets_conflict_even_when_one_scale_is_stored_as_float32(tmp_path
     assert code == 3 and baseline["status"] == "fail" and "mixed band offsets within an item: ['conflict']" in baseline["message"]
     code, report = _run(["check", item("one", -0.1), item("two", -0.1), "--check-baseline"], capsys)
     assert code == 0 and _check(report, "rs.baseline_consistency")["status"] == "pass"
+
+
+def test_a_declared_side_is_the_stated_baseline_and_offsets_must_still_agree(tmp_path, capsys):
+    # Fourth review: Earth Search serves 05.10 with the offset removed; 04.00-or-later tested the stored offset.
+    def item(name: str, removed: bool) -> str:
+        properties = {"datetime": "2024-07-14T08:30:00Z", "s2:processing_baseline": "05.10"}
+        if removed:
+            properties["earthsearch:boa_offset_applied"] = True
+        return str(_write_stac(tmp_path / f"{name}.json", name, properties))
+
+    es = [item("es_1", True), item("es_2", True)]
+    code, report = _run(["check", *es, "--baseline-rule", "04.00-or-later"], capsys)
+    baseline = _check(report, "rs.baseline_consistency")
+    assert code == 0 and baseline["status"] == "pass"
+    assert [r["side"] for r in baseline["evidence"]["items"]] == ["post-04.00", "post-04.00"]
+    code, report = _run(["check", *es, "--baseline-rule", "before-04.00"], capsys)
+    assert code == 3 and _check(report, "rs.baseline_consistency")["status"] == "fail"
+    # Same side, different stored offsets: still a 0.1 step between them.
+    code, report = _run(["check", es[0], item("pc", False), "--baseline-rule", "04.00-or-later"], capsys)
+    baseline = _check(report, "rs.baseline_consistency")
+    assert code == 3 and baseline["status"] == "fail" and "stored BOA offsets" in baseline["message"]
 
 
 # --- HTML report -----------------------------------------------------------------------------------------------
