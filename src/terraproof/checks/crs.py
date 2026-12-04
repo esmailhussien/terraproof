@@ -20,10 +20,12 @@ NULL_ISLAND_EPS_DEG = 0.01
 # Degrees of longitude past its area of use that a transverse Mercator CRS (a UTM zone, a national grid) accepts:
 # national grids routinely extend zones.
 TRANSVERSE_MERCATOR_MARGIN_DEG = 3.0
-# Swapped axes (Phase 18): a geographic vector layer with an AOI fails as swapped when at least this share of its
+# Swapped axes (Phase 18): a geographic point layer with an AOI fails as swapped when at least this share of its
 # coordinates falls inside the AOI box with x and y exchanged, and at most SWAP_READ_SHARE_MAX does as read.
+# Phase 18 measured point layers only; lines and polygons are not judged.
 SWAP_INSIDE_SHARE_MIN = 0.9
 SWAP_READ_SHARE_MAX = 0.5
+SWAP_GEOMETRY_TYPES = frozenset({"Point", "MultiPoint"})
 METRIC_BASES = ("planar", "geodesic")
 
 
@@ -343,7 +345,7 @@ def check_area_of_use(datasets: list[dict], *, aoi: dict | None = None) -> list:
     """Opt-in geographic sanity: each dataset's bounds are valid degrees when its CRS is geographic, do not
     collapse at Null Island (0, 0), touch a declared AOI, and lie inside the CRS's declared area of use. A vector
     layer also fails when any of its coordinates lies at Null Island, unless the declared AOI contains (0, 0).
-    A vector layer in a geographic CRS checked against an AOI fails as swapped when most of its coordinates
+    A point layer in a geographic CRS checked against an AOI fails as swapped when most of its coordinates
     fall inside the AOI box only with latitude and longitude exchanged (SWAP_INSIDE_SHARE_MIN, SWAP_READ_SHARE_MAX).
 
     Bounds wholly outside the area of use fail (with a hint when swapping latitude and longitude lands
@@ -376,7 +378,8 @@ def check_area_of_use(datasets: list[dict], *, aoi: dict | None = None) -> list:
             results.append(result("crs.area_of_use", NOT_RUN, f"Cannot check {path} against its CRS area of use: no "
                                   "finite bounds.", **evidence))
             continue
-        if aoi_wgs is not None and dataset.get("kind") == "vector" and crs["horizontal_kind"] == "geographic":
+        if (aoi_wgs is not None and dataset.get("kind") == "vector" and crs["horizontal_kind"] == "geographic"
+                and set(dataset.get("geometry_type_counts") or {"unknown": 0}) <= SWAP_GEOMETRY_TYPES):
             try:
                 inside, swapped, total = _aoi_coordinate_shares(dataset, aoi_wgs)
             except Exception:

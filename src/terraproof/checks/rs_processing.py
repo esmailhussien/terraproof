@@ -1238,7 +1238,8 @@ def check_temporal_scope(items: list[dict], time_range: tuple[str, str] | list |
 def _baseline_regime(item: dict) -> tuple[str | None, str]:
     """An item's Sentinel-2 radiometric offset regime from explicit metadata only:
     `earthsearch:boa_offset_applied`, `s2:processing_baseline`, and the offsets of its asset
-    bands at the L2A reflectance scale 0.0001 (AOT and WVP use 0.001 and carry no BOA offset).
+    bands at the L2A reflectance scale 0.0001, also when stored as float32 (AOT and WVP use 0.001 and
+    carry no BOA offset).
     Acquisition dates are not used: ESA reprocessing gives older acquisitions newer baselines.
     Conflicting metadata returns None (not-run)."""
     boa_applied = item.get("earthsearch_boa_offset_applied")
@@ -1246,7 +1247,7 @@ def _baseline_regime(item: dict) -> tuple[str | None, str]:
         return None, f"unreadable earthsearch:boa_offset_applied {boa_applied!r}"
     offsets = {round(float(band["offset"]), 6) for asset in (item.get("assets") or {}).values()
                for band in asset.get("bands") or []
-               if isinstance(band.get("scale"), (int, float)) and math.isclose(band["scale"], 1e-4)
+               if isinstance(band.get("scale"), (int, float)) and math.isclose(band["scale"], 1e-4, rel_tol=1e-5)
                and isinstance(band.get("offset"), (int, float)) and math.isfinite(band["offset"])}
     if len(offsets) > 1:
         return "mixed", f"asset raster:bands offsets {sorted(offsets)}"

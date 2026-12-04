@@ -7,7 +7,7 @@ import math
 import numpy as np
 import rasterio
 from pyproj import CRS
-from rasterio.enums import MaskFlags
+from rasterio.enums import ColorInterp, MaskFlags
 from rasterio.windows import Window
 
 from terraproof.checks.base import FAIL, NOT_RUN, PASS, WARN, result
@@ -52,11 +52,14 @@ def _undeclared_fill(path: str, band: int, dtype: str) -> list[dict]:
     """Every conventional fill value the band holds beyond all its other values, by at least their range.
 
     Reads every cell block by block; NaN and cells masked by an internal mask or alpha band are left out.
+    An alpha band is itself a mask, not data, and is not judged.
     A first pass finds the extremes; a second runs only when an extreme is a fill candidate."""
     candidates = _fill_candidates(dtype)
     if not candidates:
         return []
     with rasterio.open(path) as src:
+        if src.colorinterp[band - 1] == ColorInterp.alpha:
+            return []
         flags = src.mask_flag_enums[band - 1]
         masked = MaskFlags.per_dataset in flags or MaskFlags.alpha in flags
 
@@ -135,7 +138,7 @@ def check_nodata(dataset: dict, valid_value: float | None = None) -> list:
     ±3.40282e+38 ...) lying beyond all its other values by at least their range is undeclared fill, and
     fails, because every statistic would count it as data. Fill 0 and fill inside the data range are not
     detected, and neither is an unsigned integer band of two values only (a 0/255 or 0/65535 mask), whose
-    other value gives no range to judge the gap by."""
+    other value gives no range to judge the gap by. An alpha band is a mask and is not read."""
     path = dataset["path"]
     if valid_value is not None:
         return [result("raster.nodata_declared", PASS, f"{path} is a declared validity mask: {valid_value:g} is "

@@ -121,3 +121,9 @@ terraproof check places.gpkg --check-area-of-use --aoi aoi.gpkg
 **What to tell users (narrow):** for a point layer in a geographic CRS, pass `--aoi`. On 40 seed-drawn countries the check named every swap except Egypt's, and raised no alarm on correct layers. Not claimed: lines or polygons, projected CRSs, rasters, and swaps without an AOI.
 
 **Next (rule 22):** the command and this table in the docs, shipped in the open post-0.15.0 PR.
+
+### Correction after independent review (2026-12-04)
+
+- **Found by the review:** the product judged every geographic vector layer, but only point layers were measured (§5). A line or polygon layer could be failed as swapped with no measurement behind it.
+- **The change:** the swap rule now runs only on layers whose geometries are all `Point` or `MultiPoint`. Lines and polygons keep the plain AOI and area-of-use checks. This only removes verdicts outside the measured scope.
+- **Not a new measurement:** the 82 frozen layers (40 drawn countries plus `AFG`, correct and swapped) were re-checked on the new code. The swap was named in 40 of 41 swapped layers (the 39 of 40 above, plus `AFG`), with no swap named on a correct layer, and Egypt is still the miss. The table above stands.

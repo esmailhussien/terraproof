@@ -248,6 +248,40 @@ def test_only_the_band_with_fill_is_named(make_raster, evaluate):
     assert found.evidence["bands_without_nodata"] == [1, 2]
 
 
+def _rgba(path, rgb, alpha):
+    import rasterio
+    from rasterio.enums import ColorInterp
+    from rasterio.transform import from_origin
+
+    with rasterio.open(path, "w", driver="GTiff", width=50, height=50, count=4, dtype=rgb.dtype, crs="EPSG:32636",
+                       transform=from_origin(500000, 5000000, 10, 10), photometric="RGB") as dst:
+        dst.write(rgb, [1, 2, 3])
+        dst.write(alpha, 4)
+        dst.colorinterp = [ColorInterp.red, ColorInterp.green, ColorInterp.blue, ColorInterp.alpha]
+    return str(path)
+
+
+def test_an_opaque_alpha_band_is_not_read_as_fill(tmp_path, evaluate):
+    # Third review: a fully opaque alpha band (all 255) was failed as a band holding only the fill.
+    rgb = np.stack([_dem(0, "uint8", fill_share=0.0, high=200)] * 3)
+    path = _rgba(tmp_path / "rgba.tif", rgb, np.full((50, 50), 255, "uint8"))
+
+    found = one(evaluate([path])[0], "raster.nodata_declared")
+
+    assert found.status == "warn" and "undeclared_fill" not in found.evidence
+
+
+def test_fill_in_a_colour_band_is_still_named_beside_an_alpha_band(tmp_path, evaluate):
+    clean = _dem(0, "uint16", fill_share=0.0, high=10000)
+    rgb = np.stack([_dem(65535, "uint16", high=10000), clean, clean])
+    path = _rgba(tmp_path / "rgba16.tif", rgb, np.full((50, 50), 65535, "uint16"))
+
+    found = one(evaluate([path])[0], "raster.nodata_declared")
+
+    assert found.status == "fail"
+    assert [fill["band"] for fill in found.evidence["undeclared_fill"]] == [1]
+
+
 def test_categorical_bilinear_resampling_fails_and_nearest_passes(make_raster, evaluate):
     landcover = make_raster("landcover.tif", np.arange(64 * 64, dtype="uint8").reshape(64, 64) % 7)
 

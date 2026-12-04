@@ -14,7 +14,7 @@ import shapely
 from rasterio.enums import Resampling
 from rasterio.transform import from_origin
 from rasterio.warp import reproject
-from shapely.geometry import Point, box
+from shapely.geometry import LineString, Point, box
 
 try:  # import before any capsys test binds sys.stderr
     import mcp  # noqa: F401
@@ -42,13 +42,15 @@ def _write_raster(path: Path, data, *, transform=None, crs: str = "EPSG:32636") 
     return path
 
 
-def _write_stac(path: Path, item_id: str, properties: dict, collection: str = "sentinel-2-l2a") -> Path:
+def _write_stac(path: Path, item_id: str, properties: dict, collection: str = "sentinel-2-l2a",
+                assets: dict | None = None) -> Path:
     path.write_text(json.dumps({
         "type": "Feature", "stac_version": "1.0.0", "id": item_id, "collection": collection,
         "geometry": {"type": "Polygon",
                      "coordinates": [[[31.0, 30.0], [31.5, 30.0], [31.5, 30.5], [31.0, 30.5], [31.0, 30.0]]]},
         "bbox": [31.0, 30.0, 31.5, 30.5], "properties": {"proj:epsg": 32636, **properties},
-        "assets": {"data": {"href": f"{item_id}.tif", "type": "image/tiff; application=geotiff"}}, "links": [],
+        "assets": assets or {"data": {"href": f"{item_id}.tif", "type": "image/tiff; application=geotiff"}},
+        "links": [],
     }), encoding="utf-8")
     return path
 
@@ -330,6 +332,16 @@ def test_a_swap_past_ninety_degrees_is_named_as_a_swap_with_an_aoi(tmp_path, cap
     assert area["status"] == "fail" and area["evidence"]["invalid_geographic_bounds"] is True
 
 
+@pytest.mark.parametrize("geometry", [LineString, lambda xy: box(*xy[0], *xy[-1])])
+def test_lines_and_polygons_are_not_judged_as_swapped(tmp_path, capsys, geometry):
+    # Third review: Phase 18 measured point layers only, so lines and polygons keep the plain AOI check.
+    aoi = _write_vector(tmp_path / "germany.gpkg", [box(5.9, 47.3, 15.0, 55.1)], "EPSG:4326")
+    layer = _write_vector(tmp_path / "swapped.gpkg", [geometry([(y, x) for x, y in _grid(8.0, 49.0)])], "EPSG:4326")
+    area = _check(_run(["check", str(layer), "--aoi", str(aoi)], capsys)[1], "crs.area_of_use")
+    assert "swapped_axes_suspected" not in area["evidence"] and "swapped_aoi_coordinate_share" not in area["evidence"]
+    assert area["status"] == "fail" and area["evidence"]["outside_aoi"] is True
+
+
 @pytest.mark.parametrize("name, places", [
     # Near latitude = longitude a correct layer also lands inside when swapped: as read wins, no swap.
     ("diagonal.gpkg", _grid(29.0, 28.0, step=0.25)),
@@ -593,6 +605,23 @@ def test_baseline_consistency_reads_stated_baselines_and_offsets_never_dates(tmp
                for year in (2021, 2022)]
     code, report = _run(["check", *map(str, undated), "--check-baseline"], capsys)
     assert code == 3 and _check(report, "rs.baseline_consistency")["status"] == "not-run"
+
+
+def test_band_offsets_conflict_even_when_one_scale_is_stored_as_float32(tmp_path, capsys):
+    # Third review: a band whose scale 0.0001 was stored as float32 dropped out, hiding its conflicting offset.
+    f32 = float(np.float32(1e-4))
+
+    def item(name: str, b08_offset: float) -> str:
+        assets = {"B04": {"href": "B04.tif", "raster:bands": [{"scale": 0.0001, "offset": -0.1}]},
+                  "B08": {"href": "B08.tif", "raster:bands": [{"scale": f32, "offset": b08_offset}]}}
+        return str(_write_stac(tmp_path / f"{name}.json", name, {"datetime": "2023-07-01T08:30:00Z",
+                                                                 "s2:processing_baseline": "05.09"}, assets=assets))
+
+    code, report = _run(["check", item("conflict", 0.0), item("agree", -0.1), "--check-baseline"], capsys)
+    baseline = _check(report, "rs.baseline_consistency")
+    assert code == 3 and baseline["status"] == "fail" and "mixed band offsets within an item: ['conflict']" in baseline["message"]
+    code, report = _run(["check", item("one", -0.1), item("two", -0.1), "--check-baseline"], capsys)
+    assert code == 0 and _check(report, "rs.baseline_consistency")["status"] == "pass"
 
 
 # --- HTML report -----------------------------------------------------------------------------------------------
