@@ -23,9 +23,10 @@ CONVENTIONAL_FILLS = (-999, -9999, -99999, -999999, -32767, -32768)
 FILL_SCAN_CELLS = 4_000_000
 
 
-def _fill_candidates(dtype: str) -> set[float]:
+def _fill_candidates(dtype: str) -> set:
     """Values a band of this dtype conventionally uses as fill: the dtype's extremes (not unsigned 0),
-    the float32/float64 maxima of either sign, and the conventional nines where the dtype holds them."""
+    the float32/float64 maxima of either sign, and the conventional nines where the dtype holds them.
+    Integer dtypes give exact Python ints, so 64-bit extremes are not rounded through float64."""
     kind = np.dtype(dtype)
     if kind.kind in "iu":
         info = np.iinfo(kind)
@@ -39,7 +40,7 @@ def _fill_candidates(dtype: str) -> set[float]:
             values = {v for v in values if float(kind.type(v)) == v}
     else:
         return set()
-    return {float(v) for v in values if v != 0}
+    return {(int(v) if kind.kind in "iu" else float(v)) for v in values if v != 0}
 
 
 def _strips(src):
@@ -63,18 +64,19 @@ def _undeclared_fill(path: str, band: int, dtype: str) -> list[dict]:
         flags = src.mask_flag_enums[band - 1]
         masked = MaskFlags.per_dataset in flags or MaskFlags.alpha in flags
 
-        def cells(window):
+        def cells(window):  # integers stay in their own dtype: uint64/int64 extremes do not survive float64
             data = src.read(band, window=window)
             keep = src.read_masks(band, window=window) > 0 if masked else np.ones(data.shape, bool)
             if data.dtype.kind == "f":
                 keep &= ~np.isnan(data)
-            return data[keep].astype(np.float64)
+                return data[keep].astype(np.float64)
+            return data[keep]
 
         lo, hi = math.inf, -math.inf
         for window in _strips(src):
             values = cells(window)
             if values.size:
-                lo, hi = min(lo, float(values.min())), max(hi, float(values.max()))
+                lo, hi = min(lo, values.min().item()), max(hi, values.max().item())
         targets = [value for value in dict.fromkeys((lo, hi)) if value in candidates]
         if not targets:
             return []
@@ -85,17 +87,17 @@ def _undeclared_fill(path: str, band: int, dtype: str) -> list[dict]:
             values = cells(window)
             total += values.size
             with np.errstate(over="ignore", invalid="ignore"):
-                total_sum += float(values.sum())
+                total_sum += float(values.sum(dtype=np.float64))
                 for value in targets:
                     hit = values == value
                     count[value] += int(np.count_nonzero(hit))
-                    rest_sum[value] += float(values[~hit].sum())
+                    rest_sum[value] += float(values[~hit].sum(dtype=np.float64))
             rest = values[values != lo]
             if rest.size:
-                above_lo = min(above_lo, float(rest.min()))
+                above_lo = min(above_lo, rest.min().item())
             rest = values[values != hi]
             if rest.size:
-                below_hi = max(below_hi, float(rest.max()))
+                below_hi = max(below_hi, rest.max().item())
     found = []
     for value in targets:
         other_lo, other_hi = (above_lo, hi) if value == lo else (lo, below_hi)
@@ -108,7 +110,7 @@ def _undeclared_fill(path: str, band: int, dtype: str) -> list[dict]:
         rest = total - count[value]
         found.append({
             "band": band,
-            "value": int(value) if value.is_integer() and abs(value) < 2**53 else value,
+            "value": value if isinstance(value, int) or not value.is_integer() or abs(value) >= 2**53 else int(value),
             "count": count[value],
             "share": round(count[value] / total, 6),
             "other_min": other_lo,

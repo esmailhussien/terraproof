@@ -282,6 +282,31 @@ def test_fill_in_a_colour_band_is_still_named_beside_an_alpha_band(tmp_path, eva
     assert [fill["band"] for fill in found.evidence["undeclared_fill"]] == [1]
 
 
+def _uint64(path, data):
+    import rasterio
+    from rasterio.transform import from_origin
+
+    with rasterio.open(path, "w", driver="GTiff", width=50, height=50, count=1, dtype="uint64", crs="EPSG:32636",
+                       transform=from_origin(500000, 5000000, 10, 10)) as dst:
+        dst.write(data, 1)
+    return str(path)
+
+
+def test_uint64_fill_is_compared_exactly(tmp_path, evaluate):
+    # Third review: through float64, 2**64 - 2 rounded onto the uint64 maximum and was counted as its fill.
+    top = np.iinfo(np.uint64).max
+    data = np.arange(2500, dtype="uint64").reshape(50, 50)
+    data[:5] = top
+    found = one(evaluate([_uint64(tmp_path / "fill64.tif", data)])[0], "raster.nodata_declared")
+    assert found.status == "fail"
+    [fill] = found.evidence["undeclared_fill"]
+    assert (fill["value"], fill["count"]) == (int(top), 250)
+
+    data[:5] = top - 1  # a large value that is not the maximum: no conventional fill
+    found = one(evaluate([_uint64(tmp_path / "near64.tif", data)])[0], "raster.nodata_declared")
+    assert found.status == "warn" and "undeclared_fill" not in found.evidence
+
+
 def test_categorical_bilinear_resampling_fails_and_nearest_passes(make_raster, evaluate):
     landcover = make_raster("landcover.tif", np.arange(64 * 64, dtype="uint8").reshape(64, 64) % 7)
 

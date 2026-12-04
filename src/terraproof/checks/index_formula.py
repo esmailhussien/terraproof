@@ -482,9 +482,10 @@ def check_index_formula(
             return [result(
                 CHECK_ID,
                 FAIL,
-                f"Every compared {name} cell matches {reference}, but {unsupported} delivered cell(s) "
-                f"hold values where a source band is nodata or {name} is undefined; they must be nodata "
-                "(mask source fill such as DN 0 before decoding).",
+                f"Every compared {name} cell matches {reference}, but the delivered {name} holds values in "
+                f"{unsupported} cell(s) where a source band is nodata or {name} is undefined. Those output cells "
+                f"must be nodata: write them as the output's nodata, for example by masking source fill such as "
+                f"DN 0 before computing {name}.",
                 **evidence,
             )]
         if headers_only_unverified:

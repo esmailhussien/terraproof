@@ -292,10 +292,14 @@ def _null_island_coordinates(dataset: dict, crs_wkt: str) -> tuple[int, int]:
 
 def _aoi_coordinate_shares(dataset: dict, aoi_wgs: tuple) -> tuple[int, int, int]:
     """(coordinates inside the AOI box as read, inside it with x and y exchanged, all coordinates) of a vector
-    layer in a geographic CRS, where x is longitude. Read in bounded chunks as the inspector reads them."""
+    layer in a geographic CRS, where x is longitude. Both readings are transformed from the layer's CRS to
+    WGS 84 before they meet the AOI box, which is in WGS 84. Read in bounded chunks as the inspector reads them."""
     west, south, east, north = aoi_wgs
+    to_wgs = Transformer.from_crs(CRS.from_wkt(dataset["crs"]["wkt"]), "EPSG:4326", always_xy=True)
 
-    def _in_box(lon: np.ndarray, lat: np.ndarray) -> int:
+    def _in_box(x: np.ndarray, y: np.ndarray) -> int:
+        with np.errstate(invalid="ignore"):
+            lon, lat = (np.asarray(v, dtype=float) for v in to_wgs.transform(x, y, errcheck=False))
         return int(((lon >= west) & (lon <= east) & (lat >= south) & (lat <= north)).sum())
 
     inside = swapped = total = offset = 0

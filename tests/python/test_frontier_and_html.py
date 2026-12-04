@@ -332,6 +332,23 @@ def test_a_swap_past_ninety_degrees_is_named_as_a_swap_with_an_aoi(tmp_path, cap
     assert area["status"] == "fail" and area["evidence"]["invalid_geographic_bounds"] is True
 
 
+def test_swap_shares_compare_the_layer_in_wgs84_with_the_aoi(tmp_path, capsys):
+    # Third review: the shares compared a layer's own geographic coordinates with a WGS 84 AOI box. In NTF (Paris)
+    # grads, French places read as latitude 52-55 against a box that ends at 51.1, so the swap went unseen.
+    from pyproj import Transformer
+
+    to_ntf = Transformer.from_crs("EPSG:4326", "EPSG:4807", always_xy=True)
+    places = [to_ntf.transform(lon, lat) for lon, lat in _grid(0.5, 47.0, step=0.75)]
+    aoi = _write_vector(tmp_path / "france.gpkg", [box(-5.2, 41.3, 9.6, 51.1)], "EPSG:4326")
+    correct = _write_vector(tmp_path / "correct.gpkg", [Point(x, y) for x, y in places], "EPSG:4807")
+    swapped = _write_vector(tmp_path / "swapped.gpkg", [Point(y, x) for x, y in places], "EPSG:4807")
+    area = _check(_run(["check", str(correct), "--aoi", str(aoi)], capsys)[1], "crs.area_of_use")
+    assert area["evidence"]["aoi_coordinate_share"] == 1.0 and "swapped_axes_suspected" not in area["evidence"]
+    area = _check(_run(["check", str(swapped), "--aoi", str(aoi)], capsys)[1], "crs.area_of_use")
+    assert area["status"] == "fail" and area["evidence"]["swapped_axes_suspected"] is True
+    assert area["evidence"]["swapped_aoi_coordinate_share"] == 1.0
+
+
 @pytest.mark.parametrize("geometry", [LineString, lambda xy: box(*xy[0], *xy[-1])])
 def test_lines_and_polygons_are_not_judged_as_swapped(tmp_path, capsys, geometry):
     # Third review: Phase 18 measured point layers only, so lines and polygons keep the plain AOI check.

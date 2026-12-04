@@ -335,7 +335,9 @@ def test_landsat_unmasked_fill_named_without_sentinel2_wording(tmp_path, full_sc
     assert ndvi_res.status == "fail"
     assert ndvi_res.evidence["mismatched_cells"] == 0
     assert ndvi_res.evidence["unsupported_output_cells"] == fill_cells
-    assert f"{fill_cells} delivered cell(s)" in ndvi_res.message
+    # Third review: the fault is in the delivered output, and the message says so.
+    assert f"the delivered NDVI holds values in {fill_cells} cell(s)" in ndvi_res.message
+    assert "Those output cells must be nodata" in ndvi_res.message
     assert "matches calibrated" in ndvi_res.message
     assert "DN 0" in ndvi_res.message
     assert "matches_raw_dn_index" not in ndvi_res.evidence
