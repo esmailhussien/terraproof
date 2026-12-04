@@ -45,6 +45,28 @@ def _fill_candidates(dtype: str) -> set:
     return {(int(v) if kind.kind in "iu" else float(v)) for v in values if v != 0}
 
 
+class _RunningMean:
+    """Mean over blocks without summing raw values: each block is averaged scaled by its own largest magnitude,
+    and blocks are combined by weight. It cannot overflow where the true mean is finite, and the fill's
+    magnitude never scales the other values (only the blocks it shares)."""
+
+    def __init__(self):
+        self.count, self.mean = 0, None
+
+    def add(self, values) -> None:
+        if not values.size:
+            return
+        values = values.astype(np.float64, copy=False)
+        scale = max(abs(float(values.min())), abs(float(values.max())))
+        if scale == 0 or not math.isfinite(scale):
+            block = float(np.mean(values))
+        else:
+            block = float(np.mean(values / scale)) * scale
+        total = self.count + values.size
+        self.mean = block if self.mean is None else self.mean * (self.count / total) + block * (values.size / total)
+        self.count = total
+
+
 def _strips(src):
     rows = max(1, FILL_SCAN_CELLS // max(1, src.width))
     for row in range(0, src.height, rows):
@@ -84,20 +106,17 @@ def _undeclared_fill(path: str, band: int, dtype: str) -> list[dict]:
         if not targets:
             return []
         total, count = 0, dict.fromkeys(targets, 0)
-        # Sums of values / scale stay within the cell count, so the means cannot overflow where they are finite.
-        scale = float(max(abs(lo), abs(hi), 1))
-        total_sum, rest_sum = 0.0, dict.fromkeys(targets, 0.0)
+        mean_all, mean_rest = _RunningMean(), {value: _RunningMean() for value in targets}
         above_lo, below_hi = math.inf, -math.inf
         for window in _strips(src):
             values = cells(window)
             total += values.size
             with np.errstate(over="ignore", invalid="ignore"):
-                scaled = values / scale
-                total_sum += float(scaled.sum(dtype=np.float64))
+                mean_all.add(values)
                 for value in targets:
                     hit = values == value
                     count[value] += int(np.count_nonzero(hit))
-                    rest_sum[value] += float(scaled[~hit].sum(dtype=np.float64))
+                    mean_rest[value].add(values[~hit])
             rest = values[values != lo]
             if rest.size:
                 above_lo = min(above_lo, rest.min().item())
@@ -117,18 +136,22 @@ def _undeclared_fill(path: str, band: int, dtype: str) -> list[dict]:
         found.append({
             "band": band,
             "value": value if isinstance(value, int) or not value.is_integer() or abs(value) >= 2**53 else int(value),
+            # Exact as text: JSON readers that hold numbers as doubles round 64-bit integers.
+            "value_text": exact_value(value),
             "count": count[value],
             "share": round(count[value] / total, 6),
             "other_min": other_lo,
             "other_max": other_hi,
-            "mean_with": total_sum / total * scale,
-            "mean_without": rest_sum[value] / rest * scale if rest else None,
+            "mean_with": mean_all.mean,
+            "mean_without": mean_rest[value].mean if rest else None,
         })
     return found
 
 
 def exact_value(value) -> str:
     """A fill value as it must be typed to declare it (gdal_edit.py -a_nodata): ints whole, floats round-tripping."""
+    if isinstance(value, float) and value.is_integer() and abs(value) < 2**53:
+        value = int(value)
     return str(value) if isinstance(value, int) else repr(float(value))
 
 
@@ -138,9 +161,18 @@ def _describe_fill(fill: dict) -> str:
 
     others = ("it holds no other value" if fill["other_min"] is None
               else f"far outside its other values [{num(fill['other_min'])}, {num(fill['other_max'])}]")
-    return (f"band {fill['band']} holds {fill['count']} cells ({fill['share']:.1%}) of {exact_value(fill['value'])}, "
+    return (f"band {fill['band']} holds {fill['count']} cells ({fill['share']:.1%}) of {fill['value_text']}, "
             f"a conventional fill value, {others}; its mean is {num(fill['mean_with'])} with those cells "
             f"and {num(fill['mean_without'])} without")
+
+
+def _fill_advice(fills: list[dict], band_count: int) -> str:
+    if band_count == 1:
+        return (f"Declare the fill as nodata (gdal_edit.py -a_nodata {fills[0]['value_text']}) or mask it before "
+                "computing statistics.")
+    # A GeoTIFF holds one nodata value for all its bands: declaring it would also hide that value in other bands.
+    return ("Mask the fill in the named band(s) before computing statistics. A GeoTIFF nodata value "
+            "(gdal_edit.py -a_nodata) applies to every band, so declare it only if no other band holds that value as data.")
 
 
 def check_nodata(dataset: dict, valid_value: float | None = None) -> list:
@@ -171,8 +203,7 @@ def check_nodata(dataset: dict, valid_value: float | None = None) -> list:
                 "raster.nodata_declared",
                 FAIL,
                 f"{path} declares no nodata, but " + "; ".join(_describe_fill(fill) for fill in fills)
-                + ". Those cells are counted as data. Declare the fill as nodata (gdal_edit.py -a_nodata VALUE) "
-                "or mask it before computing statistics.",
+                + ". Those cells are counted as data. " + _fill_advice(fills, len(dataset["bands"])),
                 input=path,
                 bands_without_nodata=missing,
                 undeclared_fill=fills,

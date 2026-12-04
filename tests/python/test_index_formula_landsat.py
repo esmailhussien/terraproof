@@ -358,6 +358,19 @@ def test_landsat_unmasked_fill_named_without_sentinel2_wording(tmp_path, full_sc
     assert "DN 0" in refl_res.message
 
 
+def test_unsupported_cells_alone_are_not_diagnosed_as_an_offset_mistake(tmp_path):
+    # Fifth review: with every compared cell matching, a raw-DN hypothesis could still "match" (equal red and
+    # NIR give NDVI 0 either way) and the message named an offset mistake that was not there.
+    dn = np.full((64, 64), 12000, dtype="uint16")
+    dn[0, 0] = 0  # fill
+    red_p, nir_p = _write_tif(tmp_path / "red.tif", dn, nodata=0), _write_tif(tmp_path / "nir.tif", dn, nodata=0)
+    out_p = _write_tif(tmp_path / "ndvi.tif", np.zeros((64, 64), dtype="float32"), nodata=np.nan)  # 0 on the fill too
+    res = _run(out_p, {"red": red_p, "nir": nir_p}, _write_item(tmp_path / "landsat_item.json", _landsat_pc_item()))
+    assert res.status == "fail" and res.evidence["mismatched_cells"] == 0
+    assert "matches_raw_dn_index" not in res.evidence and "raw_dn_index_match_fraction" not in res.evidence
+    assert "holds values in 1 cell(s) where a source band is nodata" in res.message
+
+
 def test_landsat_float_sources_conflicting_header_and_unknown_item_unchanged(tmp_path):
     rng = np.random.default_rng(41)
     red_refl = rng.uniform(0.03, 0.14, size=(32, 32)).astype("float32")

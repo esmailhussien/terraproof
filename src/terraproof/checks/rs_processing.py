@@ -1303,8 +1303,9 @@ REGIME_LABELS = {
     "pre-04.00": "stored offset 0 (before baseline 04.00, or removed by the catalog)",
     "post-04.00": "stored offset -0.1 (baseline 04.00 or later)",
 }
-# A declared side rule names the processing baseline, so an item's side is its stated baseline; only an item
-# that states none is placed by its stored offset.
+# A declared side rule names the processing baseline, so an item's side is its stated baseline. An item that
+# states none is placed only by a stored offset of -0.1, which exists from 04.00 on; a stored offset of 0 may be
+# a catalog's removal, so it places the item on neither side.
 SIDE_LABELS = {"pre-04.00": "before baseline 04.00", "post-04.00": "baseline 04.00 or later"}
 
 
@@ -1313,7 +1314,7 @@ def _baseline_side(item: dict, regime: str | None) -> str | None:
         return None
     version, err = _parse_s2_baseline(item["s2_processing_baseline"]) if item.get("s2_processing_baseline") else (None, None)
     if err or version is None:
-        return regime
+        return regime if regime in ("post-04.00", "mixed") else None
     return "post-04.00" if version >= (4, 0) else "pre-04.00"
 
 
@@ -1350,17 +1351,20 @@ def check_baseline_consistency(items: list[dict], baseline_rule: str | None = No
     unknown = [r["item"] for r in records if r["regime"] is None]
     evidence.update(items=records, regimes=regimes, unknown_items=unknown)
     if required is not None:
-        breaking = [r["id"] or r["item"] for r in records if r["side"] is not None and r["side"] != required]
+        breaking = [r["id"] or r["item"] for r in records if r["side"] not in (None, "mixed", required)]
         if breaking:
             return [result("rs.baseline_consistency", FAIL,
                            f"Baseline rule {baseline_rule}: {len(breaking)} STAC item(s) are not {SIDE_LABELS[required]} "
                            f"({breaking}). Use items from the declared side of the 04.00 offset change, or apply "
                            "each item's own offset.", **evidence)]
-        if unknown:
+        known_conflict = "mixed" in regimes or len(regimes) > 1
+        unsided = [r["item"] for r in records if r["side"] is None]
+        if unsided and not known_conflict:
             return [result("rs.baseline_consistency", NOT_RUN,
-                           f"Cannot check baseline rule {baseline_rule}: {len(unknown)} item(s) state neither "
-                           "s2:processing_baseline nor a reflectance band offset.", **evidence)]
-        if "mixed" not in regimes and len(regimes) < 2:
+                           f"Cannot check baseline rule {baseline_rule}: {len(unsided)} item(s) state no "
+                           "s2:processing_baseline, and their stored offsets (0, which a catalog may have removed, "
+                           "or none) do not tell their side.", unsided_items=unsided, **evidence)]
+        if not known_conflict:
             return [result("rs.baseline_consistency", PASS,
                            f"All {len(items)} STAC items satisfy baseline rule {baseline_rule}: "
                            f"{SIDE_LABELS[required]}, {REGIME_LABELS[regimes[0]]}.", **evidence)]

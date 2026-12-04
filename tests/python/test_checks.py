@@ -320,6 +320,30 @@ def test_means_stay_finite_when_the_sum_would_overflow(make_raster, evaluate):
     assert fill["mean_without"] == pytest.approx(float(np.mean(data[11:] / scale)) * scale)
 
 
+def test_the_nodata_advice_does_not_mask_valid_cells_of_other_bands(make_raster, evaluate):
+    # Fifth review: gdal_edit.py -a_nodata sets one value for every band of a GeoTIFF, so declaring band 1's
+    # fill would hide band 2's valid cells of 65535. Multi-band files are told to mask the fill instead.
+    filled = _dem(65535, "uint16", high=10000)
+    full_range = np.linspace(0, 65535, 2500).reshape(50, 50).astype("uint16")  # 65535 is valid data here
+    found = one(evaluate([make_raster("two16.tif", np.stack([filled, full_range]), nodata=None)])[0],
+                "raster.nodata_declared")
+    assert found.status == "fail"
+    assert [fill["band"] for fill in found.evidence["undeclared_fill"]] == [1]
+    assert "-a_nodata 65535" not in found.message and "applies to every band" in found.message
+
+    found = one(evaluate([make_raster("one.tif", _dem(-9999), nodata=None)])[0], "raster.nodata_declared")
+    assert "gdal_edit.py -a_nodata -9999)" in found.message
+
+
+def test_the_mean_without_fill_keeps_tiny_values(make_raster, evaluate):
+    # Fifth review: scaling every value by the fill's magnitude underflowed tiny data to a mean of 0.
+    data = np.linspace(1e-300, 2e-300, 2500).reshape(50, 50)
+    data[:11] = -np.finfo(np.float64).max
+    found = one(evaluate([make_raster("tiny.tif", data, nodata=None)])[0], "raster.nodata_declared")
+    [fill] = found.evidence["undeclared_fill"]
+    assert fill["mean_without"] == pytest.approx(float(np.mean(data[11:])), rel=1e-9, abs=0)
+
+
 def _uint64(path, data):
     import rasterio
     from rasterio.transform import from_origin
@@ -340,6 +364,11 @@ def test_uint64_fill_is_compared_exactly(tmp_path, evaluate):
     [fill] = found.evidence["undeclared_fill"]
     assert (fill["value"], fill["count"]) == (int(top), 250)
     assert "of 18446744073709551615, a conventional fill value" in found.message
+    # Fifth review: JSON readers that hold numbers as doubles round the value, so it is also given as text.
+    import json
+
+    as_doubles = json.loads(json.dumps(found.evidence), parse_int=float)
+    assert as_doubles["undeclared_fill"][0]["value_text"] == "18446744073709551615"
 
     data[:5] = top - 1  # a large value that is not the maximum: no conventional fill
     found = one(evaluate([_uint64(tmp_path / "near64.tif", data)])[0], "raster.nodata_declared")

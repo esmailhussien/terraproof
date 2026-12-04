@@ -662,6 +662,28 @@ def test_a_declared_side_is_the_stated_baseline_and_offsets_must_still_agree(tmp
     assert code == 3 and baseline["status"] == "fail" and "stored BOA offsets" in baseline["message"]
 
 
+def test_a_known_offset_conflict_fails_beside_an_unknown_item(tmp_path, capsys):
+    # Fifth review: under a declared side, one item without metadata turned a known conflict into not-run.
+    def item(name: str, properties: dict) -> str:
+        return str(_write_stac(tmp_path / f"{name}.json", name, {"datetime": "2024-07-14T08:30:00Z", **properties}))
+
+    es = item("es", {"s2:processing_baseline": "05.10", "earthsearch:boa_offset_applied": True})
+    pc = item("pc", {"s2:processing_baseline": "05.10"})
+    bare = item("bare", {})
+    code, report = _run(["check", es, pc, bare, "--baseline-rule", "04.00-or-later"], capsys)
+    baseline = _check(report, "rs.baseline_consistency")
+    assert code == 3 and baseline["status"] == "fail" and "stored BOA offsets" in baseline["message"]
+
+
+def test_a_stored_offset_of_zero_does_not_place_an_item_before_04_00(tmp_path, capsys):
+    # Fifth review: offset 0 may be a catalog's removal, so it does not prove a baseline before 04.00.
+    removed = str(_write_stac(tmp_path / "removed.json", "removed", {"datetime": "2024-07-14T08:30:00Z",
+                                                                     "earthsearch:boa_offset_applied": True}))
+    code, report = _run(["check", removed, "--baseline-rule", "before-04.00"], capsys)
+    baseline = _check(report, "rs.baseline_consistency")
+    assert baseline["status"] == "not-run" and baseline["evidence"]["unsided_items"] == [removed]
+
+
 # --- HTML report -----------------------------------------------------------------------------------------------
 
 def test_html_report_is_offline_deterministic_rtl_and_states_its_depth(tmp_path, capsys):

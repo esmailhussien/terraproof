@@ -423,8 +423,9 @@ def check_index_formula(
                 evidence.update(unsupported_value_cells=value_unsupported,
                                 undeclared_nan_cells=nan_unsupported, nan_with_valid_source_cells=nan_supported)
 
-            # On fail with STAC-decoded integer bands, diagnose common BOA offset mistakes.
-            if (mismatched or unsupported) and stac_applied_roles:
+            # On mismatched cells with STAC-decoded integer bands, diagnose common BOA offset mistakes. When every
+            # compared cell matches, an offset mistake cannot be the cause, so unsupported cells alone are not diagnosed.
+            if mismatched and stac_applied_roles:
                 has_nonzero_offset = any(
                     not math.isclose(res["offset"], 0.0, abs_tol=1e-9)
                     for res in stac_applied_roles.values()
