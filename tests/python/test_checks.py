@@ -189,7 +189,6 @@ def test_declared_fill_passes_without_reading_cells(make_raster, evaluate):
         (np.where(np.arange(2500).reshape(50, 50) % 3, 0, 255).astype("uint8"), "a 0/255 mask"),
         (np.where(np.arange(2500).reshape(50, 50) % 3, 0, 65535).astype("uint16"), "a 0/65535 mask"),
         (np.where(np.arange(2500).reshape(50, 50) % 3, 254, 255).astype("uint8"), "two adjacent values"),
-        (np.where(np.arange(2500).reshape(50, 50) % 3, -32767, -32768).astype("int16"), "two adjacent int16 values"),
     ],
 )
 def test_bands_without_conventional_fill_beyond_their_data_keep_the_plain_warning(make_raster, evaluate, data, why):
@@ -199,6 +198,17 @@ def test_bands_without_conventional_fill_beyond_their_data_keep_the_plain_warnin
 
     assert found.status == "warn", why
     assert "undeclared_fill" not in found.evidence
+
+
+@pytest.mark.parametrize("dtype", ["float32", "int16"])
+def test_fill_beside_one_constant_value_fails_outside_unsigned_masks(make_raster, evaluate, dtype):
+    data = np.where(np.arange(2500).reshape(50, 50) % 3, 42, -9999).astype(dtype)
+    path = make_raster("constant_and_fill.tif", data, nodata=None)
+
+    found = one(evaluate([path])[0], "raster.nodata_declared")
+
+    assert found.status == "fail"
+    assert [fill["value"] for fill in found.evidence["undeclared_fill"]] == [-9999]
 
 
 def test_a_band_holding_only_fill_fails(make_raster, evaluate):

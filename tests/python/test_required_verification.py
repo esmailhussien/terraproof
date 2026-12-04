@@ -224,6 +224,7 @@ def test_constructor_refuses_uncovered_outputs(tmp_path):
 
 @pytest.mark.parametrize("defect", ["parameters", "coverage"])
 def test_preflight_and_direct_run_refuse_bad_contract_before_provider(tmp_path, defect):
+    pytest.importorskip("mcp")
     project, args, policy = strict_case(tmp_path)
     document = json.loads(policy.read_text(encoding="utf-8"))
     if defect == "parameters": document["tasks"][TASK][0]["parameters"]["unknown_option"] = 1
@@ -235,6 +236,7 @@ def test_preflight_and_direct_run_refuse_bad_contract_before_provider(tmp_path, 
     assert not all(checks.values())
     result = adapter.run(_request(project, WITH))
     assert result.status == "failed" and not model.requests
+    assert result.turn["reason"].startswith("invalid required verification")
 
 
 def test_warn_and_fail_from_real_checker_never_label_verified(tmp_path):
@@ -260,6 +262,7 @@ def test_rechecking_after_all_writes_restores_verified_state(tmp_path):
 
 
 def test_final_state_change_cannot_return_completed(tmp_path, monkeypatch):
+    pytest.importorskip("mcp")
     project, args, policy = strict_case(tmp_path)
     states = iter([{"status": "verified"}, {"status": "unverified"}])
     monkeypatch.setattr(RequiredVerification, "summary", lambda self: next(states))

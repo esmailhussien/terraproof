@@ -18,8 +18,9 @@ from shapely.geometry import Point, box
 
 try:  # import before any capsys test binds sys.stderr
     import mcp  # noqa: F401
-except ImportError:
-    pass
+    from terraproof.mcp.server import run_checks as mcp_run_checks
+except ImportError:  # without the mcp extra, the CLI assertions still run; only MCP parity is skipped
+    mcp_run_checks = None
 
 from terraproof.cli import main as cli_main
 from terraproof.evidence import render_html
@@ -145,15 +146,14 @@ def test_a_web_mercator_split_is_measured_in_local_metres(tmp_path, capsys):
 # --- crs.area_of_use -------------------------------------------------------------------------------------------
 
 def test_area_of_use_passes_inside_the_zone_and_through_mcp(tmp_path, capsys):
-    pytest.importorskip("mcp")
-    from terraproof.mcp.server import run_checks as mcp_run_checks
 
     cairo = _write_vector(tmp_path / "cairo.gpkg", [box(325000, 3320000, 335000, 3330000)], "EPSG:32636")
     code, report = _run(["check", str(cairo), "--check-area-of-use"], capsys)
     assert code == 0
     area = _check(report, "crs.area_of_use")
     assert area["status"] == "pass" and "wgs84_bounds" in area["evidence"] and "crs_area_of_use" in area["evidence"]
-    assert mcp_run_checks(paths=[str(cairo)], check_area_of_use=True)["report"] == report
+    if mcp_run_checks:
+        assert mcp_run_checks(paths=[str(cairo)], check_area_of_use=True)["report"] == report
 
 
 @pytest.mark.parametrize("name, geom, crs, flag", [
@@ -249,9 +249,7 @@ def test_null_island_inside_the_declared_aoi_does_not_fail_and_rasters_keep_the_
 # --- crs.metric_operation measurement basis --------------------------------------------------------------------
 
 def test_a_geodesic_measurement_passes_any_crs_with_an_ellipsoid(tmp_path, capsys):
-    pytest.importorskip("mcp")
     from terraproof.evidence.report import arabic_message
-    from terraproof.mcp.server import run_checks as mcp_run_checks
 
     degrees = _write_vector(tmp_path / "parcels_4326.gpkg", [box(31.2, 30.0, 31.3, 30.1)], "EPSG:4326")
     mercator = _write_vector(tmp_path / "parcels_3857.gpkg", [_projected_box("EPSG:3857", 31.2, 30.0, 31.3, 30.1)],
@@ -265,7 +263,8 @@ def test_a_geodesic_measurement_passes_any_crs_with_an_ellipsoid(tmp_path, capsy
         assert metric["evidence"]["metric_basis"] == "geodesic" and metric["evidence"]["ellipsoid"] == "WGS 84"
         assert "does not check the measured values" in metric["message"]
         assert "الجيوديسي" in arabic_message(metric)
-    assert mcp_run_checks(paths=[str(mercator)], operation="area", metric_basis="geodesic")["report"] == report
+    if mcp_run_checks:
+        assert mcp_run_checks(paths=[str(mercator)], operation="area", metric_basis="geodesic")["report"] == report
     code, report = _run(["check", str(degrees), "--operation", "area", "--metric-basis", "planar"], capsys)
     assert code == 3 and _check(report, "crs.metric_operation")["evidence"]["metric_basis"] == "planar"
 
@@ -296,8 +295,6 @@ def _grid(lon0: float, lat0: float, n: int = 4, step: float = 0.5) -> list:
 
 
 def test_points_with_latitude_written_as_x_fail_as_swapped_against_the_aoi(tmp_path, capsys):
-    pytest.importorskip("mcp")
-    from terraproof.mcp.server import run_checks as mcp_run_checks
 
     aoi = _write_vector(tmp_path / "germany.gpkg", [box(5.9, 47.3, 15.0, 55.1)], "EPSG:4326")
     places = _grid(8.0, 49.0)  # inside Germany as (lon, lat)
@@ -314,7 +311,8 @@ def test_points_with_latitude_written_as_x_fail_as_swapped_against_the_aoi(tmp_p
     assert code == 3 and area["status"] == "fail" and area["evidence"]["swapped_axes_suspected"] is True
     assert area["evidence"]["aoi_coordinate_share"] == 0.0 and area["evidence"]["swapped_aoi_coordinate_share"] == 1.0
     assert "0.0% of its 16 coordinates" in area["message"] and "latitude was written as x" in area["message"]
-    assert mcp_run_checks(paths=[str(swapped)], aoi=str(aoi))["report"] == report
+    if mcp_run_checks:
+        assert mcp_run_checks(paths=[str(swapped)], aoi=str(aoi))["report"] == report
 
     # Without an AOI a swap inside valid degrees cannot be told from real data: unchanged (the documented limit).
     area = _check(_run(["check", str(swapped), "--check-area-of-use"], capsys)[1], "crs.area_of_use")
@@ -434,14 +432,14 @@ def test_one_mass_source_is_checked_bound_and_reported_as_before(tmp_path, capsy
 
 
 def test_several_mass_sources_through_mcp_a_contract_and_a_project_file(tmp_path, capsys):
-    pytest.importorskip("mcp")
-    from terraproof.mcp.server import run_checks as mcp_run_checks
 
     daily = _daily_rasters(tmp_path / "daily", days=5)
     total = _write_raster(tmp_path / "precip_month.tif", np.full((4, 4), 15.0))
     flags = [part for path in daily for part in ("--mass-source", str(path))]
     code, report = _run(["check", str(total), *flags], capsys)
-    assert code == 0 and mcp_run_checks(paths=[str(total)], mass_source=list(map(str, daily)))["report"] == report
+    assert code == 0
+    if mcp_run_checks:
+        assert mcp_run_checks(paths=[str(total)], mass_source=list(map(str, daily)))["report"] == report
 
     relative = [f"daily/{path.name}" for path in daily]
     contract = _contract(tmp_path, [total.name], ["raster.mass_conservation"], {"mass_source": relative})
@@ -491,8 +489,6 @@ def _s1(tmp_path: Path, name: str, state: str | None, orbit: int | None) -> str:
 
 
 def test_a_declared_orbit_direction_and_relative_orbit_replace_the_shared_orbit_rule(tmp_path, capsys):
-    pytest.importorskip("mcp")
-    from terraproof.mcp.server import run_checks as mcp_run_checks
 
     asc_87, asc_160 = _s1(tmp_path, "asc_87", "ascending", 87), _s1(tmp_path, "asc_160", "ascending", 160)
     desc_87 = _s1(tmp_path, "desc_87", "descending", 87)
@@ -504,7 +500,8 @@ def test_a_declared_orbit_direction_and_relative_orbit_replace_the_shared_orbit_
     assert orbit(asc_87, asc_160, "--check-orbit")[1]["status"] == "fail"  # default: one relative orbit
     code, result, report = orbit(asc_87, asc_160, "--relative-orbit", "any")  # the binding enables the check
     assert code == 0 and result["status"] == "pass" and result["evidence"]["relative_orbit"] == "any"
-    assert mcp_run_checks(paths=[asc_87, asc_160], relative_orbit="any")["report"] == report
+    if mcp_run_checks:
+        assert mcp_run_checks(paths=[asc_87, asc_160], relative_orbit="any")["report"] == report
     assert orbit(asc_87, asc_160, "--orbit-direction", "ascending")[1]["status"] == "fail"  # still one relative orbit
     assert orbit(asc_87, asc_160, "--orbit-direction", "ascending", "--relative-orbit", "any")[1]["status"] == "pass"
     code, result, _ = orbit(asc_87, asc_160, "--orbit-direction", "descending", "--relative-orbit", "any")
@@ -521,13 +518,12 @@ def test_a_declared_orbit_direction_and_relative_orbit_replace_the_shared_orbit_
     with pytest.raises(SystemExit):
         cli_main(["check", asc_87, "--relative-orbit", "0"])
     capsys.readouterr()
-    bad = _check(mcp_run_checks(paths=[asc_87], orbit_direction="sideways")["report"], "sar.orbit_consistency")
-    assert bad["status"] == "not-run" and "ascending or descending" in bad["message"]
+    if mcp_run_checks:
+        bad = _check(mcp_run_checks(paths=[asc_87], orbit_direction="sideways")["report"], "sar.orbit_consistency")
+        assert bad["status"] == "not-run" and "ascending or descending" in bad["message"]
 
 
 def test_a_declared_baseline_rule_requires_every_item_on_its_side(tmp_path, capsys):
-    pytest.importorskip("mcp")
-    from terraproof.mcp.server import run_checks as mcp_run_checks
 
     def s2(year: int, baseline: str | None) -> str:
         properties = {"datetime": f"{year}-07-01T08:30:00Z"}
@@ -543,7 +539,8 @@ def test_a_declared_baseline_rule_requires_every_item_on_its_side(tmp_path, caps
 
     code, result, report = baseline(new, newer, "--baseline-rule", "04.00-or-later")
     assert code == 0 and result["status"] == "pass" and result["evidence"]["baseline_rule"] == "04.00-or-later"
-    assert mcp_run_checks(paths=[new, newer], baseline_rule="04.00-or-later")["report"] == report
+    if mcp_run_checks:
+        assert mcp_run_checks(paths=[new, newer], baseline_rule="04.00-or-later")["report"] == report
     code, result, _ = baseline(new, newer, "--baseline-rule", "before-04.00")
     assert code == 3 and result["status"] == "fail" and "2 STAC item(s) are not stored offset 0 (before baseline 04.00, or removed by the catalog)" in result["message"]
     assert baseline(old, "--baseline-rule", "before-04.00")[1]["status"] == "pass"  # one item, a declared side

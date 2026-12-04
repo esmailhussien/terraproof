@@ -98,7 +98,7 @@ def _undeclared_fill(path: str, band: int, dtype: str) -> list[dict]:
         other_lo, other_hi = (above_lo, hi) if value == lo else (lo, below_hi)
         if other_lo > other_hi:  # the band holds only this value
             other_lo = other_hi = None
-        elif other_lo == other_hi:  # two values only (a 0/255 mask): their range gives no scale to judge a gap by
+        elif other_lo == other_hi and np.dtype(dtype).kind == "u":  # an unsigned two-value band (a 0/255 mask)
             continue
         elif not (other_lo - value >= other_hi - other_lo if value == lo else value - other_hi >= other_hi - other_lo):
             continue
@@ -134,8 +134,8 @@ def check_nodata(dataset: dict, valid_value: float | None = None) -> list:
     A band without nodata is read in full: a conventional fill value (-9999, -32768, the dtype's extremes,
     ±3.40282e+38 ...) lying beyond all its other values by at least their range is undeclared fill, and
     fails, because every statistic would count it as data. Fill 0 and fill inside the data range are not
-    detected, and neither is a band of two values only (a 0/255 mask), whose other value gives no range to
-    judge the gap by."""
+    detected, and neither is an unsigned integer band of two values only (a 0/255 or 0/65535 mask), whose
+    other value gives no range to judge the gap by."""
     path = dataset["path"]
     if valid_value is not None:
         return [result("raster.nodata_declared", PASS, f"{path} is a declared validity mask: {valid_value:g} is "

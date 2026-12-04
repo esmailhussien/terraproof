@@ -163,6 +163,7 @@ def test_no_complete_finite_stencil_remains_unverified(tmp_path):
 
 @pytest.mark.parametrize('context', ['missing', 'other-source'])
 def test_slope_pass_requires_declared_dem_context(tmp_path, context):
+    pytest.importorskip("mcp")
     case = prepare(tmp_path, SLOPE)
     args = dict(case[3])
     if context == 'missing': args.pop('dem')
@@ -174,6 +175,7 @@ def test_slope_pass_requires_declared_dem_context(tmp_path, context):
 
 
 def test_unreadable_output_cannot_be_verified(case):
+    pytest.importorskip("mcp")
     case[4].write_bytes(b'not a raster')
     result, _ = run(case, [[('terraproof_run_checks', case[3])], []])
     assert result.status == 'failed' and result.turn['verification_status'] == 'unverified'

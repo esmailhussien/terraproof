@@ -91,7 +91,7 @@ served, with the tag removed, and (where one exists) as a fill-free window with 
   with that limit.
 - **Fill values that are not on the list:** -1 (MRMS), 9999 (3DEP intensity), 15 (Chesapeake), 2147483648, the int32
   maximum in a uint32 band, and -3.4e+38 / -3.4028231e+38. These are the ArcGIS-style near-minimum float values.
-- **Not detected by design:** fill 0, fill inside the data range, and a band of two values only (a 0/255 mask). A band holding only a fill value, such as a constant 255, still fails.
+- **Not detected by design:** fill 0, fill inside the data range, and an unsigned integer band of two values only (a 0/255 or 0/65535 mask). A band holding only a fill value, such as a constant 255, still fails.
 - **Time:** 0.96 s median per file, 3.0 s at most, CLI start-up included. A full 10980 × 10980 uint16 band takes about 3 s.
 
 `inspect FILE --layer NAME` (MCP: `layer`) selects a layer of a GeoPackage; the report lists every
