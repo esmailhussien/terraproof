@@ -35,11 +35,11 @@ def digest(value):
     return hashlib.sha256(canonical(value).encode('utf-8')).hexdigest()
 
 
-def _unique(pairs):
+def _unique(pairs, source='verification contract'):
     document = {}
     for key, value in pairs:
         if key in document:
-            raise InputError('duplicate JSON key in verification contract')
+            raise InputError('duplicate JSON key in ' + source)
         document[key] = value
     return document
 
@@ -166,6 +166,12 @@ def profiles():
     return json.loads((assets_root()/'routing/profiles.json').read_text(encoding='utf-8'))['profiles']
 
 
+def supplied_arguments(arguments):
+    """Exclude absent arguments and disabled flags while preserving numeric zero."""
+    return {key: value for key, value in arguments.items()
+            if value is not None and value is not False and value not in ([], {}, ())}
+
+
 def profile_contract(paths, names, arguments):
     """A contract requiring the named goal profiles on every output, bound to the arguments actually given.
 
@@ -217,6 +223,9 @@ def _missing_bindings(check, values):
     if check == 'rs.cloud_mask_applied' and values.get('output_form') == 'validity-mask':
         # A declared validity mask is always read in full, so the full-scan flag adds nothing.
         missing = [key for key in missing if key != 'processing_full_scan']
+    if check == 'raster.nodata_support' and values.get('output_form') == 'validity-mask' \
+            and values.get('reference_input') and not values.get('support_sources'):
+        missing = []  # the referenced raster supplies the expected validity mask
     if check == 'geometry.metric_values':
         missing += [key for key in (('buffer_distance_m', 'buffer_source') if values.get('metric_quantity') == 'buffer'
                                     else ('metric_property', 'metric_unit')) if values.get(key) is None]

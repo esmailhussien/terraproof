@@ -13,12 +13,13 @@ from __future__ import annotations
 
 import math
 from pathlib import Path
+import re
 
 import numpy as np
 import rasterio
 
 from terraproof.checks.base import FAIL, NOT_RUN, PASS, result
-from terraproof.checks.raster import GRID_TOLERANCE
+from terraproof.checks.raster import GRID_TOLERANCE, optical_dn_zero
 from terraproof.inspect.raster import inspect_raster
 
 # One sample every STRIDE x STRIDE pixels (windowed, so large rasters stay cheap and the
@@ -50,6 +51,12 @@ ENCODINGS = {
     "s2-l2a": {"scale": 0.0001, "offset": -0.1},
     "landsat-c2-l2": {"scale": 0.0000275, "offset": -0.2},
 }
+_LANDSAT_C2_L2_ID = re.compile(r"^L[COTE]0[4-9]_L2S[PR]_")
+
+
+def _is_landsat_c2_l2_stac(item: dict) -> bool:
+    collection = (item.get("collection") or "").strip().lower()
+    return collection == "landsat-c2-l2" or bool(_LANDSAT_C2_L2_ID.match((item.get("id") or "").strip()))
 
 # Sentinel-2 Scene Classification Layer classes that must not survive a cloud/shadow mask:
 # 3 cloud shadow, 8 cloud medium probability, 9 cloud high probability, 10 thin cirrus.
@@ -560,7 +567,7 @@ def _resolve_stac_calibration(
     if asset_nodata is not None:
         extra_nodata: float | None = asset_nodata
         extra_nodata_int_only = False
-    elif is_s2:
+    elif is_s2 or _is_landsat_c2_l2_stac(stac_item):
         extra_nodata = 0.0
         extra_nodata_int_only = True
     else:
@@ -657,7 +664,11 @@ def check_scale_applied_once(
                        "which offset is right: ESA's DNs carry -0.1 only from processing baseline 04.00, and some "
                        "distributions (Earth Search sentinel-2-l2a) already applied it. Declare decode_offset or supply stac_item.",
                        encoding=encoding, matched_offset=matched[0], missing_bindings=["decode_offset"], **evidence)]
-    return _scale_applied_once(output, reference_input, encoding, scale, offset, full_scan, unit_conversion)
+    band = ((reference_input or {}).get("bands") or [{}])[0]
+    dn_zero = encoding == "landsat-c2-l2" or optical_dn_zero(
+        band.get("dtype", ""), band.get("scale", 1.0), band.get("offset", 0.0))
+    return _scale_applied_once(output, reference_input, encoding, scale, offset, full_scan, unit_conversion,
+                               extra_nodata=0.0 if dn_zero else None, extra_nodata_int_only=dn_zero)
 
 
 def _scale_applied_once(

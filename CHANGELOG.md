@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Default checks flag impossible geographic bounds, warn about Web Mercator measurement distortion and ambiguous unsigned raster extrema, and compare delivered attributes with declared units such as `area_m2`.
+- Geographic point checks compare both axis orders to an available AOI polygon. Shapefiles with non-ASCII attributes and no code page warn.
+- Unmasked conventional fill is screened even with a conflicting nodata tag. Identified integer Sentinel-2 L2A and Landsat Collection 2 Level-2 bands treat DN 0 as fill. Spectral-index comparisons on uncalibrated integer bands require review when the output matches a published Sentinel-2 or Landsat decode; other mismatches fail.
+- Declared validity masks can use `--reference-input` to check the full grid and pixel-level validity.
+- Added the `eudr` geolocation import profile, lint rule `TP008` for authority-order WGS 84 geometry callbacks, and the Python CLI `--version` flag.
+- Saved project reports include declaration failures. `check`, `audit`, `preflight` and `verify --reports` protect input files and reject colliding report destinations. Project JSON requires unique field names, and proposed bindings preserve explicit zeros.
+- Summaries exclude masked-out cells and require finite comparisons. Per-feature measurements with incomplete coverage require review.
+- Unit-named measurement fields are checked by default only on polygons (area) and lines (length), allow the rounding of the written value, and stay silent when they cannot be checked. Local CRSs no longer stop or fail a plain check. QA-derived masks are not held to the reference's data support. The EUDR profile accepts dropped trailing zeros, a byte-order mark and ring heights.
+
 ## [0.16.0] — 2026-12-04
 
 Phase 18: points with latitude written as x are named as swapped when checked against an AOI. Phase 19: fill values a raster holds but does not declare as nodata are named.

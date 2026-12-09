@@ -508,6 +508,10 @@ def test_driver_preflight_only_starts_no_agent(tmp_path, monkeypatch):
     monkeypatch.setattr(driver, "probe_codex", lambda executable=None: ("codex.exe", "ok", "codex-cli test"))
     monkeypatch.setattr(driver, "run_lift", fake_run_lift)
     monkeypatch.setattr(driver, "to_json", lambda report: json.dumps(report))
+    work = tmp_path / "external-work"
+    work.mkdir()
+    monkeypatch.setattr(driver, "ROOT", tmp_path / "checkout")
+    monkeypatch.setattr(driver.tempfile, "mkdtemp", lambda **kwargs: str(work))
     out = tmp_path / "lift.json"
     assert driver.main(["--agent-host", "codex", "--task", FAST[0], "--preflight-only", "--out", str(out)]) == 0
     assert seen["preflight_only"] is True and seen["allow_model_calls"] is False and seen["runs"] == 1
@@ -900,7 +904,7 @@ def test_host_preflights_remove_their_probe_scripts(tmp_path):
 
 # -- Phase 6 B6: the "with" agent gets a product-only interpreter -----------------------------------
 def test_with_isolation_probe_needs_terraproof_without_its_evals(tmp_path):
-    env = driver.host_env(WITH)
+    env = dict(driver.host_env(WITH), PYTHONPATH=str(DRIVER_PATH.parents[1] / "src"))
     checkout = driver.with_isolation_checks(tmp_path, None, env)
     # This test environment has the whole checkout, oracles included.
     assert checkout == {"with_agent_python_set": False, "with_terraproof_importable": True,

@@ -70,7 +70,11 @@ The exit code is the grade: `0` decision-grade or checks passed, `2` review requ
 | `lint PATHS` | Scan Python scripts and Jupyter notebooks (`.ipynb`) statically (never run) for silent geospatial mistakes (`--include-rule` for opt-in rules). |
 | `demo` | Write a small workspace of deliberate mistakes, audit it, and save the reports. |
 
-Checks cover CRS and units (Web Mercator fails metric operations), geometry validity and GeoJSON winding, record counts, raster nodata and valid support, vertical units, resampling, grid alignment and COG layout, reflectance and index ranges, scale/offset applied once (including STAC-driven Sentinel-2 baseline-04.00 / catalog BOA offset and DN 0 nodata checks), cloud/SCL class masking, temporal scope, SAR domain, area-adjusted accuracy, and STAC provenance. A check that does not apply is left out; one that applies but cannot run is reported as `not-run`. Opt-in screens check bounds against the CRS area of use, vector topology, extensive-quantity totals, SAR orbits and Sentinel-2 processing baselines across STAC Items, and train/test spatial leakage; see [opt-in screens, `audit`, `lint` and HTML reports](docs/FRONTIER_CHECKS_AND_AUDIT.md) and [Sentinel-2 checks and lint rules](docs/SENTINEL2_CHECKS.md).
+Checks cover CRS and units, geometry validity, raster nodata, masks, grids, scientific calibration, SAR and STAC evidence. A
+plain check flags impossible geographic bounds, screens for measurement distortion, and compares unit-labelled
+metrics such as `area_m2`. Supply sources for mask support and index verification. The `eudr` profile screens
+the GeoJSON geolocation file for non-cattle plots. See [checks, audit and lint](docs/FRONTIER_CHECKS_AND_AUDIT.md)
+and [Sentinel-2 checks](docs/SENTINEL2_CHECKS.md).
 
 | Grade | Arabic label | Meaning |
 |---|---|---|
@@ -258,8 +262,8 @@ Each skill lives in `skills/<name>/` with a `SKILL.md`, references, and a `skill
 - **Sentinel-2 (Phases 13–16):**
   - **Data checks:** on 45 fresh sealed cases from real public Sentinel-2 Items, no wrong output passed, and every family met its 80 % bar.
   - **Earth Search v1 Items users reported:** the offset check never passed a wrong decode. It answered for 15 of 24 offset-removed scenes.
-  - **NDVI on Planetary Computer and Earth Search c1:** with `--stac-item`, `rs.index_formula` answered all 40 real scenes drawn by seed. 0 wrong NDVIs passed and 0 correct ones failed. Without the Item, NDVI on raw Planetary Computer DN still passes.
-- **Landsat Collection 2 Level-2 (Phase 17):** with `--stac-item`, `rs.index_formula` answered all 40 real Planetary Computer Landsat 8/9 scenes drawn by seed. 0 raw-DN NDVIs passed and 0 correct ones failed. Without the Item, NDVI on raw Landsat DN still passes.
+  - **NDVI on Planetary Computer and Earth Search c1:** with `--stac-item`, `rs.index_formula` answered all 40 real scenes drawn by seed. 0 wrong NDVIs passed and 0 correct ones failed. The audit replay confirmed that matching raw Planetary Computer DN without calibration now requires review.
+- **Landsat Collection 2 Level-2 (Phase 17):** with `--stac-item`, `rs.index_formula` answered all 40 real Planetary Computer Landsat 8/9 scenes drawn by seed. 0 raw-DN NDVIs passed and 0 correct ones failed. The audit replay confirmed that matching raw Landsat DN without calibration now requires review.
 - **Swapped latitude/longitude (Phase 18):** with `--aoi`, `crs.area_of_use` named the swap in 39 of 40 seed-drawn countries' point layers, and flagged 0 of 40 correct layers.
 - **Undeclared fill (Phase 19):** on real files from 24 Planetary Computer collections with the nodata tag removed, `raster.nodata_declared` named 8 of 9 conventional fill values, below its registered 90 % bar. It raised 0 false alarms on 30 declared or fill-free windows. Fill close to the data and fill values not on its list are not named.
   - **Lint rules `TP006`/`TP007`:** on 80 fresh public projects, 80 % of decided flags were real, but they found only 3 of 16 consequential errors. They are narrow, and silence is not a clean bill.

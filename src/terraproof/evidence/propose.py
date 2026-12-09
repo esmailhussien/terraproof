@@ -20,7 +20,7 @@ from terraproof._common import InputError
 from terraproof.checks.vertical_units import unit_name
 from terraproof.evidence.contract import (FILE_PARAMETERS, LIST_FILE_PARAMETERS, PARAMETERS, SUMMARY_FIELDS,
                                           _missing_bindings,
-                                          profile_contract, profiles, recheck_arguments)
+                                          profile_contract, profiles, recheck_arguments, supplied_arguments)
 
 # Units terrain.slope_consistent accepts, by canonical unit; it has no fathom.
 _DEM_UNITS = {"metre": "metre", "foot": "foot", "us-survey-foot": "us survey foot"}
@@ -299,7 +299,7 @@ def propose_contract(paths: list[str], names: list[str], arguments: dict, stac: 
         stac_map[Path(path).resolve()] = (item, asset)
     if set(arguments) - PARAMETERS:
         raise InputError("unknown verification parameter: " + ", ".join(sorted(set(arguments) - PARAMETERS)))
-    given = _absolute({key: value for key, value in arguments.items() if value not in (None, False, [], {})})
+    given = _absolute(supplied_arguments(arguments))
     bindings = [{"parameter": key, "value": given[key], "from": "caller"} for key in sorted(given)]
     conflicts, unusable, not_stated = [], [], []
 

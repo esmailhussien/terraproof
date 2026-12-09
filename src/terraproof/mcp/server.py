@@ -22,6 +22,7 @@ from terraproof import __version__
 from terraproof._common import InputError, jsonable
 from terraproof._run_helpers import load_accuracy_samples, load_class_areas, verify_manifest_coverage
 from terraproof.checks import run_checks as _run_checks
+from terraproof.checks.eudr import inspect_submission, requested_paths as eudr_paths
 from terraproof.checks.bathymetry import data_inputs as bathymetry_inputs, load_config as load_bathymetry
 from terraproof.checks.base import FAIL, result
 from terraproof.evidence import EXIT_CODES, build_report, input_record, render_markdown, to_json
@@ -269,8 +270,11 @@ def run_checks(
         raise ToolError("paths must be a non-empty list of file paths")
     if lang not in LANGUAGES:
         raise ToolError(f"unsupported language: {lang!r}; use one of {', '.join(LANGUAGES)}")
+    if profiles and contract is not None:
+        raise ToolError("give profiles or contract, not both")
     try:
-        inspections = [_inspect_dataset(path) for path in paths]
+        submissions = eudr_paths(paths, profiles, contract)
+        inspections = [inspect_submission(path) if path in submissions else _inspect_dataset(path) for path in paths]
         compare = _inspect_dataset(compare_to) if compare_to else None
         reference = _inspect_dataset(reference_input) if reference_input else None
         stac_item_dataset = _inspect_dataset(stac_item) if stac_item else None
@@ -557,8 +561,6 @@ def run_checks(
         "leakage_buffer_m": leakage_buffer_m,
     }
     try:
-        if profiles and contract is not None:
-            raise ValueError("give profiles or contract, not both")
         if profiles:
             from terraproof.evidence.contract import profile_contract
             contract = profile_contract(paths, profiles, parameters)

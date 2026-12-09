@@ -42,7 +42,7 @@
     },
     "crs.area_of_use": {
       "family": "crs",
-      "description": "Opt-in: each dataset's bounds are valid degrees for a geographic CRS, do not collapse at Null Island (0, 0), touch a declared AOI, and lie inside the CRS's declared area of use (extending past it warns; wholly outside fails, with a swapped-axes hint; a transverse Mercator CRS accepts 3 degrees of longitude past it); a vector coordinate at Null Island fails unless the AOI contains (0, 0).",
+      "description": "A default bounds screen flags invalid geographic coordinates and warns about CRS area-of-use departures. A declared AOI or full area-of-use check also checks Null Island, AOI overlap and, for geographic point layers with an AOI, evidence of swapped axes.",
       "applies_to": [
         "raster",
         "vector"
@@ -55,6 +55,14 @@
     "geometry.valid": {
       "family": "geometry",
       "description": "Every geometry is valid (no self-intersections or invalid rings)."
+    },
+    "vector.text_encoding": {
+      "family": "vector",
+      "description": "Warns when a Shapefile has non-ASCII attributes and no non-empty .cpg sidecar."
+    },
+    "eudr.geolocation": {
+      "family": "eudr",
+      "description": "The declared non-cattle EUDR plot GeoJSON is screened for import structure, coordinate range and precision, polygon validity, and point area. This scope covers only the submitted geolocation file."
     },
     "geometry.non_empty": {
       "family": "geometry",

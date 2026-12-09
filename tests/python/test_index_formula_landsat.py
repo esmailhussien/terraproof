@@ -178,16 +178,17 @@ def test_landsat_c2_l2_ndvi_correct_raw_div10000_and_without_item(tmp_path):
     assert div10k_res.evidence.get("matches_raw_dn_index") is True
     assert "boa offset" not in div10k_res.message.lower()
 
-    # 4. Without --stac-item -> arithmetic unchanged (raw-DN passes, correct fails), source_decode_verified=False
+    # 4. Matching integer arithmetic without a verified decode requires review.
     no_stac_raw = _run(raw_out, bands, None)
-    assert no_stac_raw.status == "pass"
+    assert no_stac_raw.status == "warn"
     assert no_stac_raw.evidence["source_decode_verified"] is False
     assert "calibrated" not in no_stac_raw.message.lower()
     assert "not verified" in no_stac_raw.message.lower()
 
     no_stac_ok = _run(ok_out, bands, None)
-    assert no_stac_ok.status == "fail"
+    assert no_stac_ok.status == "warn"
     assert no_stac_ok.evidence["source_decode_verified"] is False
+    assert no_stac_ok.evidence["mismatched_cells"] > 0
 
 
 @pytest.mark.parametrize(

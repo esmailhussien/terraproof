@@ -73,7 +73,19 @@ def _strips(src):
         yield Window(0, row, src.width, min(rows, src.height - row))
 
 
-def _undeclared_fill(path: str, band: int, dtype: str) -> list[dict]:
+def optical_dn_zero(dtype: str, scale: float | None, offset: float | None) -> bool:
+    """Recognise uint16 science DN from the scale and offset pair, never from zeros alone."""
+    if dtype != "uint16" or not all(isinstance(value, (int, float)) for value in (scale, offset)):
+        return False
+    return any(
+        math.isclose(scale, expected_scale, rel_tol=1e-5)
+        and math.isclose(offset, expected_offset, abs_tol=1e-6)
+        for expected_scale, expected_offset in ((1e-4, -0.1), (2.75e-5, -0.2))
+    )
+
+
+def _undeclared_fill(path: str, band: int, dtype: str, *, dn_zero: bool = False,
+                     declared_nodata: bool = False) -> list[dict]:
     """Every conventional fill value the band holds beyond all its other values, by at least their range.
 
     Reads every cell block by block; NaN and cells masked by an internal mask or alpha band are left out.
@@ -81,13 +93,17 @@ def _undeclared_fill(path: str, band: int, dtype: str) -> list[dict]:
     white, in a palette band it is a class code, and an alpha band is a mask.
     A first pass finds the extremes; a second runs only when an extreme is a fill candidate."""
     candidates = _fill_candidates(dtype)
+    if declared_nodata:
+        candidates = {value for value in candidates if value < 0}
+    if dn_zero:
+        candidates.add(0)
     if not candidates:
         return []
     with rasterio.open(path) as src:
-        if src.colorinterp[band - 1] not in DATA_COLOR_INTERP:
+        if src.colorinterp[band - 1] not in DATA_COLOR_INTERP and not dn_zero:
             return []
         flags = src.mask_flag_enums[band - 1]
-        masked = MaskFlags.per_dataset in flags or MaskFlags.alpha in flags
+        masked = not (MaskFlags.all_valid in flags)
 
         def cells(window):  # integers stay in their own dtype: uint64/int64 extremes do not survive float64
             data = src.read(band, window=window)
@@ -128,6 +144,8 @@ def _undeclared_fill(path: str, band: int, dtype: str) -> list[dict]:
         other_lo, other_hi = (above_lo, hi) if value == lo else (lo, below_hi)
         if other_lo > other_hi:  # the band holds only this value
             other_lo = other_hi = None
+        elif value == 0 and dn_zero:
+            pass  # product support is known even if valid samples are adjacent to DN 0
         elif other_lo == other_hi and np.dtype(dtype).kind == "u":  # an unsigned two-value band (a 0/255 mask)
             continue
         elif not (other_lo - value >= other_hi - other_lo if value == lo else value - other_hi >= other_hi - other_lo):
@@ -161,8 +179,9 @@ def _describe_fill(fill: dict) -> str:
 
     others = ("it holds no other value" if fill["other_min"] is None
               else f"far outside its other values [{num(fill['other_min'])}, {num(fill['other_max'])}]")
+    reason = "the product's DN fill value" if fill.get("product_fill") else f"a conventional fill value, {others}"
     return (f"band {fill['band']} holds {fill['count']} cells ({fill['share']:.1%}) of {fill['value_text']}, "
-            f"a conventional fill value, {others}; its mean is {num(fill['mean_with'])} with those cells "
+            f"{reason}; its mean is {num(fill['mean_with'])} with those cells "
             f"and {num(fill['mean_without'])} without")
 
 
@@ -175,41 +194,61 @@ def _fill_advice(fills: list[dict], band_count: int) -> str:
             "(gdal_edit.py -a_nodata) applies to every band, so declare it only if no other band holds that value as data.")
 
 
-def check_nodata(dataset: dict, valid_value: float | None = None) -> list:
-    """Every band declares nodata, unless the output is a declared validity mask (`valid_value`): its
-    form already says how invalid cells are written, as every value but the valid one.
+def check_nodata(dataset: dict, valid_value: float | None = None, *, encoding: str | None = None) -> list:
+    """Look for unmasked conventional fill, including alternate fill on already-tagged signed/float bands.
 
-    A band without nodata is read in full: a conventional fill value (-9999, -32768, the dtype's extremes,
-    ±3.40282e+38 ...) lying beyond all its other values by at least their range is undeclared fill, and
-    fails, because every statistic would count it as data. Fill 0 and fill inside the data range are not
-    detected, and neither is an unsigned integer band of two values only (a 0/255 or 0/65535 mask), whose
-    other value gives no range to judge the gap by. Colour (RGB), palette and alpha bands are not read."""
+    Unsigned maxima are ambiguous. DN 0 is considered fill on identified integer optical products.
+    A declared validity mask describes its own invalid cells and needs no nodata tag.
+    """
     path = dataset["path"]
     if valid_value is not None:
         return [result("raster.nodata_declared", PASS, f"{path} is a declared validity mask: {valid_value:g} is "
                        "valid and every other value invalid, so it needs no nodata value.", input=path,
                        output_valid_value=valid_value)]
     missing = [band["index"] for band in dataset["bands"] if band["nodata"] is None]
-    fills = []
+    fills, ambiguous = [], []
     for band in dataset["bands"]:
-        if band["nodata"] is None:
-            try:
-                fills += _undeclared_fill(path, band["index"], band["dtype"])
-            except Exception:  # an unreadable band keeps the plain warning below
-                pass
+        dtype = band["dtype"]
+        dn_zero = (dtype == "uint16" and encoding in ("s2-l2a", "landsat-c2-l2")
+                   or optical_dn_zero(dtype, band.get("scale", 1.0), band.get("offset", 0.0)))
+        declared = band["nodata"] is not None
+        if declared and (np.dtype(dtype).kind not in "if" and not dn_zero
+                         or dn_zero and band["nodata"] == 0):
+            continue
+        try:
+            detected = _undeclared_fill(path, band["index"], dtype, dn_zero=dn_zero, declared_nodata=declared)
+        except (rasterio.errors.RasterioIOError, ValueError, IndexError, TypeError):
+            continue
+        for fill in detected:
+            if dn_zero and fill["value"] == 0:
+                fill["product_fill"] = True
+                fills.append(fill)
+            elif np.dtype(dtype).kind == "u":
+                ambiguous.append(fill)
+            else:
+                fills.append(fill)
     if fills:
+        conflicting = any(fill["band"] not in missing for fill in fills)
+        advice = ("Mask those cells in the named bands while preserving the existing nodata mask."
+                  if conflicting else _fill_advice(fills, len(dataset["bands"])))
         return [
             result(
                 "raster.nodata_declared",
                 FAIL,
-                f"{path} declares no nodata, but " + "; ".join(_describe_fill(fill) for fill in fills)
-                + ". Those cells are counted as data. " + _fill_advice(fills, len(dataset["bands"])),
+                f"{path} has unmasked fill: " + "; ".join(_describe_fill(fill) for fill in fills)
+                + ". Those cells are counted as data. " + advice,
                 input=path,
                 band_count=len(dataset["bands"]),
                 bands_without_nodata=missing,
                 undeclared_fill=fills,
+                **({"nodata_conflict": True} if conflicting else {}),
             )
         ]
+    if ambiguous:
+        return [result("raster.nodata_declared", WARN,
+                       f"{path} has no nodata for band(s) {missing}. An unsigned maximum can be legitimate "
+                       "saturation or a class code. Confirm its meaning before masking any cells.",
+                       input=path, bands_without_nodata=missing, ambiguous_unsigned_extrema=ambiguous)]
     if missing:
         return [
             result(

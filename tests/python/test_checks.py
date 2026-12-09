@@ -140,9 +140,7 @@ def _dem(fill_value, dtype="float32", fill_share=0.22, low=0.0, high=40.0):
         (-9999, "float32", 0.0, 40.0),  # the outside review's DEM: mean -2221.7 instead of 0.41
         (-32767, "int16", 0, 3000),  # GIS SE 432729
         (-np.finfo(np.float32).max, "float32", -20.0, 900.0),  # GIS SE 334073
-        (65535, "uint16", 0, 10000),  # reflectance with the uint16 maximum as fill
         (-32768, "int16", -400, 2500),
-        (255, "uint8", 0, 100),  # a gray uint8 band, as 3dep-lidar-returns in the Phase 19 measurement
     ],
 )
 def test_undeclared_conventional_fill_fails_with_its_count_and_means(make_raster, evaluate, fill_value, dtype, low,
@@ -276,9 +274,9 @@ def test_an_opaque_alpha_band_is_not_read_as_fill(tmp_path, evaluate):
 
 
 def test_fill_in_a_data_band_is_still_named_beside_an_alpha_band(tmp_path, evaluate):
-    clean = _dem(0, "uint16", fill_share=0.0, high=10000)
-    bands = np.stack([_dem(65535, "uint16", high=10000), clean, clean])
-    path = _rgba(tmp_path / "bands16.tif", bands, np.full((50, 50), 65535, "uint16"),
+    clean = _dem(0, "int16", fill_share=0.0, high=1000)
+    bands = np.stack([_dem(-9999, "int16", high=1000), clean, clean])
+    path = _rgba(tmp_path / "bands16.tif", bands, np.full((50, 50), 32767, "int16"),
                  colours=("gray", "undefined", "undefined"))
 
     found = one(evaluate([path])[0], "raster.nodata_declared")
@@ -322,14 +320,15 @@ def test_means_stay_finite_when_the_sum_would_overflow(make_raster, evaluate):
 
 def test_the_nodata_advice_does_not_mask_valid_cells_of_other_bands(make_raster, evaluate):
     # Fifth review: gdal_edit.py -a_nodata sets one value for every band of a GeoTIFF, so declaring band 1's
-    # fill would hide band 2's valid cells of 65535. Multi-band files are told to mask the fill instead.
-    filled = _dem(65535, "uint16", high=10000)
-    full_range = np.linspace(0, 65535, 2500).reshape(50, 50).astype("uint16")  # 65535 is valid data here
+    # fill would hide band 2's valid cells of -9999. Multi-band files are told to mask the fill instead.
+    filled = _dem(-9999, "int16", high=1000)
+    full_range = np.linspace(-12000, 10000, 2500).reshape(50, 50).astype("int16")
+    full_range[0, 1] = -9999  # a valid value in the range of this band
     found = one(evaluate([make_raster("two16.tif", np.stack([filled, full_range]), nodata=None)])[0],
                 "raster.nodata_declared")
     assert found.status == "fail"
     assert [fill["band"] for fill in found.evidence["undeclared_fill"]] == [1]
-    assert "-a_nodata 65535" not in found.message and "applies to every band" in found.message
+    assert "-a_nodata -9999" not in found.message and "applies to every band" in found.message
     # Sixth review: the Arabic report gave the old "declare it as nodata or mask it" advice.
     from terraproof.evidence.report import arabic_message
 
@@ -367,19 +366,18 @@ def test_uint64_fill_is_compared_exactly(tmp_path, evaluate):
     data = np.arange(2500, dtype="uint64").reshape(50, 50)
     data[:5] = top
     found = one(evaluate([_uint64(tmp_path / "fill64.tif", data)])[0], "raster.nodata_declared")
-    assert found.status == "fail"
-    [fill] = found.evidence["undeclared_fill"]
+    assert found.status == "warn"
+    [fill] = found.evidence["ambiguous_unsigned_extrema"]
     assert (fill["value"], fill["count"]) == (int(top), 250)
-    assert "of 18446744073709551615, a conventional fill value" in found.message
     # Fifth review: JSON readers that hold numbers as doubles round the value, so it is also given as text.
     import json
 
     as_doubles = json.loads(json.dumps(found.evidence), parse_int=float)
-    assert as_doubles["undeclared_fill"][0]["value_text"] == "18446744073709551615"
+    assert as_doubles["ambiguous_unsigned_extrema"][0]["value_text"] == "18446744073709551615"
 
     data[:5] = top - 1  # a large value that is not the maximum: no conventional fill
     found = one(evaluate([_uint64(tmp_path / "near64.tif", data)])[0], "raster.nodata_declared")
-    assert found.status == "warn" and "undeclared_fill" not in found.evidence
+    assert found.status == "warn" and "ambiguous_unsigned_extrema" not in found.evidence
 
 
 def test_categorical_bilinear_resampling_fails_and_nearest_passes(make_raster, evaluate):

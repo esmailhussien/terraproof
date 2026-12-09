@@ -231,7 +231,7 @@ def next_step(report: dict) -> dict | None:
     reads only the caller's arguments, never task text."""
     if "verification" in report or "plan" in report["parameters"]:
         return None
-    from terraproof.evidence.contract import profiles, recheck_arguments
+    from terraproof.evidence.contract import profiles, recheck_arguments, supplied_arguments
     from terraproof.evidence.propose import command_flags
     ran = {check["id"] for check in report["checks"]}
     enabled = sorted(name for name, entry in profiles().items() if set(entry["checks"]) <= ran)
@@ -251,7 +251,7 @@ def next_step(report: dict) -> dict | None:
                        "was not checked. Declare it in the project file (verify_project with plan=true "
                        "describes it), or pass its sources and goal."}
     outputs = [record["path"] for record in report["inputs"] if record["role"] == "input"]
-    given = {key: value for key, value in report["parameters"].items() if value not in (None, False, [], {}, ())}
+    given = supplied_arguments(report["parameters"])
     arguments = {key: value for key, value in recheck_arguments({"paths": outputs, "parameters": given}).items()
                  if key != "paths"}
     if not enabled:
@@ -569,6 +569,9 @@ def arabic_message(check: dict) -> str:
         summary = AR_SUMMED_SOURCES.get(check["status"], summary)
     if check["id"] == "raster.nodata_declared" and check["status"] == "fail"             and (check.get("evidence") or {}).get("band_count", 1) > 1:
         summary = AR_NODATA_FAIL_MULTI_BAND
+    if check["id"] == "raster.nodata_declared" and (check.get("evidence") or {}).get("nodata_conflict"):
+        summary = ("توجد خلايا تعبئة غير محجوبة رغم تعريف قيمة nodata. احجب الخلايا في النطاق المذكور "
+                   "مع الحفاظ على قناع nodata الحالي.")
     if summary is None:
         return check["message"]
     details = _arabic_details(check)

@@ -26,14 +26,16 @@ from __future__ import annotations
 
 from contextlib import ExitStack
 import math
-import re
 
 import numpy as np
 import rasterio
 from rasterio.windows import Window
 
 from terraproof.checks.base import FAIL, NOT_RUN, PASS, WARN, result
-from terraproof.checks.rs_processing import _grid_problems, _is_sentinel2_stac, _resolve_stac_calibration
+from terraproof.checks.raster import optical_dn_zero
+from terraproof.checks.rs_processing import (
+    ENCODINGS, _grid_problems, _is_landsat_c2_l2_stac, _is_sentinel2_stac, _resolve_stac_calibration,
+)
 
 CHECK_ID = "rs.index_formula"
 RTOL = 1e-5
@@ -41,6 +43,12 @@ ATOL = 1e-6
 WINDOW_SIZE = 512
 EPS = 1e-12
 DIAGNOSIS_MATCH_FRACTION = 0.99
+# Published integer reflectance decodes tried when a source's calibration is unverified.
+PRODUCT_DECODES = (
+    ("Sentinel-2 L2A (scale 0.0001, offset -0.1)", {"scale": 1e-4, "offset": -0.1}),
+    ("Sentinel-2 L2A before baseline 04.00 (scale 0.0001)", {"scale": 1e-4, "offset": 0.0}),
+    ("Landsat Collection 2 Level-2 (scale 0.0000275, offset -0.2)", {"scale": 2.75e-5, "offset": -0.2}),
+)
 
 # Default Sentinel-2 L2A STAC asset keys per index role (ESA/Planetary Computer vs Earth Search).
 _S2_ROLE_ASSETS = {
@@ -53,7 +61,6 @@ _S2_ROLE_ASSETS = {
 }
 
 # Default Landsat Collection 2 Level-2 STAC asset keys per index role.
-_LANDSAT_C2_L2_ID_RE = re.compile(r"^L[COTE]0[4-9]_L2S[PR]_")
 _LANDSAT_C2_L2_ROLE_ASSETS = {
     "red": ("red",),
     "green": ("green",),
@@ -62,15 +69,6 @@ _LANDSAT_C2_L2_ROLE_ASSETS = {
     "swir1": ("swir16",),
     "swir2": ("swir22",),
 }
-
-
-def _is_landsat_c2_l2_stac(stac_item: dict) -> bool:
-    """Identify a Landsat Collection 2 Level-2 STAC Item strictly from STAC metadata."""
-    collection = (stac_item.get("collection") or "").strip().lower()
-    if collection == "landsat-c2-l2":
-        return True
-    item_id = (stac_item.get("id") or "").strip()
-    return bool(_LANDSAT_C2_L2_ID_RE.match(item_id))
 
 
 def _base_role(role: str) -> str:
@@ -221,6 +219,8 @@ def check_index_formula(
     stac_item: dict | None = None,
     band_assets: dict[str, str] | None = None,
     encoding: str | None = None,
+    decode_scale: float | None = None,
+    decode_offset: float | None = None,
 ) -> list:
     operands = _operands(formula or "", nir, red, bands)
     roles = FORMULAS[formula][0] if formula in FORMULAS else ()
@@ -249,6 +249,7 @@ def check_index_formula(
     matches_raw_dn = False
     matches_offset_subtracted = False
     headers_only_unverified = False
+    unverified_integer_roles = []
     is_s2_item = False
 
     try:
@@ -307,7 +308,7 @@ def check_index_formula(
                         evidence["stac_assets"] = stac_assets_used
                         return [result(CHECK_ID, NOT_RUN, asset_err, **evidence)]
                     resolved, resolve_err, stac_meta = _resolve_stac_calibration(
-                        stac_item, asset, sources[role], encoding, None, None
+                        stac_item, asset, sources[role], encoding, decode_scale, decode_offset
                     )
                     stac_assets_used[role] = stac_meta.get("stac_asset") if stac_meta else asset
                     if resolved is None:
@@ -372,11 +373,28 @@ def check_index_formula(
                 evidence["source_decodes"] = role_decode_info
                 evidence["source_decode_verified"] = True
             else:
-                headers_only_unverified = all(
-                    _is_identity_header(header_calibration[role]["scale"], header_calibration[role]["offset"])
-                    for role in roles
-                )
+                for role, src in srcs.items():
+                    dtype = src.dtypes[band[role] - 1]
+                    if np.dtype(dtype).kind not in "iu":
+                        continue
+                    header = header_calibration[role]
+                    if encoding in ENCODINGS or optical_dn_zero(dtype, header["scale"], header["offset"]):
+                        extra_nodata[role] = (0.0, True)
+                    if not _is_identity_header(header["scale"], header["offset"]):
+                        continue
+                    scale = decode_scale if decode_scale is not None else ENCODINGS.get(encoding, {}).get("scale")
+                    offset = (ENCODINGS["landsat-c2-l2"]["offset"]
+                              if decode_offset is None and encoding == "landsat-c2-l2" else decode_offset)
+                    if scale is None or offset is None or not all(math.isfinite(v) for v in (scale, offset)):
+                        unverified_integer_roles.append(role)
+                    else:
+                        calibration[role] = {"scale": scale, "offset": offset}
+                headers_only_unverified = bool(unverified_integer_roles) or all(
+                    _is_identity_header(params["scale"], params["offset"])
+                    for role, params in calibration.items() if role != "output")
                 evidence["source_decode_verified"] = not headers_only_unverified
+                if unverified_integer_roles:
+                    evidence["unverified_integer_roles"] = unverified_integer_roles
 
             evidence.update(
                 calibration=calibration,
@@ -387,7 +405,7 @@ def check_index_formula(
             compared = mismatched = unsupported = extra_masked = 0
             # unsupported = finite values without source support + NaN where the source is nodata (NaN not
             # declared) + NaN where every source is valid (a value missing from the output).
-            value_unsupported = nan_unsupported = nan_supported = 0
+            value_unsupported = nan_unsupported = nan_supported = infinite_output = 0
             for row in range(0, dst.height, WINDOW_SIZE):
                 for col in range(0, dst.width, WINDOW_SIZE):
                     window = Window(col, row, min(WINDOW_SIZE, dst.width - col), min(WINDOW_SIZE, dst.height - row))
@@ -409,9 +427,11 @@ def check_index_formula(
                     output_unmasked = ~np.ma.getmaskarray(out)
                     output_valid = output_unmasked & np.isfinite(observed)
                     nonfinite = output_unmasked & ~np.isfinite(observed)
+                    nan_output = output_unmasked & np.isnan(observed)
                     value_unsupported += int(np.count_nonzero(output_unmasked & ~source_valid & ~nonfinite))
-                    nan_unsupported += int(np.count_nonzero(nonfinite & ~source_valid))
-                    nan_supported += int(np.count_nonzero(nonfinite & source_valid))
+                    nan_unsupported += int(np.count_nonzero(nan_output & ~source_valid))
+                    nan_supported += int(np.count_nonzero(nan_output & source_valid))
+                    infinite_output += int(np.count_nonzero(nonfinite & ~nan_output))
                     unsupported += int(np.count_nonzero(output_unmasked & (~source_valid | nonfinite)))
                     extra_masked += int(np.count_nonzero(source_valid & ~output_unmasked))
                     keep = source_valid & output_valid
@@ -422,6 +442,19 @@ def check_index_formula(
             if unsupported:
                 evidence.update(unsupported_value_cells=value_unsupported,
                                 undeclared_nan_cells=nan_unsupported, nan_with_valid_source_cells=nan_supported)
+                if infinite_output:
+                    evidence["infinite_output_cells"] = infinite_output
+
+            # Unverified integer sources: the mismatch is put down to calibration only when the delivered values
+            # match a published product decode. Anything else (swapped bands, a constant) is wrong under any decode.
+            if mismatched and unverified_integer_roles:
+                for decode_name, decode in PRODUCT_DECODES:
+                    alt = {role: (dict(decode) if role in unverified_integer_roles else dict(calibration[role]))
+                           for role in roles}
+                    if _match_hypothesis_fraction(dst, srcs, band, compute, output_calibration, alt,
+                                                  extra_nodata) >= DIAGNOSIS_MATCH_FRACTION:
+                        evidence["matches_product_decode"] = decode_name
+                        break
 
             # On mismatched cells with STAC-decoded integer bands, diagnose common BOA offset mistakes. When every
             # compared cell matches, an offset mistake cannot be the cause, so unsupported cells alone are not diagnosed.
@@ -461,6 +494,11 @@ def check_index_formula(
         return [result(CHECK_ID, NOT_RUN, f"Cannot compare raster values ({type(error).__name__}).", **evidence)]
 
     if mismatched or unsupported:
+        if unverified_integer_roles and not unsupported and evidence.get("matches_product_decode"):
+            return [result(CHECK_ID, WARN, f"Delivered {name} differs from {label} computed using file headers, "
+                           f"but matches it under the {evidence['matches_product_decode']} decode. The integer "
+                           "source calibration was not verified. Supply --stac-item or declare the source "
+                           "calibration to judge the delivered values.", **evidence)]
         if matches_raw_dn:
             if is_s2_item:
                 return [result(
@@ -502,10 +540,15 @@ def check_index_formula(
             if nan_supported:
                 causes.append(f"holds NaN in {nan_supported} cell(s) where every source band is valid and {name} is "
                               "defined. Those values are missing from the output: the sources are not at fault")
+            if infinite_output:
+                causes.append(f"holds infinity in {infinite_output} unmasked cell(s). Recompute supported values "
+                              "and mask any cells without source support")
             return [result(
                 CHECK_ID,
                 FAIL,
-                f"Every compared {name} cell matches {reference}, but the delivered {name} " + "; it also ".join(causes) + ".",
+                (f"Every compared {name} cell matches {reference}, but the delivered {name} " if compared
+                 else f"No delivered {name} cell could be compared. The delivered {name} ")
+                + "; it also ".join(causes) + ".",
                 **evidence,
             )]
         if headers_only_unverified:
@@ -533,9 +576,10 @@ def check_index_formula(
     if headers_only_unverified:
         return [result(
             CHECK_ID,
-            PASS,
+            WARN if unverified_integer_roles else PASS,
             f"Every delivered {name} cell and its source support match {label} decoded from file headers only "
-            "(scale 1, offset 0; source decoding was not verified — pass --stac-item for STAC products).",
+            "(source decoding was not verified). For integer values supply --stac-item or declare the "
+            "source calibration before treating this as a reflectance-based index.",
             **evidence,
         )]
     return [result(CHECK_ID, PASS, f"Every delivered {name} cell and its source support match calibrated {label}.", **evidence)]

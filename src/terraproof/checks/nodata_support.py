@@ -20,9 +20,11 @@ import math
 
 import numpy as np
 import rasterio
+from rasterio.enums import ColorInterp
 from rasterio.windows import Window
 
 from terraproof.checks.base import FAIL, NOT_RUN, PASS, result
+from terraproof.checks.raster import GRID_TOLERANCE
 from terraproof.checks.rs_processing import _grid_problems
 
 CHECK_ID = "raster.nodata_support"
@@ -64,25 +66,40 @@ def check_nodata_support(output: dict, sources: list | None, source_nodata: list
         return [result(CHECK_ID, NOT_RUN, "Valid support is checked on raster datasets.", **evidence)]
     problems = [problem for source in sources for problem in _grid_problems(source, output)]
     if problems:
-        return [result(CHECK_ID, NOT_RUN, "The output and its sources must share one grid.", problems=problems,
+        different_grid = any(
+            (source.get("crs") or {}).get("wkt") != (output.get("crs") or {}).get("wkt")
+            or (source["width"], source["height"]) != (output["width"], output["height"])
+            or any(abs(a - b) > GRID_TOLERANCE for a, b in zip(source["transform"], output["transform"]))
+            for source in sources
+        )
+        status = FAIL if valid_value is not None and different_grid else NOT_RUN
+        return [result(CHECK_ID, status, "The output and its sources must share one grid.", problems=problems,
                        **evidence)]
     try:
         with ExitStack() as files:
             dst = files.enter_context(rasterio.open(output["path"]))
             srcs = [files.enter_context(rasterio.open(source["path"])) for source in sources]
-            if any(src.count != 1 for src in (dst, *srcs)):
-                return [result(CHECK_ID, NOT_RUN, "Supply single-band rasters.", **evidence)]
+            if dst.count != 1 or (valid_value is None and any(src.count != 1 for src in srcs)):
+                return [result(CHECK_ID, NOT_RUN, "Supply a single-band output and, for regular raster "
+                               "outputs, single-band sources.", **evidence)]
+            source_bands = [[index for index, color in zip(src.indexes, src.colorinterp)
+                             if color != ColorInterp.alpha] for src in srcs]
+            if any(not bands for bands in source_bands):
+                return [result(CHECK_ID, NOT_RUN, "Each reference must contain at least one data band.", **evidence)]
             supported = fill_as_data = valid_as_fill = 0
             for row in range(0, dst.height, WINDOW_SIZE):
                 for col in range(0, dst.width, WINDOW_SIZE):
                     window = Window(col, row, min(WINDOW_SIZE, dst.width - col), min(WINDOW_SIZE, dst.height - row))
                     masks = []
-                    for src, fill in zip(srcs, fills):
-                        read = src.read(1, window=window, masked=True)
-                        data = np.ma.getdata(read).astype("float64")
+                    for src, bands, fill in zip(srcs, source_bands, fills):
+                        read = src.read(bands, window=window, masked=True)
+                        data = np.ma.getdata(read)
                         valid = ~np.ma.getmaskarray(read) & np.isfinite(data)
                         if fill is not None:
                             valid &= data != fill
+                        valid = np.any(valid, axis=0)
+                        if src.count > 1:
+                            valid &= src.dataset_mask(window=window) != 0
                         masks.append(valid)
                     expected = np.logical_and.reduce(masks) if rule == "all" else np.logical_or.reduce(masks)
                     out = dst.read(1, window=window, masked=True)

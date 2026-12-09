@@ -70,6 +70,7 @@ feature = "NAME=New Zealand"
 | `metric-operation` | `crs.metric_operation` |
 | `metric-values` | `geometry.metric_values` |
 | `bathymetry-holdout` | `bathymetry.vertical_reference`, `bathymetry.reference_agreement`, `bathymetry.coverage` |
+| `eudr` | `eudr.geolocation` |
 
 **Checks.** `checks` names check ids directly.
 
@@ -81,6 +82,8 @@ feature = "NAME=New Zealand"
 {"schema": "terraproof.project/1", "deliverables": [{"name": "...", "outputs": ["..."], "goals": ["..."]}]}
 ```
 
+Each field in a JSON object must have a unique name.
+
 ## Commands
 
 ```bash
@@ -90,6 +93,9 @@ python -m terraproof verify --only slope    # one deliverable (repeatable)
 python -m terraproof verify --format json   # machine-readable summary
 python -m terraproof verify --reports out/terraproof   # also write each full JSON evidence report
 ```
+
+Reports include declaration conflicts in their findings and grade. Choose a report directory and deliverable names
+that give each report a distinct path, separate from the project data and its sources.
 
 **`verify`.** It prints one line per deliverable, with its status and grade, and the findings of every check that did not pass:
 - **Statuses:** verified, failed, review-required, incomplete, missing output, or error.

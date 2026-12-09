@@ -194,7 +194,7 @@ terraproof check out/ndvi.tif \
 | Planetary Computer `sentinel-2-l2a`, before 04.00 | 8 | **8** (each failure says 1000 DN was subtracted from a scene without the offset) | 0 |
 | Earth Search `sentinel-2-c1-l2a` | 8 | **8** | 0 |
 
-- **On Planetary Computer, pass `--stac-item`.** Its band files declare scale 1 / offset 0, so without the Item an NDVI computed on raw DN still passes. That is the limit this table measures.
+- **On Planetary Computer, pass `--stac-item`.** Its band files declare scale 1 / offset 0. The historical passes in the table now warn when the source bands are integer DNs without verified calibration.
 - **On Earth Search c1,** the band files declare scale 0.0001 / offset −0.1 in their GeoTIFF header. A file that keeps that header is checked correctly with or without the Item. The failure message is generic there, because the raw-DN diagnosis runs only for bands decoded from the Item.
 - **Not claimed:** indices other than NDVI, other collections, and band files written without their served header. The measurement used the first of three fixed windows with ≥ 50 000 valid pixels per scene, and NDVI files that declare `nodata = NaN`. An NDVI that leaves NaN undeclared on no-data cells fails by the existing rule that unsupported cells must be nodata.
 
@@ -211,9 +211,12 @@ terraproof check out/ndvi.tif \
   subtracting `1000` DN on a zero-offset scene (`matches_offset_subtracted_index: true`) on `>= 99%`
   of supported cells, the message diagnoses the BOA offset error directly.
 - **Limit without `--stac-item`:** `rs.index_formula` never guesses Sentinel-2 from filenames, pixel
-  values, or dtype. When every source header has scale `1` and offset `0` and `--stac-item` is
-  omitted, source decoding comes from file headers only (`source_decode_verified: false`) and the
-  `pass` message explicitly notes that source decoding was not verified against product metadata.
+  values, or dtype. When integer source bands have only identity headers (`1` / `0`) and no supplied
+  calibration, a comparison based on the headers alone returns `warn` with `source_decode_verified: false`.
+  A delivered index that differs from the header arithmetic warns only when it matches a published decode
+  (Sentinel-2 L2A with or without the -0.1 offset, or Landsat Collection 2 Level-2), named in
+  `matches_product_decode`. Any other mismatch, such as swapped bands or a constant, fails. Output support
+  errors can still fail.
 
 #### Landsat Collection 2 Level-2 (`landsat-c2-l2`)
 
@@ -238,8 +241,8 @@ terraproof check out/ndvi.tif \
   computed on raw DN (`matches_raw_dn_index: true`), the message states that it matches the index
   computed on DN without the scale/offset the STAC Item states.
 - **Limit without `--stac-item`:** Planetary Computer Landsat C2 L2 COGs declare GeoTIFF header
-  scale `1` / offset `0`, so without `--stac-item` a raw-DN index still passes with
-  `source_decode_verified: false` and an explicit notice that source decoding was not verified.
+  scale `1` / offset `0`. Matching raw DN without a declared calibration returns `warn` with
+  `source_decode_verified: false` and a notice that the file-header arithmetic is unverified.
 
 **Measured ([Phase 17](plans/Terraproof_Phase17_PLAN.md)):** 40 real Planetary Computer `landsat-c2-l2` T1 scenes drawn by seed, checked with `--stac-item` and no `--band-asset`. Each scene had two NDVI files made from the same 512 × 512 window: the correct one, using the scale/offset from USGS's own MTL, and one on raw DN.
 
@@ -248,7 +251,7 @@ terraproof check out/ndvi.tif \
 | Landsat 8 | 20 | **20** (each failure names the missing scale/offset) | **20** |
 | Landsat 9 | 20 | **20** | **20** |
 
-- **Pass `--stac-item`.** Without it, every raw-DN NDVI in the run passed. This is the limit the table measures.
+- **Pass `--stac-item`.** The audit replay confirmed that all 40 historical raw-DN passes in the table now return `warn` without the Item or another calibration declaration.
 - **Not claimed:** Landsat 4–7, other indices, and other catalogues.
 - **Unmasked fill (DN 0), probed but not measured:** on one scene outside the drawn set (`LC08_L2SP_176039_20240326_02_T1`, a 512 × 512 edge window with 128,613 fill cells), fill decoded to −0.2 failed in every run. That covers NDVI and reflectance, with or without a declared nodata, and with or without the Item. `rs.index_formula` names the cell count (`unsupported_output_cells`), and `rs.scale_applied_once` names the DN 0 pixels (`unmasked_dn_zero_pixels`). This is one probe, not a measurement.
 - **A Planetary Computer gap found along the way:** 17 of the 40 Items link an `mtl.json` file that does not exist, though their `mtl.xml` does. The check does not read the MTL, so this does not affect it.

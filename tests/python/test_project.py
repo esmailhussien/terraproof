@@ -2,15 +2,27 @@
 from __future__ import annotations
 
 import json
+import os
+from pathlib import Path
+import subprocess
 import sys
 
 import numpy as np
 import pytest
 
 from terraproof import project
+from terraproof._common import InputError
 from terraproof.cli import main
 
 needs_toml = pytest.mark.skipif(sys.version_info < (3, 11), reason="tomllib is in the standard library from 3.11")
+
+
+def test_public_verification_helpers_import_before_the_cli():
+    source = Path(__file__).resolve().parents[2] / "src"
+    completed = subprocess.run([sys.executable, "-c", "from terraproof.project import verify; "
+                                "from terraproof.evidence import build_report"],
+                               env={**os.environ, "PYTHONPATH": str(source)}, capture_output=True, text=True)
+    assert completed.returncode == 0, completed.stderr
 
 
 @pytest.fixture
@@ -202,9 +214,12 @@ def test_a_declaration_its_source_file_contradicts_fails_before_and_after_output
     assert not planned["ready"] and planned["missing_bindings"] == []
     assert planned["conflicts"] == ["vertical_source_units for dem_2015.tif is declared metre, "
                                     "but its metadata states dem_2015.tif band 1 unit = ft"]
-    row = project.verify(path)["deliverables"][0]
+    row = project.verify(path, reports_dir=tmp_path / "reports")["deliverables"][0]
     assert row["status"] == "failed" and row["grade"] == "advisory-only" and row["exit_code"] == 3
     assert row["findings"][0]["check"] == project.DECLARATION
+    saved = json.loads((tmp_path / "reports/result.json").read_text(encoding="utf-8"))
+    assert saved["grade"] == row["grade"] and saved["verification"]["status"] == row["status"]
+    assert any(c["id"] == project.DECLARATION and c["status"] == "fail" for c in saved["checks"])
     assert "CONFLICT" in project.render(project.plan(path))
     right = _declared(tmp_path / "right", "hr-elevation-change-mixed-units", None,
                       vertical_source_units=["metre", "foot"], **MIXED)
@@ -268,3 +283,58 @@ def test_checks_with_no_source_say_the_derivation_was_not_checked(make_raster, t
           str(tmp_path / "dem.tif"), "--vertical-source-unit", "metre", "--vertical-unit", "foot", "--format", "json"])
     step = json.loads(capsys.readouterr().out)["next_step"]  # a source-enabled check ran: declare its goal
     assert "derivation_checked" not in step and step["profiles"] == ["vertical-units"]
+@pytest.mark.parametrize("names,destination", [(["report"], "."), (["my report", "my-report"], "reports")])
+def test_project_reports_cannot_replace_a_deliverable_or_each_other(pipeline, names, destination):
+    data = pipeline / "report.json"
+    original = data.read_bytes()
+    path = pipeline / "terraproof.json"
+    path.write_text(json.dumps({"schema": project.SCHEMA, "deliverables": [{
+        "name": name, "outputs": [data.name], "goals": ["summary-value"],
+        "summaries": [{"key": "max_m", "statistic": "max", "source": "dem.tif"}]} for name in names]}),
+                    encoding="utf-8")
+    with pytest.raises(InputError, match="report destinations"):
+        project.verify(path, reports_dir=pipeline / destination)
+    assert data.read_bytes() == original
+    assert not (pipeline / "reports").exists()
+
+
+@pytest.mark.parametrize("hardlink", [False, True])
+def test_check_output_cannot_replace_a_checked_file(pipeline, capsys, hardlink):
+    data = pipeline / "report.json"
+    original = data.read_bytes()
+    destination = data
+    if hardlink:
+        destination = pipeline / "alias.json"
+        try:
+            os.link(data, destination)
+        except (PermissionError, NotImplementedError):
+            pytest.skip("this filesystem or sandbox does not allow hard links")
+    assert main(["check", str(data), "--summary-key", "max_m", "--summary-statistic", "max", "--summary-source",
+                 str(pipeline / "dem.tif"), "--out", str(destination)]) == 1
+    assert "report destinations" in capsys.readouterr().err
+    assert data.read_bytes() == original
+
+
+def test_duplicate_project_fields_are_usage_errors(tmp_path, capsys):
+    path = tmp_path / "terraproof.json"
+    path.write_text('{"schema":"terraproof.project/1","deliverables":[{'
+                    '"name":"map","outputs":["old.tif"],"outputs":["new.tif"],'
+                    '"checks":["crs.defined"]}]}', encoding="utf-8")
+    assert main(["verify", str(path), "--plan"]) == 1
+    assert "duplicate JSON key in project file" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("command", ["audit", "preflight"])
+def test_other_evidence_outputs_cannot_replace_inputs(pipeline, capsys, command):
+    raster = pipeline / "dem.tif"
+    args = [command, str(raster)]
+    if command == "preflight":
+        destination = pipeline / "plan.json"
+        destination.write_text('{"operation":"area"}', encoding="utf-8")
+        args.extend(["--plan", str(destination)])
+    else:
+        destination = raster
+    before = destination.read_bytes()
+    assert main([*args, "--out", str(destination)]) == 1
+    assert "report destinations" in capsys.readouterr().err
+    assert destination.read_bytes() == before

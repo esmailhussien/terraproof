@@ -8,9 +8,11 @@ import json
 import sys
 from pathlib import Path
 
+from terraproof import __version__
 from terraproof._common import InputError, jsonable
 from terraproof._run_helpers import load_accuracy_samples, load_class_areas, verify_manifest_coverage
 from terraproof.checks import run_checks
+from terraproof.checks.eudr import inspect_submission, requested_paths as eudr_paths
 from terraproof.checks.bathymetry import data_inputs as bathymetry_inputs, load_config as load_bathymetry
 from terraproof.checks.index_formula import FORMULAS
 from terraproof.checks.stack_reduction import REDUCTIONS as STACK_REDUCTIONS
@@ -36,6 +38,7 @@ class _Parser(argparse.ArgumentParser):
 
 def build_parser() -> argparse.ArgumentParser:
     parser = _Parser(prog="terraproof", description="Inspect geospatial datasets and run evidence-graded checks.")
+    parser.add_argument("--version", action="version", version=f"terraproof {__version__}")
     subparsers = parser.add_subparsers(dest="command", required=True, parser_class=_Parser, metavar="COMMAND")
 
     inspect_parser = subparsers.add_parser("inspect", help="inspect one dataset and print JSON")
@@ -495,9 +498,12 @@ def _binding_parameters(args: argparse.Namespace) -> dict:
     }
 
 
-def check_report(args: argparse.Namespace) -> dict:
+def check_report(args: argparse.Namespace, *, additional_checks=()) -> dict:
     """The evidence report for parsed `check` arguments; `args.contract` may be a path or a contract object."""
-    inspections = [inspect_dataset(path) for path in args.paths]
+    if args.profile and args.contract:
+        raise SystemExit("terraproof check: give --profile or --contract, not both")
+    submissions = eudr_paths(args.paths, args.profile, args.contract)
+    inspections = [inspect_submission(path) if path in submissions else inspect_dataset(path) for path in args.paths]
     compare = _inspect_if_exists(args.compare_to)
     reference_input = _inspect_if_exists(args.reference_input)
     stac_item = _inspect_if_exists(args.stac_item)
@@ -682,9 +688,8 @@ def check_report(args: argparse.Namespace) -> dict:
         )
 
     parameters = _binding_parameters(args)
-    if args.profile and args.contract:
-        raise SystemExit("terraproof check: give --profile or --contract, not both")
     contract = profile_contract(args.paths, args.profile, parameters) if args.profile else args.contract
+    results.extend(additional_checks)
     return build_report(inputs=inputs, results=results, parameters=parameters, contract=contract)
 
 
@@ -701,14 +706,18 @@ def _write(text: str, out: str | None) -> None:
         sys.stdout.write(text)
 
 
+def _write_report(report: dict, args: argparse.Namespace, extra_inputs=()) -> None:
+    if args.out:
+        from terraproof.evidence.bundle import guard_report_destinations
+
+        inputs = [record["path"] for record in report["inputs"]]
+        guard_report_destinations([args.out], [*inputs, *extra_inputs])
+    _write(_render(report, args.format, args.lang), args.out)
+
+
 def _cmd_check(args: argparse.Namespace) -> int:
     report = check_report(args)
-    text = _render(report, args.format, args.lang)
-
-    if args.out:
-        Path(args.out).write_text(text, encoding="utf-8", newline="\n")
-    else:
-        sys.stdout.write(text)
+    _write_report(report, args)
     return report_exit_code(report)
 
 
@@ -748,12 +757,7 @@ def _cmd_preflight(args: argparse.Namespace) -> int:
     results = run_preflight(inspections, plan)
     parameters = {"plan": args.plan, "plan_content": plan}
     report = build_report(inputs=inputs, results=results, parameters=parameters)
-    text = _render(report, args.format, args.lang)
-
-    if args.out:
-        Path(args.out).write_text(text, encoding="utf-8", newline="\n")
-    else:
-        sys.stdout.write(text)
+    _write_report(report, args)
     return EXIT_CODES[report["grade"]]
 
 
@@ -762,7 +766,7 @@ def _cmd_audit(args: argparse.Namespace) -> int:
 
     report = audit_paths(args.paths, operation=args.operation, aoi=args.aoi, topology=args.topology,
                          leakage_buffer_m=args.leakage_buffer_m, lint=not args.no_lint, max_files=args.max_files)
-    _write(_render(report, args.format, args.lang), args.out)
+    _write_report(report, args, report["parameters"]["audit"]["left_out"])
     return report_exit_code(report)
 
 

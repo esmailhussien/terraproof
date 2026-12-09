@@ -200,17 +200,17 @@ def test_planetary_computer_post04_fails_raw_dn_and_passes_correct_ndvi(tmp_path
     assert ok_res.evidence["stac_assets"] == {"nir": "B08", "red": "B04"}
     assert ok_res.evidence["source_decodes"]["red"]["source_decode"] == "stac-item"
 
-    # Without --stac-item: raw-DN NDVI still passes, message does not say "calibrated",
-    # and evidence marks source_decode_verified=False.
+    # Without --stac-item: the raw arithmetic matches, but its unverified decode requires review.
     no_stac_raw = _run_index(raw_out, red_p, nir_p, None)
-    assert no_stac_raw.status == "pass"
+    assert no_stac_raw.status == "warn"
     assert "calibrated" not in no_stac_raw.message.lower()
     assert "not verified" in no_stac_raw.message.lower()
     assert no_stac_raw.evidence["source_decode_verified"] is False
 
     no_stac_ok = _run_index(ok_out, red_p, nir_p, None)
-    assert no_stac_ok.status == "fail"
+    assert no_stac_ok.status == "warn"
     assert no_stac_ok.evidence["source_decode_verified"] is False
+    assert no_stac_ok.evidence["mismatched_cells"] > 0
 
 
 def test_earth_search_c1_l2a_post04_fails_raw_dn_and_passes_correct_ndvi(tmp_path):

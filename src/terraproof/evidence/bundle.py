@@ -27,6 +27,19 @@ def companions(path):
     return found
 
 
+def guard_report_destinations(destinations, inputs):
+    """Keep report writes separate from data, its local companions and other reports in the run."""
+    targets = [Path(path).resolve() for path in destinations]
+    inputs = [Path(path) for path in inputs]
+    protected = {item.resolve() for path in inputs for item in companions(path) | companions(path.resolve())}
+    if len(set(targets)) != len(targets) or protected.intersection(targets):
+        raise InputError('report destinations must be distinct and must not overwrite input files')
+    for target in targets:
+        if target.exists() and any(path.exists() and target.samefile(path) for path in protected):
+            raise InputError('report destinations must be distinct and must not overwrite input files')
+        protected.add(target)
+
+
 def capture_companions(report, root):
     paths = set()
     for record in report['inputs']:

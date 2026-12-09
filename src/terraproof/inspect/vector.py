@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import math
 import os
+from pathlib import Path, PurePosixPath
+from zipfile import ZipFile
 
 import numpy as np
 import pyogrio
@@ -76,6 +78,19 @@ def _list_layers(path: str) -> list[str]:
         return []
 
 
+def _has_cpg(path: str, source: str, layer: str) -> bool:
+    file = Path(path)
+    if file.suffix.lower() == ".zip":
+        prefix = f"/vsizip/{file.resolve().as_posix()}"
+        member = source[len(prefix):].lstrip("/") or f"{layer}.shp"
+        name = PurePosixPath(member).with_suffix(".cpg").as_posix().casefold()
+        with ZipFile(file) as archive:
+            return any(entry.filename.casefold() == name and entry.file_size for entry in archive.infolist())
+    name = file.with_suffix(".cpg").name.casefold()
+    return any(entry.name.casefold() == name and entry.is_file() and entry.stat().st_size
+               for entry in file.parent.iterdir())
+
+
 def inspect_vector(
     path: str | os.PathLike,
     layer: str | None = None,
@@ -99,6 +114,9 @@ def inspect_vector(
         raise
 
     is_geojson = info["driver"] == "GeoJSON"
+    check_code_page = (info["driver"] == "ESRI Shapefile"
+                       and not _has_cpg(path, source, info["layer_name"]))
+    non_ascii_fields = set()
     step = max(1, int(chunk_size))
     offset = 0
     feature_count = 0
@@ -159,6 +177,12 @@ def inspect_vector(
 
         for index in range(len(field_names)):
             field_nulls[index] += _null_count(field_data[index])
+            name = field_names[index]
+            if check_code_page and name not in non_ascii_fields and (
+                not name.isascii() or (field_data[index].dtype.kind in "OU" and
+                    any(isinstance(value, str) and not value.isascii() for value in field_data[index]))
+            ):
+                non_ascii_fields.add(name)
 
         if is_geojson:
             breaks = _right_hand_rule_breaks(geom_objects, missing)
@@ -203,4 +227,6 @@ def inspect_vector(
             "winding": winding,
         },
     }
+    if non_ascii_fields:
+        result_doc["non_ascii_fields_without_cpg"] = sorted(non_ascii_fields)
     return result_doc
