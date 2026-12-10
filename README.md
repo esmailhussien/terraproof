@@ -12,7 +12,7 @@ Terraproof helps AI coding agents do geospatial work they can prove. It gives an
 
 Routing, local inspection and checks run offline. No model API key is needed.
 
-**Status:** experimental (v0.16.0). See [Evaluation status](#evaluation-status) for what has and has not been measured.
+**Status:** experimental (v0.17.0). See [Evaluation status](#evaluation-status) for what has and has not been measured.
 
 **Scientific workflow core (experimental):** [scientific workflows](docs/SCIENTIFIC_WORKFLOWS.md)
 adds a Landsat surface-temperature route from reviewed intent through local processing,

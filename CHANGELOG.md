@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.17.0] — 2026-12-10
+
+Corrections from an audit of v0.16.0, with fixes from an independent review of those corrections. No new measurement; the frozen Phase 18 material is unchanged (41 of 41 swaps named, 0 false) and 47 of 48 Phase 19 files are unchanged (the 3DEP 255 case now warns instead of failing). Details: [audit fixes plan](docs/plans/Terraproof_V016_AUDIT_FIXES.md).
+
 - Default checks flag impossible geographic bounds, warn about Web Mercator measurement distortion and ambiguous unsigned raster extrema, and compare delivered attributes with declared units such as `area_m2`.
 - Geographic point checks compare both axis orders to an available AOI polygon. Shapefiles with non-ASCII attributes and no code page warn.
 - Unmasked conventional fill is screened even with a conflicting nodata tag. Identified integer Sentinel-2 L2A and Landsat Collection 2 Level-2 bands treat DN 0 as fill. Spectral-index comparisons on uncalibrated integer bands require review when the output matches a published Sentinel-2 or Landsat decode; other mismatches fail.
