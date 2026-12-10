@@ -5,6 +5,24 @@ Section 1 records the **v0.4.0 (Phase 4)** release evidence, the post-0.4.0 v5 r
 ---
 
 
+## v0.17.0 release — prepared 2026-12-10
+
+Corrections to v0.16.0 default checks from an audit, plus seven fixes from an independent review of those corrections (#53, merge `a353dc6`). No new measurement:
+- **Frozen material re-checked:** Phase 18, 41 of 41 swapped layers named and 0 false; Phase 19, 47 of 48 files unchanged (the 3DEP 255 case now warns instead of failing, as documented).
+- **Known external failure:** `test_verification_heldout_t2` fails locally because the Census source changed `tl_2023_23003_roads.zip` upstream; the sealed pin was not changed.
+
+No agent run.
+
+- [ ] PR CI green on the release head, then merged with a regular merge commit.
+- [ ] Tag the merge commit `v0.17.0` and push the tag (annotated); `publish-python.yml` runs.
+- [ ] Publish the npm tarball (`npm whoami` first; `npm publish --access public`; browser/2FA).
+- [ ] Approve the `pypi` deployment only after the TestPyPI install jobs pass.
+- [ ] GitHub release *Terraproof v0.17.0* with the npm tarball, wheel and sdist, verified against
+  both registries. Marked Latest.
+- [ ] Post-release: `npx terraproof@0.17.0 --version` and `route` from a blank directory outside the
+  repository, and `pip install "terraproof[mcp]==0.17.0"` in a fresh venv (short path) runs `inspect`,
+  `check`, `verify --plan`, `lint`, `demo`, and lists eight MCP tools.
+
 ## v0.16.0 release — 2026-12-04
 
 Released:
