@@ -19,6 +19,7 @@ Default rules:
   ranges, or when the catalog/period is unknown or ambiguous.
 - ``TP007`` (error): ``mean``/``sum`` statistics on a Sentinel-2 band read in the same file/notebook
   without masking DN 0 / nodata.
+- ``TP008`` (error): authority-order WGS 84 transformer used as a Shapely x/y geometry callback.
 
 Opt-in rules (enable with ``--include-rule``):
 - ``TP003`` (warning): ``set_crs(..., allow_override=True)`` relabels metadata without transforming
@@ -39,7 +40,7 @@ from urllib.parse import parse_qsl, urlsplit
 from terraproof._common import InputError
 
 SCHEMA_VERSION = "terraproof.lint/0.1"
-DEFAULT_RULES = frozenset({"TP001", "TP002", "TP004", "TP005", "TP006", "TP007"})
+DEFAULT_RULES = frozenset({"TP001", "TP002", "TP004", "TP005", "TP006", "TP007", "TP008"})
 OPT_IN_RULES = frozenset({"TP003"})
 ALL_RULES = DEFAULT_RULES | OPT_IN_RULES
 
@@ -130,6 +131,7 @@ RULE_MESSAGES_AR = {
     "TP005": "رابط موقّع أو يحتوي بيانات اعتماد/توكن مكتوب مباشرة داخل الكود؛ استخدم رابطاً غير موقّع ووقّعه وقت القراءة فقط.",
     "TP006": "تعارض في تطبيق إزاحة Sentinel-2 baseline 04.00 (−1000 DN / −0.1): إما أنها طُبّقت على بيانات Earth Search v1 التي أزالت الإزاحة مسبقاً، أو أُهملت مع مشاهد Planetary Computer بعد 04.00.",
     "TP007": "حساب إحصاء (mean/sum) على نطاق Sentinel-2 مقروء في نفس الملف دون قناع لقيم DN 0 (nodata)؛ احجب القيمة 0 أو اقرأ بـ masked=True قبل الحساب.",
+    "TP008": "تحويل WGS 84 مستخدم على هندسة بترتيب x/y دون always_xy=True؛ اضبط ترتيب المحاور قبل تحويل الهندسة.",
 }
 
 
@@ -153,6 +155,29 @@ def _crs_arg_from_call(call: ast.Call) -> str | None:
             if val is not None:
                 return val
     return None
+
+
+def _dotted_name(node: ast.AST) -> str:
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Attribute):
+        return f"{_dotted_name(node.value)}.{node.attr}"
+    return ""
+
+
+def _authority_order_transformer(node: ast.AST) -> bool:
+    if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
+        return False
+    if node.func.attr != "from_crs" or _dotted_name(node.func.value) not in ("Transformer", "pyproj.Transformer"):
+        return False
+    keywords = {kw.arg: kw.value for kw in node.keywords}
+    if None in keywords:  # unknown **kwargs may set always_xy
+        return False
+    xy_order = keywords.get("always_xy", node.args[2] if len(node.args) > 2 else ast.Constant(False))
+    if not isinstance(xy_order, ast.Constant) or xy_order.value is not False:
+        return False
+    endpoints = [*node.args[:2], keywords.get("crs_from"), keywords.get("crs_to")]
+    return any(_normalise_crs_literal(value) in ("4326", "epsg:4326") for value in endpoints)
 
 
 def _name_of(node: ast.AST) -> str | None:
@@ -915,6 +940,9 @@ class _GeoVisitor(ast.NodeVisitor):
         self.findings: list[dict[str, Any]] = []
         self._seen_keys: set[tuple[str, int | None, int]] = set()
         self.unsafe_crs_vars: dict[str, str] = {}
+        self.authority_order_transformers: set[str] = set()
+        self.shapely_transform_arguments = {"shapely.ops.transform": (0, "func"),
+                                            "shapely.transform": (1, "transformation")}
         self.s2_path_vars: set[str] = set()
         self.s2_handles: set[str] = set()
         self.unmasked_s2_vars: set[str] = set()
@@ -1335,6 +1363,10 @@ class _GeoVisitor(ast.NodeVisitor):
 
     def _track_assign_target(self, target: ast.AST, value: ast.AST) -> str | None:
         if isinstance(target, ast.Name):
+            if _authority_order_transformer(value):
+                self.authority_order_transformers.add(target.id)
+            else:
+                self.authority_order_transformers.discard(target.id)
             self._record_crs_assignment(target.id, value)
             self._update_s2_var_tracking(target.id, value)
             return target.id
@@ -1570,8 +1602,30 @@ class _GeoVisitor(ast.NodeVisitor):
                     "use to_crs() to reproject.",
                 )
 
+    def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
+        for alias in node.names:
+            signature = self.shapely_transform_arguments.get(f"{node.module}.{alias.name}")
+            if signature:
+                self.shapely_transform_arguments[alias.asname or alias.name] = signature
+        self.generic_visit(node)
+
+    def _is_xy_geometry_transform(self, node: ast.Call) -> bool:
+        signature = self.shapely_transform_arguments.get(_dotted_name(node.func))
+        if signature is None:
+            return False
+        index, keyword = signature
+        callback = next((kw.value for kw in node.keywords if kw.arg == keyword),
+                        node.args[index] if len(node.args) > index else None)
+        return (isinstance(callback, ast.Attribute) and callback.attr == "transform"
+                and (_dotted_name(callback.value) in self.authority_order_transformers
+                     or _authority_order_transformer(callback.value)))
+
     def visit_Call(self, node: ast.Call) -> None:
         func = node.func
+        if self._is_xy_geometry_transform(node):
+            self._add("TP008", "error", node.lineno,
+                      "A WGS 84 Transformer using authority axis order is passed to a Shapely x/y geometry "
+                      "transform. Declare always_xy=True on Transformer.from_crs.")
         if isinstance(func, ast.Attribute):
             method = func.attr
 

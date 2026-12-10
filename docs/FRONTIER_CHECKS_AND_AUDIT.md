@@ -1,15 +1,36 @@
-# Opt-in screens, `audit`, `lint`, and HTML reports
+# Data checks, `audit`, `lint`, and HTML reports
 
 These commands and checks need no source to compare an output with. They screen what a file says
 about itself (its CRS, bounds, topology, STAC metadata) or what several files say together. They do
 not verify how an output was derived; for that, declare its sources and goal (see
 [project verification](PROJECT_VERIFICATION.md)).
 
-## Opt-in checks
+## Default checks
 
-Each check runs only when its argument is given, on `check` and on the MCP tool `run_checks`
-(same argument names, with underscores). In a project file or contract, the argument is the
-binding.
+A plain `terraproof check FILE` flags impossible coordinates in a geographic CRS and warns when the estimated bounds lie
+entirely outside the CRS's area of use. A local or engineering CRS has no WGS 84 position, so this screen skips it.
+A plain check of a Web Mercator vector gives a planar measurement warning with an estimated distortion
+at its latitude. A declared `--metric-quantity` checks the delivered measurement on the ground.
+Fields named `area_m2`, `area_ha` or `area_km2` on a polygon layer, and `length_m` or `length_km` on a line layer,
+are compared with the geometry's geodesic measurement. A value agrees within 1% or within half a unit of its last
+written decimal (`area_ha: 0.1` covers 0.05–0.15 ha). Without a declaration the check reports only a pass or a
+mismatch; it stays silent on points, empty values or a CRS without a datum. CRS alone does not establish whether a
+measurement was made or which units a buffer was meant to use.
+Shapefiles with non-ASCII attributes and no non-empty `.cpg` warn about the encoding fallback.
+
+Use a declared source to check a validity mask. Valid pixels default to value 1, and the check compares the CRS,
+dimensions, transform and pixel-by-pixel support. A multi-band reference needs at least one finite, unmasked data
+band at each valid pixel. An alpha band contributes to the dataset mask. A mask derived from a QA band (`--qa`)
+rightly excludes valid data such as cloud, so it is not compared with the reference's data support.
+
+```bash
+terraproof check mask.tif --output-form validity-mask --reference-input image.tif
+```
+
+## Additional checks with declared bindings
+
+These arguments add the checks below to `check` and to the MCP tool `run_checks` (same argument names, with
+underscores). In a project file or contract, the argument is the binding.
 
 | Check | Argument | Fails on |
 |---|---|---|
@@ -41,8 +62,10 @@ orders writes latitude as x. A swapped point usually still lands somewhere valid
 python -m terraproof check places.gpkg --aoi country.gpkg
 ```
 
-`crs.area_of_use` then fails with the share of coordinates inside the AOI box as read and as swapped, and
-`swapped_axes_suspected: true`. Without `--aoi` nothing changes.
+`crs.area_of_use` reports shares as read and as swapped. With a valid AOI polygon, it uses the actual boundary
+and also names a swap when all swapped points land inside and at least 40% of points as read land outside.
+Without an AOI, the default check can name a likely swap when exchanging the axes makes an impossible latitude
+valid. When both orders are geographically plausible, an independent location reference is needed.
 
 **Measured once (Phase 18, [plan](plans/Terraproof_Phase18_PLAN.md)):** Natural Earth populated places of 40
 seed-drawn countries, each checked against its own country polygon, as delivered and with x and y exchanged.
@@ -52,33 +75,41 @@ seed-drawn countries, each checked against its own country polygon, as delivered
 | Correct | 40 | 40 `pass`, no swap suspected | 40 `pass` |
 | Swapped | 40 | 39 `fail` naming the swap; Egypt `pass` | 37 `fail` without naming the swap; 3 `pass` |
 
-**Limit:** countries close to latitude = longitude (Egypt here: 61.9 % of its swapped places still fall inside its own
-box) can pass. Points only, geographic CRSs only; lines, polygons, projected CRSs and rasters are not claimed.
+**Correction after the v0.16.0 audit:** The historical results above used bounding boxes. The Egypt regression
+has 24 of 42 swapped points in the country polygon as delivered and all 42 inside with the axes corrected.
+The polygon check detects the swap with `--aoi`. Its scope is geographic point layers.
 
 ### Undeclared fill values
 
-This one runs by default, not opt-in. A raster can hold fill cells (-9999, -32768, ±3.40282e+38 …) whose value was
+This runs by default. A raster can hold fill cells (-9999, -32768, ±3.40282e+38 …) whose value was
 never declared as nodata, or whose tag was lost on a later write. Every mean or zonal statistic then counts them as data.
 
 ```bash
 python -m terraproof check dem.tif
 ```
 
-For each band with no nodata, `raster.nodata_declared` reads every cell. It fails when a conventional fill value lies
-beyond all the band's other values by at least their range. The message names the band, the value, its count and share,
-and the band mean with and without it (`undeclared_fill` in the evidence). Otherwise it still warns that nodata is
-missing. Bands that declare nodata are not read.
+For eligible gray or undefined bands, `raster.nodata_declared` screens unmasked pixels even when a signed or float
+band has a nodata tag. An isolated conventional negative fill fails and shows its count and exact value.
+An unsigned maximum such as 255 or 65535 may be a valid class or a saturated observation and is reported as ambiguous,
+without a suggestion to mask it. For identified Sentinel-2 L2A or Landsat Collection 2 Level-2 integer science data,
+DN 0 is fill. Identification uses a declared encoding or the matching uint16 scale and offset. If another nodata
+value is already declared, the correction must preserve existing invalid cells.
+
+An index check on matching integer bands with no verified calibration returns review-required. Supply the STAC Item
+or the applicable scale and offset for those inputs to verify that the operation used physical reflectance.
 
 **Conventional fill values:**
 - the dtype's own extremes (never unsigned 0);
 - ±3.40282e+38 and ±1.79769e+308 for floats;
 - -999, -9999, -99999, -999999, -32767 and -32768, where the dtype holds them.
 
+### Historical fill measurement
+
 **Measured once (Phase 19, [plan](plans/Terraproof_Phase19_PLAN.md)):** windows of real files from 24 Planetary Computer
 collections, each declaring a non-zero fill. The fill came from the file's own nodata tag. Each window was checked as
 served, with the tag removed, and (where one exists) as a fill-free window with the tag removed.
 
-| File | Files | Now | Before |
+| File | Files | v0.16.0 rule | Before Phase 19 |
 | --- | --- | --- | --- |
 | Fill, nodata declared | 18 | 18 `pass` | 18 `pass` |
 | Fill-free, no nodata | 12 | 12 `warn`, none `fail` | 12 `warn` |
@@ -91,11 +122,29 @@ served, with the tag removed, and (where one exists) as a fill-free window with 
   with that limit.
 - **Fill values that are not on the list:** -1 (MRMS), 9999 (3DEP intensity), 15 (Chesapeake), 2147483648, the int32
   maximum in a uint32 band, and -3.4e+38 / -3.4028231e+38. These are the ArcGIS-style near-minimum float values.
-- **Not detected by design:** fill 0, fill inside the data range, an unsigned integer band of two values only (a 0/255 or 0/65535 mask), and colour (RGB), palette or alpha bands: only bands interpreted as gray or undefined are read. A band holding only a fill value, such as a constant 255, still fails.
+- **Scope:** general fill inside the data range is not detected. Display colour, palette and alpha bands are skipped
+  for conventional fill. The post-audit rule warns for isolated unsigned maxima unless independently identified
+  product fill applies. The historical table includes the previously failed 255 case.
 - **Time:** 0.96 s median per file, 3.0 s at most, CLI start-up included. A full 10980 × 10980 uint16 band takes about 3 s.
 
 `inspect FILE --layer NAME` (MCP: `layer`) selects a layer of a GeoPackage; the report lists every
 layer in `layers`. Vector layers are read in chunks.
+
+## EUDR geolocation profile
+
+```bash
+terraproof check plots.geojson --profile eudr
+```
+
+The MCP equivalent uses `run_checks(paths=[...], profiles=["eudr"])`. The profile screens WGS 84 GeoJSON
+for the EUDR Information System import, including coordinate bounds, open or invalid rings, holes, rounding
+collisions, and the requirement to represent non-cattle plots over four hectares with a polygon. Point
+`Area` is supplied in hectares. Missing area, or a feature none of whose coordinates has six decimal places, is sent
+for review. Writers drop trailing zeros, so a single shorter coordinate is not a precision problem. A UTF-8
+byte-order mark is accepted, and a ring closes on its horizontal position.
+The profile only covers the geolocation file and does not assess supply-chain evidence or deforestation.
+See the [Commission's import specification](https://acceptance.eudr.webcloud.ec.europa.eu/tracesnt/help/eudr-documentation/operator/geojson-description.html)
+and [Article 2(28)](https://eur-lex.europa.eu/eli/reg/2023/1115/2026-09-18/eng).
 
 ## `audit`
 
@@ -135,6 +184,7 @@ scan does not show a script is correct. Exit 0 clean, 2 warnings, 3 errors.
 | `TP005` | error | yes | A URL literal with a signature, token or key in its query, or with credentials |
 | `TP006` | error | yes | Sentinel-2 BOA offset mismatch on an explicitly identified catalog (Earth Search v1 `sentinel-2-l2a` double offset, or Planetary Computer post-04.00 omitted offset); silent when catalog is ambiguous |
 | `TP007` | error | yes | `mean()`/`sum()` on a Sentinel-2 reflectance band read in the same file/notebook without masking DN `0` / nodata |
+| `TP008` | error | yes | An authority-order WGS 84 `Transformer.from_crs` passed as a Shapely x/y geometry callback without `always_xy=True` (names are tracked per file, not per function) |
 
 See [Sentinel-2 checks and lint rules](SENTINEL2_CHECKS.md) for catalog examples and precision boundaries.
 

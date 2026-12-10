@@ -5,7 +5,15 @@ Section 1 records the **v0.4.0 (Phase 4)** release evidence, the post-0.4.0 v5 r
 ---
 
 
-## v0.16.0 release — prepared 2026-12-04
+## v0.16.0 release — 2026-12-04
+
+Released:
+- **Merge and tag:** merge `b42a81c` (#52), annotated tag `v0.16.0`.
+- **Review before merge:** six rounds of independent review after the measurements; every correction re-checked the frozen Phase 18 and 19 material, unchanged.
+- **PyPI:** wheel `d39d737c…`, sdist `746e4339…`.
+- **npm:** shasum `cb9db5e6…`, tagged latest.
+- **GitHub release:** marked Latest; its three files match both registries' hashes.
+- **Smoke test:** passed. On measured material, the PyPI package failed the undeclared -9999 fill (HLS S30) and passed the declared one, and named a swapped Angola layer while passing the correct one.
 
 Phases 18–19 and fixes. Measured:
 - **Swapped latitude/longitude in `crs.area_of_use` with `--aoi`:** 40 Natural Earth countries; 39 of 40 swapped layers named, 0 of 40 correct layers flagged.
@@ -14,13 +22,13 @@ Phases 18–19 and fixes. Measured:
 
 No agent run.
 
-- [ ] PR CI green on the release head, then merged with a regular merge commit.
-- [ ] Tag the merge commit `v0.16.0` and push the tag (annotated); `publish-python.yml` runs.
-- [ ] Publish the npm tarball (`npm whoami` first; `npm publish --access public`; browser/2FA).
-- [ ] Approve the `pypi` deployment only after the TestPyPI install jobs pass.
-- [ ] GitHub release *Terraproof v0.16.0* with the npm tarball, wheel and sdist, verified against
+- [x] PR CI green on the release head, then merged with a regular merge commit.
+- [x] Tag the merge commit `v0.16.0` and push the tag (annotated); `publish-python.yml` runs.
+- [x] Publish the npm tarball (`npm whoami` first; `npm publish --access public`; browser/2FA).
+- [x] Approve the `pypi` deployment only after the TestPyPI install jobs pass.
+- [x] GitHub release *Terraproof v0.16.0* with the npm tarball, wheel and sdist, verified against
   both registries. Marked Latest.
-- [ ] Post-release: `npx terraproof@0.16.0 --version` and `route` from a blank directory outside the
+- [x] Post-release: `npx terraproof@0.16.0 --version` and `route` from a blank directory outside the
   repository, and `pip install "terraproof[mcp]==0.16.0"` in a fresh venv (short path) runs `inspect`,
   `check`, `verify --plan`, `lint`, `demo`, and lists eight MCP tools.
 

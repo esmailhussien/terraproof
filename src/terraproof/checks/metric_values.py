@@ -15,6 +15,7 @@ Nothing is inferred: an undeclared property, unit, distance or source is not-run
 """
 from __future__ import annotations
 
+from decimal import Decimal
 import math
 
 import numpy as np
@@ -22,10 +23,11 @@ import pyogrio
 import pyogrio.raw
 from pyproj import CRS, Geod, Transformer
 import shapely
+from shapely.geometry.polygon import orient
 from shapely.ops import transform as shapely_transform
 
 from terraproof._common import resolve_vector_source
-from terraproof.checks.base import FAIL, NOT_RUN, PASS, result
+from terraproof.checks.base import FAIL, NOT_RUN, PASS, WARN, result
 
 CHECK_ID = "geometry.metric_values"
 QUANTITIES = ("area", "length", "buffer")
@@ -34,6 +36,24 @@ UNITS = {"area": {"square_metre": 1.0, "m2": 1.0, "hectare": 1e4, "ha": 1e4, "sq
 RTOL = 0.01          # area and length: projected-CRS methods differ from geodesic far less than this
 BUFFER_RTOL = 0.02   # buffer: polygonal arcs and projection scale stay well inside this
 BUFFER_MIN_FRACTION = 0.95
+
+
+def check_named_metrics(dataset: dict) -> list:
+    """Only infer units when the property name declares both the quantity and the unit."""
+    results = []
+    fields = {field["name"].lower(): field["name"] for field in dataset["fields"]
+              if field["type"] in ("OFTInteger", "OFTInteger64", "OFTReal")}
+    types = set(dataset.get("geometry_type_counts") or {})
+    measurable = {"area": {"Polygon", "MultiPolygon"}, "length": {"LineString", "MultiLineString"}}
+    for quantity, units in (("area", ("m2", "ha", "km2")), ("length", ("m", "km"))):
+        if not types or not types <= measurable[quantity]:
+            continue  # a point's area_m2 or a polygon's length_m describes something the geometry does not hold
+        for unit in units:
+            name = fields.get(f"{quantity}_{unit}")
+            if name is not None:
+                # Unrequested: report only a pass or a mismatch, not partial coverage or a check that could not run.
+                results += [c for c in check_metric_values(dataset, quantity, name, unit) if c.status in (PASS, FAIL)]
+    return results
 
 
 def _read(path: str, layer: str | None = None):
@@ -46,7 +66,11 @@ def _read(path: str, layer: str | None = None):
 
 def _to_geographic(crs: CRS):
     geographic = crs.geodetic_crs
-    if crs.is_geographic:
+    if geographic is None:  # an engineering or local CRS has no geodetic datum to measure on
+        raise ValueError("the CRS has no geodetic datum")
+    if any(axis.unit_name != "degree" for axis in geographic.axis_info[:2]):
+        geographic = CRS.from_epsg(4326)
+    if crs.equals(geographic):
         return geographic, None
     transformer = Transformer.from_crs(crs, geographic, always_xy=True)
     return geographic, lambda geom: shapely_transform(transformer.transform, geom)
@@ -94,22 +118,29 @@ def check_metric_values(output: dict, quantity: str | None, metric_property: str
         compared = mismatched = 0
         worst = 0.0
         for geom, value in zip(geoms, values):
-            if geom is None or geom.is_empty or value is None or not math.isfinite(float(value)):
+            if geom is None or geom.is_empty or not geom.is_valid or value is None or not math.isfinite(float(value)):
                 continue
             lonlat = to_geographic(geom) if to_geographic else geom
             if quantity == "area":
-                expected = abs(geod.geometry_area_perimeter(lonlat)[0])
+                polygons = getattr(lonlat, "geoms", (lonlat,))
+                expected = sum(abs(geod.geometry_area_perimeter(orient(polygon))[0])
+                               for polygon in polygons if polygon.geom_type == "Polygon")
             else:
                 expected = geod.geometry_length(lonlat)
-            if expected <= 0:
+            if not math.isfinite(expected) or expected <= 0:
                 continue
             delivered = float(value) * factor
             error = abs(delivered - expected) / expected
             worst = max(worst, error)
             compared += 1
-            mismatched += error > RTOL
+            # A value written as 0.1 ha cannot be more precise than half a unit in its last written decimal.
+            rounding = 0.5 * 10.0 ** min(0, Decimal(repr(float(value))).normalize().as_tuple().exponent) * factor
+            mismatched += error > RTOL and abs(delivered - expected) > rounding * (1 + 1e-9)
         evidence.update(compared_features=compared, mismatched_features=mismatched,
                         worst_relative_error=round(worst, 6), tolerance={"rtol": RTOL})
+        unchecked = len(geoms) - compared
+        if unchecked:
+            evidence["unchecked_features"] = unchecked
     except (OSError, ValueError, KeyError, TypeError, pyogrio.errors.DataSourceError, pyogrio.errors.DataLayerError) as error:
         return [result(CHECK_ID, NOT_RUN, f"Cannot read the vector output ({type(error).__name__}).", **evidence)]
     if not compared:
@@ -117,6 +148,9 @@ def check_metric_values(output: dict, quantity: str | None, metric_property: str
     if mismatched:
         return [result(CHECK_ID, FAIL, f"{mismatched} of {compared} features' {metric_property} values differ from "
                        f"the geodesic {quantity} by more than {RTOL:.0%}.", **evidence)]
+    if unchecked:
+        return [result(CHECK_ID, WARN, f"{compared} features match their geodesic {quantity}. "
+                       f"{unchecked} features lack a finite value or measurable geometry.", **evidence)]
     return [result(CHECK_ID, PASS, f"Every feature's {metric_property} matches its geodesic {quantity} within "
                    f"{RTOL:.0%}.", **evidence)]
 

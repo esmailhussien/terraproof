@@ -31,6 +31,13 @@ def check_geometry(dataset: dict) -> list:
     path = dataset["path"]
     geometry = dataset["geometry"]
     results = []
+    if fields := dataset.get("non_ascii_fields_without_cpg"):
+        results.append(result(
+            "vector.text_encoding", WARN,
+            f"{path} has non-ASCII attributes and no non-empty .cpg. The DBF fallback can decode Arabic or "
+            "other text incorrectly. Verify the source encoding and re-export with an explicit code page "
+            "or use UTF-8 GeoPackage.", input=path, fields=fields,
+        ))
 
     invalid = geometry["invalid_count"]
     if invalid:

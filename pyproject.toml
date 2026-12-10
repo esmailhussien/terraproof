@@ -26,6 +26,9 @@ dependencies = [
   "rasterio",
 ]
 
+[project.scripts]
+terraproof = "terraproof.__main__:_run"
+
 [project.optional-dependencies]
 dev = ["pytest", "setuptools>=77"]
 semantic = ["fastembed==0.9.0"]

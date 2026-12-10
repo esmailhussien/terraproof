@@ -205,6 +205,29 @@ def test_one_wrong_number_among_right_ones_fails_only_its_summary(tmp_path, heig
     assert [r.status for r in results] == ["fail", "pass", "pass", "pass"]
 
 
+def test_summary_excludes_mask_nodata_even_when_its_code_is_selected(make_raster, tmp_path):
+    source = make_raster("source.tif", np.array([[1, 9], [1, 9]], dtype="uint8"), overviews=False)
+    mask = make_raster("mask.tif", np.array([[0, 1], [0, 1]], dtype="uint8"), nodata=0, overviews=False)
+    entry = {"key": "mean", "statistic": "mean", "source": source, "mask": mask, "mask_codes": [0, 1]}
+    wrong = _report(tmp_path, "wrong.json", '{"mean": 5}')
+    found = _only(_run(wrong, summaries=_inspected([entry])), "report.summary_value")
+    assert found.status == "fail" and found.evidence["cells_or_features"] == 2 and found.evidence["expected"] == 9
+    correct = _report(tmp_path, "correct.json", '{"mean": 9}')
+    assert _only(_run(correct, summaries=_inspected([entry])), "report.summary_value").status == "pass"
+
+
+def test_summary_can_decide_a_finite_mean_and_cannot_accept_an_overflowed_sum(make_raster, tmp_path):
+    source = make_raster("huge.tif", np.full((2, 2), 1e308, dtype="float64"), overviews=False)
+    entry = {"key": "total", "statistic": "sum", "source": source}
+    output = _report(tmp_path, "sum.json", '{"total": 0}')
+    found = _only(_run(output, summaries=_inspected([entry])), "report.summary_value")
+    assert found.status == "not-run" and "finite numeric range" in found.message
+    output = _report(tmp_path, "mean.json", '{"mean": 1e308}')
+    found = _only(_run(output, summaries=_inspected([dict(entry, key="mean", statistic="mean")])),
+                  "report.summary_value")
+    assert found.status == "pass" and found.evidence["expected"] == 1e308
+
+
 def test_a_share_over_all_cells_instead_of_valid_cells_fails(tmp_path, heights):
     source, _mask_path, valid, _keep = heights
     entry = {"key": "valid_fraction", "statistic": "fraction", "source": source, "unit": "fraction"}

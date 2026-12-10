@@ -126,7 +126,8 @@ Other declarations that close a gap rather than guess one:
   `--metric-quantity buffer` with `--buffer-distance-m` and `--buffer-source`,
   verifies delivered vector measurements geodesically in any CRS (profile
   `metric-values`). `crs.metric_operation` (profile `metric-operation`) is for data
-  that is still to be measured.
+  that is still to be measured. A per-feature measurement with incomplete coverage
+  requires review even when the compared values agree.
 - `--qa-source` names the band a keep-codes QA rule masks, so masking a code the
   rule keeps fails instead of only warning.
 - Vertical operations also include `minus-level` (for example a constant geoid
@@ -161,7 +162,8 @@ Phase 9 declarations for real deliverables:
   valid cells (with an optional `--summary-mask`), or `count`, `area` or `length` of
   vector features (with `--summary-unit` and an optional `--summary-feature
   FIELD=VALUE`), geodesically. A plain JSON object is now inspected as a report
-  (its top-level keys only).
+  (its top-level keys only). Masked-out cells are excluded even when their stored codes
+  match selected mask codes. A recomputation outside the finite numeric range stays unverified.
 - Without a contract, a report whose arguments ran every check of a goal profile
   carries `next_step`: the profiles, and the `propose` / `propose_contract` call
   that would make them required. It is advisory and never changes the grade.

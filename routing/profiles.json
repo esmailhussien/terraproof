@@ -2,6 +2,12 @@
   "version": "1.0.0",
   "note": "A goal profile names the checks a declared goal requires. Each check still needs its own declared bindings; a missing one makes the requirement incomplete. Nothing is inferred from task text.",
   "profiles": {
+    "eudr": {
+      "description": "EUDR Information System GeoJSON import screen for non-cattle plot geolocation.",
+      "checks": [
+        "eudr.geolocation"
+      ]
+    },
     "vertical-units": {
       "description": "A height, depth or elevation-change output made from sources with declared vertical units.",
       "checks": [

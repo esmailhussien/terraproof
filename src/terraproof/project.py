@@ -17,7 +17,7 @@ import re
 
 from terraproof._common import InputError
 from terraproof.evidence.contract import (FILE_PARAMETERS, LIST_FILE_PARAMETERS, PARAMETERS, SCHEMA as CONTRACT_SCHEMA,
-                                          _missing_bindings, load_contract, profiles)
+                                          _missing_bindings, _unique, load_contract, profiles)
 from terraproof.evidence.grade import ADVISORY, EXIT_CODES
 
 SCHEMA = "terraproof.project/1"
@@ -49,7 +49,7 @@ def _read(path: Path) -> dict:
         except ModuleNotFoundError:
             raise InputError("reading TOML needs Python 3.11 or later; use terraproof.json") from None
         return tomllib.loads(raw.decode("utf-8"))
-    return json.loads(raw)
+    return json.loads(raw, object_pairs_hook=lambda pairs: _unique(pairs, "project file"))
 
 
 def _absolute(value, base: Path):
@@ -322,13 +322,16 @@ def _contradicted(row: dict, deliverable: dict) -> dict:
 
 def verify(path=None, only=None, reports_dir=None) -> dict:
     """Check every deliverable against its declaration; the exit code is the worst deliverable's."""
+    from terraproof.checks.base import FAIL, result
     from terraproof.cli import check_report
     from terraproof.evidence import to_json
+    from terraproof.evidence.bundle import guard_report_destinations
     from terraproof.evidence.report import report_exit_code
 
     project, deliverables = load_project(path)
     base = project.parent
     rows = []
+    reports = []
     for d in _select(deliverables, only):
         row = {"name": d["name"], "outputs": [_relative(p, base) for p in d["outputs"]], "goals": d["goals"],
                "checks": d["checks"], "missing_bindings": d["missing_bindings"], "hints": d["hints"], "findings": []}
@@ -340,7 +343,8 @@ def verify(path=None, only=None, reports_dir=None) -> dict:
             rows.append(_contradicted(row, d))
             continue
         try:
-            report = check_report(d["args"])
+            conflicts = [result(DECLARATION, FAIL, message, input=str(project)) for message in d["conflicts"]]
+            report = check_report(d["args"], additional_checks=conflicts)
         except Exception as error:  # one unreadable deliverable is a finding, not the end of the run
             row.update(status="error", grade=ADVISORY, exit_code=EXIT_CODES[ADVISORY],
                        findings=[{"check": None, "status": "error", "message": _short(str(error), base, _paths(d))}])
@@ -348,14 +352,20 @@ def verify(path=None, only=None, reports_dir=None) -> dict:
             continue
         row.update(status=report["verification"]["status"], grade=report["grade"], exit_code=report_exit_code(report),
                    findings=[{"check": c["id"], "status": c["status"], "message": _short(c["message"], base, _paths(d))}
-                             for c in report["checks"] if c["status"] != "pass"])
+                             for c in report["checks"] if c["status"] != "pass" and c["id"] != DECLARATION])
         if reports_dir:
             target = Path(reports_dir)
-            target.mkdir(parents=True, exist_ok=True)
             out = target / ("".join(ch if ch.isalnum() or ch in "-_." else "-" for ch in d["name"]) + ".json")
-            out.write_text(to_json(report), encoding="utf-8", newline="\n")
+            reports.append((out, report))
             row["report"] = str(out)
         rows.append(_contradicted(row, d))
+    if reports:
+        protected = [project, *(p for d in deliverables for p in _paths(d)),
+                     *(record["path"] for _, report in reports for record in report["inputs"])]
+        guard_report_destinations([out for out, _ in reports], protected)
+        Path(reports_dir).mkdir(parents=True, exist_ok=True)
+        for out, report in reports:
+            out.write_text(to_json(report), encoding="utf-8", newline="\n")
     return {"project": str(project), "mode": "verify", "deliverables": rows,
             "exit_code": max(r["exit_code"] for r in rows)}
 

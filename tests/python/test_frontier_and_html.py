@@ -198,6 +198,8 @@ def test_beyond_the_transverse_mercator_margin_and_other_projections_keep_the_ol
     code, report = _run(["check", str(far), "--check-area-of-use"], capsys)
     area = _check(report, "crs.area_of_use")  # about 5 degrees east of the zone, wholly outside
     assert code == 3 and area["status"] == "fail" and "longitude_overflow_deg" not in area["evidence"]
+    code, report = _run(["check", str(far)], capsys)
+    assert code == 2 and _check(report, "crs.area_of_use")["status"] == "warn"
     wide = _write_vector(tmp_path / "wide.gpkg", [_projected_box("EPSG:32636", 25.0, 30.0, 31.0, 30.5)], "EPSG:32636")
     area = _check(_run(["check", str(wide), "--check-area-of-use"], capsys)[1], "crs.area_of_use")
     assert area["status"] == "warn" and area["evidence"]["extends_past_area_of_use"] is True  # 5 degrees past
@@ -206,6 +208,8 @@ def test_beyond_the_transverse_mercator_margin_and_other_projections_keep_the_ol
                             "EPSG:2154")
     area = _check(_run(["check", str(lambert), "--check-area-of-use"], capsys)[1], "crs.area_of_use")
     assert area["status"] == "warn" and "longitude_overflow_deg" not in area["evidence"]
+    code, report = _run(["check", str(lambert)], capsys)
+    assert code == 0 and not any(check["id"] == "crs.area_of_use" for check in report["checks"])
 
 
 def _cairo_points(count: int) -> list:

@@ -32,6 +32,7 @@ from rasterio.windows import Window
 
 from terraproof.checks.base import FAIL, NOT_RUN, PASS, WARN, result
 from terraproof.checks.metric_values import UNITS, _geod, _read, _to_geographic
+from terraproof.checks.raster import _RunningMean
 from terraproof.checks.rs_processing import _grid_problems
 
 CHECK_ID = "report.summary_value"
@@ -62,11 +63,14 @@ def _lookup(document, key: str):
             return None
     if isinstance(value, bool) or not isinstance(value, (int, Decimal)):
         return None
-    if isinstance(value, Decimal):
-        if not value.is_finite():
-            return None
-        return float(value), 0.5 * 10.0 ** value.as_tuple().exponent
-    return float(value), 0.5
+    try:
+        delivered = float(value)
+        rounding = 0.5 * 10.0 ** value.as_tuple().exponent if isinstance(value, Decimal) else 0.5
+    except (OverflowError, TypeError, ValueError):
+        return None
+    if not (math.isfinite(delivered) and math.isfinite(rounding)):
+        return None
+    return delivered, rounding
 
 
 def numeric_keys(document, prefix: str = "") -> list[str]:
@@ -81,7 +85,8 @@ def numeric_keys(document, prefix: str = "") -> list[str]:
 
 
 def _raster(source: dict, statistic: str, mask: dict | None, codes=None, mask_codes=None, scale=None, offset=None):
-    count, cells, total, low, high = 0, 0, 0.0, math.inf, -math.inf
+    count, cells, low, high = 0, 0, math.inf, -math.inf
+    mean = _RunningMean() if statistic in ("mean", "sum") else None
     with rasterio.open(source["path"]) as src:
         stated = (src.scales[0], src.offsets[0])
         if scale is not None or offset is not None:
@@ -105,11 +110,13 @@ def _raster(source: dict, statistic: str, mask: dict | None, codes=None, mask_co
                     # fraction: the share of all cells kept, or of kept cells the mask keeps
                     cells += int(valid.sum()) if keep_src is not None else valid.size
                     if keep_src is not None:
-                        valid &= np.isin(keep_src.read(1, window=window), keep_values)
+                        mask_read = keep_src.read(1, window=window, masked=True)
+                        valid &= ~np.ma.getmaskarray(mask_read) & np.isin(np.ma.getdata(mask_read), keep_values)
                     chosen = values[valid]
                     count += chosen.size
                     if chosen.size:
-                        total += float(chosen.sum())
+                        if mean is not None:
+                            mean.add(chosen)
                         low, high = min(low, float(chosen.min())), max(high, float(chosen.max()))
         finally:
             if keep_src is not None:
@@ -120,7 +127,9 @@ def _raster(source: dict, statistic: str, mask: dict | None, codes=None, mask_co
         return (count / cells if cells else None), cells
     if not count:
         return None, 0
-    return {"mean": total / count, "sum": total, "min": low, "max": high}[statistic], count
+    if mean is not None:
+        return (mean.mean if statistic == "mean" else mean.mean * count), count
+    return (low if statistic == "min" else high), count
 
 
 def _vector(source: dict, statistic: str, feature: str | None, unit: str | None):
@@ -191,6 +200,8 @@ def check_summary_value(output: dict, key: str | None, statistic: str | None, so
     evidence.update(delivered=delivered, expected=expected, cells_or_features=used)
     if expected is None:
         return [result(CHECK_ID, NOT_RUN, "The source has no valid value to summarise.", **evidence)]
+    if not math.isfinite(expected):
+        return [result(CHECK_ID, NOT_RUN, "The recomputed summary is outside the finite numeric range.", **evidence)]
     if statistic == "count":
         agrees = delivered == expected
     else:

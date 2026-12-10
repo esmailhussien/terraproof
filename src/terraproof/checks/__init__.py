@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from terraproof._common import InputError
-from terraproof.checks import accuracy, crs, geoai, geometry, raster, rs, rs_processing, sar, scope, stac, terrain
+from terraproof.checks import accuracy, crs, eudr, geoai, geometry, raster, rs, rs_processing, sar, scope, stac, terrain
 from terraproof.checks import raster_conservation as conservation_checks
 from terraproof.checks import bathymetry as bathymetry_checks
 from terraproof.checks import index_formula as index_checks
@@ -14,7 +14,7 @@ from terraproof.checks import metric_values as metric_value_checks
 from terraproof.checks import categorical_codes as code_checks, sar_filter as sar_filter_checks
 from terraproof.checks import stack_window as window_checks
 from terraproof.checks import summary_value as summary_checks
-from terraproof.checks.base import STATUSES, CheckResult, result
+from terraproof.checks.base import FAIL, WARN, STATUSES, CheckResult, result
 
 __all__ = ["STATUSES", "CheckResult", "result", "run_checks"]
 
@@ -127,13 +127,20 @@ def run_checks(
     georeferenced = [d for d in inputs if d["kind"] in ("vector", "raster")]
 
     results: list[CheckResult] = []
+    for dataset in inputs:
+        if dataset["kind"] == "eudr":
+            results += eudr.check_geolocation(dataset["path"])
     results += crs.check_defined(georeferenced)
     if len(georeferenced) >= 2:
         results += crs.check_consistent(georeferenced)
     if operation:
         results += crs.check_metric_operation(georeferenced, operation, metric_basis)
+    elif metric_basis is None and metric_quantity is None:
+        results += crs.check_planar_risk(vectors)
     if check_area_of_use or aoi is not None:
         results += crs.check_area_of_use(georeferenced, aoi=aoi)
+    else:
+        results += [c for c in crs.check_area_of_use(georeferenced, bounds_only=True) if c.status in (FAIL, WARN)]
 
     for dataset in vectors:
         results += geometry.check_geometry(dataset)
@@ -143,7 +150,8 @@ def run_checks(
         results += scope.check_record_count(vectors, compare_to)
 
     for dataset in rasters:
-        results += raster.check_nodata(dataset, valid_value)
+        results += raster.check_nodata(dataset, valid_value,
+                                       encoding=encoding if reference_input is None and not index_formula else None)
         results += raster.check_cog_layout(dataset)
     if len(rasters) >= 2:
         results += raster.check_grid_alignment(rasters)
@@ -164,7 +172,9 @@ def run_checks(
     # Processing-level checks (§3.3). Each one is emitted only when its own input was supplied:
     # a check that applies but cannot run reports not-run itself rather than being omitted.
     has_index_request = index_formula is not None or nir is not None or red is not None or bool(index_bands)
-    if reference_input is not None or encoding is not None or (stac_item is not None and not has_index_request):
+    mask_reference = valid_value is not None and reference_input is not None
+    if not mask_reference and (reference_input is not None
+                               or (not has_index_request and (encoding is not None or stac_item is not None))):
         for dataset in rasters:
             results += rs_processing.check_scale_applied_once(dataset, reference_input, encoding, decode_scale,
                                                               decode_offset, full_scan=processing_full_scan,
@@ -200,6 +210,8 @@ def run_checks(
                 stac_item=stac_item,
                 band_assets=band_assets,
                 encoding=encoding,
+                decode_scale=decode_scale,
+                decode_offset=decode_offset,
             )
 
     if slope_method is not None:
@@ -222,6 +234,11 @@ def run_checks(
             results += vertical_checks.check_vertical_units(dataset, vertical_sources, vertical_source_units,
                                                             vertical_operation, vertical_unit, vertical_level)
 
+    # A QA-derived mask (cloud, shadow) rightly excludes valid data, so only a plain validity mask must equal the
+    # reference's data support.
+    if mask_reference and support_sources is None and qa_path is None and qa_source is None:
+        support_sources = [reference_input]
+        support_rule = support_rule or "all"
     if support_rule is not None or support_sources:
         for dataset in rasters:
             results += support_checks.check_nodata_support(dataset, support_sources, support_source_nodata,
@@ -231,6 +248,9 @@ def run_checks(
         for dataset in vectors:
             results += metric_value_checks.check_metric_values(dataset, metric_quantity, metric_property,
                                                                metric_unit, buffer_distance_m, buffer_source)
+    elif operation is None:
+        for dataset in vectors:
+            results += metric_value_checks.check_named_metrics(dataset)
 
     entries = list(summaries or [])
     if summary_key is not None or summary_statistic is not None or summary_source is not None:

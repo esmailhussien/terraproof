@@ -137,6 +137,23 @@ def check_metric_operation(datasets: list[dict], operation: str, metric_basis: s
     return results
 
 
+def check_planar_risk(datasets: list[dict]) -> list:
+    """Screen a display projection automatically without assuming an operation was performed."""
+    results = []
+    for dataset in datasets:
+        crs = dataset.get("crs")
+        if not crs or not is_web_mercator(crs):
+            continue
+        distortion = web_mercator_distortion(crs, dataset.get("bounds"))
+        detail = (f" At latitude {distortion['center_latitude']}, planar area is distorted by about "
+                  f"{distortion['area_error_pct']}%." if distortion else "")
+        results.append(result("crs.metric_operation", WARN, f"{_label(dataset)} uses Web Mercator, whose planar "
+                              f"areas and distances are distorted.{detail} Confirm any reported metric values "
+                              "against geodesic measurements or a suitable projected CRS.",
+                              input=_label(dataset), epsg=crs["epsg"], web_mercator=True, distortion=distortion))
+    return results
+
+
 def _metric_operation_result(path: str, operation: str, crs: dict, bounds: list | None = None,
                              metric_basis: str | None = None) -> CheckResult:
     """Decision rules, applied to the horizontal component of the CRS (see crs_summary).
@@ -290,8 +307,25 @@ def _null_island_coordinates(dataset: dict, crs_wkt: str) -> tuple[int, int]:
     return at_null, total
 
 
-def _aoi_coordinate_shares(dataset: dict, aoi_wgs: tuple) -> tuple[int, int, int]:
-    """(coordinates inside the AOI box as read, inside it with x and y exchanged, all coordinates) of a vector
+def _aoi_polygon(aoi: dict, bounds: tuple) -> shapely.Geometry | None:
+    types = aoi.get("geometry_types")
+    if not types or not set(types) <= {"Polygon", "MultiPolygon"} or bounds[2] - bounds[0] >= 180:
+        return None
+    source, layer = resolve_vector_source(aoi["path"], aoi.get("layer"))
+    polygon = shapely.union_all(shapely.from_wkb(pyogrio.raw.read(source, layer=layer, columns=[])[2]))
+    if polygon.is_empty or not polygon.is_valid:
+        return None
+    transformer = Transformer.from_crs(CRS.from_wkt(aoi["crs"]["wkt"]), "EPSG:4326", always_xy=True)
+    def project(xy):
+        x, y = transformer.transform(xy[:, 0], xy[:, 1])
+        return np.column_stack((x, y))
+
+    polygon = shapely.transform(polygon, project)
+    return polygon if polygon.is_valid else None
+
+
+def _aoi_coordinate_shares(dataset: dict, aoi_wgs: tuple, polygon=None) -> tuple[int, int, int]:
+    """(coordinates inside the AOI as read, inside it with x and y exchanged, all coordinates) of a vector
     layer in a geographic CRS, where x is longitude. Both readings are transformed from the layer's CRS to
     WGS 84 before they meet the AOI box, which is in WGS 84. Read in bounded chunks as the inspector reads them."""
     west, south, east, north = aoi_wgs
@@ -300,6 +334,8 @@ def _aoi_coordinate_shares(dataset: dict, aoi_wgs: tuple) -> tuple[int, int, int
     def _in_box(x: np.ndarray, y: np.ndarray) -> int:
         with np.errstate(invalid="ignore"):
             lon, lat = (np.asarray(v, dtype=float) for v in to_wgs.transform(x, y, errcheck=False))
+        if polygon is not None:
+            return int(np.count_nonzero(shapely.intersects_xy(polygon, lon, lat)))
         return int(((lon >= west) & (lon <= east) & (lat >= south) & (lat <= north)).sum())
 
     inside = swapped = total = offset = 0
@@ -345,7 +381,7 @@ def _finite_bounds(bounds) -> bool:
             and all(isinstance(v, (int, float)) and math.isfinite(v) for v in bounds))
 
 
-def check_area_of_use(datasets: list[dict], *, aoi: dict | None = None) -> list:
+def check_area_of_use(datasets: list[dict], *, aoi: dict | None = None, bounds_only: bool = False) -> list:
     """Opt-in geographic sanity: each dataset's bounds are valid degrees when its CRS is geographic, do not
     collapse at Null Island (0, 0), touch a declared AOI, and lie inside the CRS's declared area of use. A vector
     layer also fails when any of its coordinates lies at Null Island, unless the declared AOI contains (0, 0).
@@ -358,6 +394,7 @@ def check_area_of_use(datasets: list[dict], *, aoi: dict | None = None) -> list:
     if not datasets:
         return [result("crs.area_of_use", NOT_RUN, "No vector or raster input to check against its CRS area of use.")]
     aoi_wgs = None
+    aoi_polygon = None
     if aoi is not None:
         try:
             if aoi.get("crs") is None or not _finite_bounds(aoi.get("bounds")):
@@ -366,6 +403,11 @@ def check_area_of_use(datasets: list[dict], *, aoi: dict | None = None) -> list:
         except Exception as error:
             return [result("crs.area_of_use", NOT_RUN, f"Cannot compare with the AOI {aoi.get('path')}: {error}.",
                            input=_label(dataset), aoi=aoi.get("path")) for dataset in datasets]
+        if any(set(d.get("geometry_types") or ("unknown",)) <= SWAP_GEOMETRY_TYPES for d in datasets):
+            try:
+                aoi_polygon = _aoi_polygon(aoi, aoi_wgs)
+            except (ValueError, OSError, pyogrio.errors.DataSourceError, shapely.errors.GEOSException):
+                pass
 
     results = []
     for dataset in datasets:
@@ -385,46 +427,59 @@ def check_area_of_use(datasets: list[dict], *, aoi: dict | None = None) -> list:
         if (aoi_wgs is not None and dataset.get("kind") == "vector" and crs["horizontal_kind"] == "geographic"
                 and set(dataset.get("geometry_type_counts") or {"unknown": 0}) <= SWAP_GEOMETRY_TYPES):
             try:
-                inside, swapped, total = _aoi_coordinate_shares(dataset, aoi_wgs)
+                inside, swapped, total = _aoi_coordinate_shares(dataset, aoi_wgs, aoi_polygon)
             except Exception:
                 total = 0  # unreadable coordinates: the checks below report it
             if total:
                 read_share, swapped_share = inside / total, swapped / total
                 evidence.update(coordinate_count=total, aoi_coordinate_share=round(read_share, 6),
                                 swapped_aoi_coordinate_share=round(swapped_share, 6))
-                if swapped_share >= SWAP_INSIDE_SHARE_MIN and read_share <= SWAP_READ_SHARE_MAX:
+                if aoi_polygon is not None:
+                    evidence["aoi_comparison"] = "polygon"
+                polygon_contrast = aoi_polygon is not None and swapped == total and read_share <= 0.60
+                if polygon_contrast or (swapped_share >= SWAP_INSIDE_SHARE_MIN and read_share <= SWAP_READ_SHARE_MAX):
                     evidence["swapped_axes_suspected"] = True
+                    aoi_label = "AOI polygon" if aoi_polygon is not None else "AOI box"
                     results.append(result(
                         "crs.area_of_use", FAIL,
-                        f"{path}: {read_share:.1%} of its {total} coordinates lie inside the AOI box "
+                        f"{path}: {read_share:.1%} of its {total} coordinates lie inside the {aoi_label} "
                         f"{evidence['aoi_wgs84_bounds']} as read, but {swapped_share:.1%} do with latitude and "
                         "longitude exchanged. The axes are swapped: latitude was written as x. Write longitude as x "
                         "(pyproj always_xy=True, GDAL OAMS_TRADITIONAL_GIS_ORDER).", **evidence))
                     continue
         minx, miny, maxx, maxy = (float(v) for v in bounds)
-        if crs["horizontal_kind"] == "geographic" and (max(abs(miny), abs(maxy)) > 90.0001
-                                                        or max(abs(minx), abs(maxx)) > 180.0001):
+        x_extent, y_extent = max(abs(minx), abs(maxx)), max(abs(miny), abs(maxy))
+        lat_limit = {"grad": 100.0, "radian": math.pi / 2}.get(crs["horizontal_axis_units"], 90.0)
+        if crs["horizontal_kind"] == "geographic" and (y_extent > lat_limit + 0.0001
+                                                       or x_extent > 2 * lat_limit + 0.0001):
             evidence["invalid_geographic_bounds"] = True
+            hint = ""
+            if y_extent > lat_limit + 0.0001 and x_extent <= lat_limit and y_extent <= 2 * lat_limit:
+                evidence["swapped_axes_suspected"] = True
+                hint = " Swapping longitude and latitude puts both axes within range."
             results.append(result(
                 "crs.area_of_use", FAIL,
                 f"{path} has a geographic CRS but bounds [{minx:.6g}, {miny:.6g}, {maxx:.6g}, {maxy:.6g}] outside "
-                "[-180, 180] x [-90, 90]; the coordinates may be projected values labelled as degrees.", **evidence))
+                f"the valid angular range [-{2 * lat_limit:g}, {2 * lat_limit:g}] x [-{lat_limit:g}, {lat_limit:g}]."
+                + hint, **evidence))
             continue
         try:
             wgs = _wgs84_bounds(crs["wkt"], bounds)
         except Exception as error:
+            if bounds_only:  # a local or engineering CRS has no WGS 84 position to screen
+                continue
             results.append(result("crs.area_of_use", FAIL, f"The bounds of {path} do not transform to WGS 84 under its "
                                   f"declared CRS ({error}).", **evidence))
             continue
         evidence["wgs84_bounds"] = [round(v, 6) for v in wgs]
-        if max(abs(v) for v in wgs) < NULL_ISLAND_EPS_DEG:
+        if not bounds_only and max(abs(v) for v in wgs) < NULL_ISLAND_EPS_DEG:
             evidence["null_island_suspected"] = True
             results.append(result(
                 "crs.area_of_use", FAIL,
                 f"{path} collapses at Null Island (0, 0) in WGS 84 ({evidence['wgs84_bounds']}); look for zeroed "
                 "or missing coordinates or a wrong CRS assignment.", **evidence))
             continue
-        if dataset.get("kind") == "vector":
+        if not bounds_only and dataset.get("kind") == "vector":
             try:
                 at_null, total = _null_island_coordinates(dataset, crs["wkt"])
             except Exception as error:
@@ -480,9 +535,12 @@ def check_area_of_use(datasets: list[dict], *, aoi: dict | None = None) -> list:
                 f"within the {TRANSVERSE_MERCATOR_MARGIN_DEG:g} degrees accepted for a transverse Mercator zone, "
                 "which national grids routinely extend.", **evidence))
             continue
-        if _inside((wgs[1], wgs[0], wgs[3], wgs[2]), *extent):
+        if crs["horizontal_kind"] == "geographic" and _inside((wgs[1], wgs[0], wgs[3], wgs[2]), *extent):
             evidence["swapped_axes_suspected"] = True
         if _overlaps(wgs, *extent):
+            if bounds_only:
+                # The reprojected envelope can extend beyond the geometry it contains.
+                continue
             evidence["extends_past_area_of_use"] = True
             results.append(result(
                 "crs.area_of_use", WARN,
@@ -493,7 +551,7 @@ def check_area_of_use(datasets: list[dict], *, aoi: dict | None = None) -> list:
         hint = (" Swapping latitude and longitude lands inside it: check the axis order."
                 if evidence.get("swapped_axes_suspected") else "")
         results.append(result(
-            "crs.area_of_use", FAIL,
+            "crs.area_of_use", WARN if bounds_only and not hint else FAIL,
             f"{path} (WGS 84 bounds {evidence['wgs84_bounds']}) lies outside the area of use of its CRS "
             f"[{area.west}, {area.south}, {area.east}, {area.north}] ({area.name}).{hint}", **evidence))
     return results

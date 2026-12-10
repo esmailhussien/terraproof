@@ -9,7 +9,6 @@ import importlib.util
 import json
 import os
 from pathlib import Path
-import tempfile
 
 import pytest
 
@@ -125,14 +124,11 @@ def test_turn_status_labels(events, kwargs, status, turn):
     assert "quota text" not in json.dumps(result.__dict__)
 
 
-def test_global_and_ancestor_checks():
-    # Real runs live outside the checkout; pytest's tmp_path may sit inside it, below this
-    # repository's own AGENTS.md, so this test uses the system temp directory.
-    with tempfile.TemporaryDirectory(prefix="opencode-ancestors-") as directory:
-        _global_and_ancestor_checks(Path(directory))
-
-
-def _global_and_ancestor_checks(tmp_path):
+def test_global_and_ancestor_checks(tmp_path, monkeypatch):
+    # Exercise real detection on the fixture tree even when the runner's temp directory is in the checkout.
+    mentions_terraproof = driver._mentions_terraproof
+    monkeypatch.setattr(driver, "_mentions_terraproof",
+                        lambda path: path.is_relative_to(tmp_path) and mentions_terraproof(path))
     home = tmp_path / "config"
     project = tmp_path / "work" / "run" / "project"
     project.mkdir(parents=True)
