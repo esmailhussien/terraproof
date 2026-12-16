@@ -9,7 +9,7 @@ authors:
 repository-code: "https://github.com/esmailhussien/terraproof"
 url: "https://github.com/esmailhussien/terraproof"
 license: MIT
-version: "0.17.1"
+version: "0.18.0"
 date-released: "2026-12-16"
 keywords:
   - geospatial

@@ -162,7 +162,7 @@ Or run locally on staged files with [`pre-commit`](https://pre-commit.com) ([`.p
 ```yaml
 repos:
   - repo: https://github.com/esmailhussien/terraproof
-    rev: v0.17.1
+    rev: v0.18.0
     hooks:
       - id: terraproof-lint      # static AST lint for .py and .ipynb
       - id: terraproof-eudr      # EUDR geolocation check for .geojson

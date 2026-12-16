@@ -5,6 +5,26 @@ Section 1 records the **v0.4.0 (Phase 4)** release evidence, the post-0.4.0 v5 r
 ---
 
 
+## v0.18.0 release — 2026-12-16
+
+Minor release shipping portable evidence bundles, the unified parameter registry and custom check plugin API, deterministic SARIF 2.1.0 reporting, composite GitHub Action, and pre-commit hooks (#57 merge `a0f2b43`, #58 merge `0250273`, #59 merge `63036a9`). No new measurement:
+- **Portable evidence bundles (`terraproof.evidence-bundle/2`):** `--portable` and `verify --root DIR` store POSIX relative paths with zero host root leakage and block traversal/symlinks.
+- **Unified check/parameter registry & plugin API:** `CheckSpec`, `@check_plugin`, `terraproof.checks` entry points, CLI `--plugin`/`--param`/`checks`, `terraproof.toml` `plugins = [...]`, MCP `plugin_params`, and CI algebraic parameter parity (`test_parameter_surfaces_stay_synchronized`).
+- **SARIF 2.1.0 & CI integration:** `--format sarif` for `lint`, `check`, `audit`, `preflight`, `action.yml` (`format: sarif` for GitHub Code Scanning), `.pre-commit-hooks.yaml`, and `pip`/`npm` caching in `.github/workflows/ci.yml`.
+
+No agent run.
+
+- [ ] PR CI green on the release head, then merged with a regular merge commit.
+- [ ] Tag the merge commit `v0.18.0` and push the tag (annotated); `publish-python.yml` runs.
+- [ ] Publish the npm tarball (`npm whoami` first; `npm publish --access public`; browser/2FA).
+- [ ] Approve the `pypi` deployment only after the TestPyPI install jobs pass.
+- [ ] GitHub release *Terraproof v0.18.0* with the npm tarball, wheel and sdist, verified against
+  both registries. Marked Latest.
+- [ ] Post-release: `npx terraproof@0.18.0 --version` and `route` from a blank directory outside the
+  repository, and `pip install "terraproof[mcp]==0.18.0"` in a fresh venv (short path) runs `inspect`,
+  `check`, `checks`, `verify --plan`, `lint --format sarif`, `demo`, and lists eight MCP tools.
+
+
 ## v0.17.1 release — 2026-12-16
 
 Released:

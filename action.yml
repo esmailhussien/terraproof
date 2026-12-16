@@ -51,7 +51,7 @@ inputs:
     required: false
     default: "3.12"
   terraproof-version:
-    description: "Optional Terraproof PyPI version pin (e.g. 0.17.1). Empty installs the latest release."
+    description: "Optional Terraproof PyPI version pin (e.g. 0.18.0). Empty installs the latest release."
     required: false
     default: ""
 

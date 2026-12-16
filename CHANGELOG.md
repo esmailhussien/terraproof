@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.18.0] — 2026-12-16
+
+Minor release adding portable evidence bundles, a custom check plugin API on a unified parameter registry, deterministic SARIF 2.1.0 output for GitHub Code Scanning, a composite GitHub Action, and pre-commit hooks (#57 merge `a0f2b43`, #58 merge `0250273`, #59 merge `63036a9`). No new measurement.
+
 - Added deterministic SARIF 2.1.0 output (`--format sarif`) for `lint`, `check`, `audit`, and `preflight` (`src/terraproof/evidence/sarif.py`), expanding embedded `audit` Python lint findings into line-level `TP00x` alerts with repo-relative POSIX URIs and stable fingerprints, and wired `format: sarif` into `action.yml` for GitHub Code Scanning (`github/codeql-action/upload-sarif`). Added `pip` and `npm` caching to `.github/workflows/ci.yml`.
 - Unified the verification check and parameter registry (`src/terraproof/checks/registry.py`) so `run_checks`, verification contracts, `terraproof.toml` project files, CLI flags, and MCP `run_checks` derive from one synchronized parameter surface (enforced in CI by `test_parameter_surfaces_stay_synchronized`).
 - Added a custom check plugin API (`CheckSpec`, `@check_plugin`, `register_check`, `terraproof.checks` Python `entry_points`, `TERRAPROOF_PLUGINS`, and `TERRAPROOF_DISABLE_PLUGINS=1`), CLI `--plugin MODULE` / `--param KEY=VALUE` and `terraproof checks` catalog command, top-level `plugins = [...]` support in `terraproof.toml`, MCP `plugin_params`, and portable `evidence-bundle/2` content-binding for plugin `file_parameters`. Documented in [docs/CUSTOM_CHECKS_AND_PLUGINS.md](docs/CUSTOM_CHECKS_AND_PLUGINS.md).
