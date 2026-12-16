@@ -18,5 +18,6 @@ node_modules/
 dist/
 build/
 
-# Terraproof local caches (router embeddings, models)
+# Terraproof local caches (router embeddings, models) and archived local evidence
 .terracache/
+.local-evidence/

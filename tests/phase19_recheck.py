@@ -3,9 +3,19 @@
     PYTHONPATH=src python tests/phase19_recheck.py
 """
 import json
+import os
+from pathlib import Path
 from terraproof.inspect import inspect_dataset
 from terraproof.checks import run_checks
-root = "D:/AgentLayer-evidence/phase19"
+
+_env_root = os.environ.get("TERRAPROOF_EVIDENCE_ROOT")
+_candidates = [
+    Path(_env_root) / "phase19" if _env_root else None,
+    Path(__file__).resolve().parents[1] / ".local-evidence" / "phase19",
+    Path("D:/Terraproof/.local-evidence/phase19"),
+    Path("D:/AgentLayer-evidence/phase19"),
+]
+root = str(next((p for p in _candidates if p and p.exists()), Path("D:/Terraproof/.local-evidence/phase19")))
 rec = json.load(open(f"{root}/p19-result.json"))
 same, diffs = 0, []
 for row in rec["rows"]:

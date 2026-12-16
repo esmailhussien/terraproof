@@ -402,7 +402,10 @@ def test_codex_command_has_isolation_no_provider_or_model_choice(tmp_path):
 @pytest.mark.parametrize("directory", [r"C:\tests\new\router\fixture", "C:\\اختبار\\release smoke"])
 def test_codex_windows_config_values_round_trip_as_toml(monkeypatch, directory):
     from pathlib import PureWindowsPath
-    import tomllib
+    try:
+        import tomllib
+    except ModuleNotFoundError:
+        import tomli as tomllib
 
     project = PureWindowsPath(directory)
     executable = str(project / "Scripts" / "python.exe")
