@@ -26,7 +26,17 @@ from terraproof.checks.registry import (
     plugin_file_parameters,
     plugin_parameters,
 )
-from terraproof.evidence import EXIT_CODES, build_report, input_record, render_html, render_markdown, to_json
+from terraproof.evidence import (
+    EXIT_CODES,
+    build_report,
+    input_record,
+    lint_to_sarif,
+    render_html,
+    render_markdown,
+    report_to_sarif,
+    to_json,
+    to_sarif_json,
+)
 from terraproof.evidence.contract import profile_contract
 from terraproof.evidence.report import report_exit_code
 from terraproof.inspect import inspect_dataset
@@ -235,8 +245,8 @@ def build_parser() -> argparse.ArgumentParser:
               "3 advisory; decision-grade needs a verification contract)"),
     )
     check_parser.add_argument("paths", nargs="+", metavar="PATH", help="input datasets")
-    check_parser.add_argument("--format", choices=["json", "md", "html"], default="json",
-                              help="report format (html: one self-contained offline file)")
+    check_parser.add_argument("--format", choices=["json", "md", "html", "sarif"], default="json",
+                              help="report format (html: offline report; sarif: SARIF 2.1.0 for GitHub Code Scanning)")
     check_parser.add_argument("--lang", choices=["en", "ar"], default="en", help="language of the Markdown or HTML report")
     check_parser.add_argument("--out", metavar="FILE", help="write the report to FILE instead of stdout")
     check_parser.add_argument("--contract", metavar="FILE", help="explicit required checks, output paths and source/parameter bindings")
@@ -264,7 +274,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     preflight_parser.add_argument("paths", nargs="+", metavar="PATH", help="input datasets the plan will use")
     preflight_parser.add_argument("--plan", required=True, metavar="FILE", help="JSON plan file")
-    preflight_parser.add_argument("--format", choices=["json", "md", "html"], default="json", help="report format")
+    preflight_parser.add_argument("--format", choices=["json", "md", "html", "sarif"], default="json", help="report format")
     preflight_parser.add_argument("--lang", choices=["en", "ar"], default="en",
                                   help="language of the Markdown or HTML report")
     preflight_parser.add_argument("--out", metavar="FILE", help="write the report to FILE instead of stdout")
@@ -322,7 +332,7 @@ def build_parser() -> argparse.ArgumentParser:
     audit_parser.add_argument("--no-lint", action="store_true", help="do not lint the Python scripts found")
     audit_parser.add_argument("--max-files", type=int, default=200, metavar="N",
                               help="most files to take (default 200); the report says when more were found")
-    audit_parser.add_argument("--format", choices=["json", "md", "html"], default="json", help="report format")
+    audit_parser.add_argument("--format", choices=["json", "md", "html", "sarif"], default="json", help="report format")
     audit_parser.add_argument("--lang", choices=["en", "ar"], default="en", help="language of the Markdown or HTML report")
     audit_parser.add_argument("--out", metavar="FILE", help="write the report to FILE instead of stdout")
     audit_parser.add_argument("--plugin", action="append", default=[], metavar="MODULE",
@@ -334,7 +344,7 @@ def build_parser() -> argparse.ArgumentParser:
     lint_parser.add_argument("paths", nargs="+", metavar="PATH", help="Python files, notebooks (.ipynb), or folders")
     lint_parser.add_argument("--include-rule", action="append", default=[], metavar="RULE",
                              help="also enable an opt-in lint rule (for example TP003); repeatable")
-    lint_parser.add_argument("--format", choices=["json", "md"], default="json", help="report format")
+    lint_parser.add_argument("--format", choices=["json", "md", "sarif"], default="json", help="report format")
     lint_parser.add_argument("--lang", choices=["en", "ar"], default="en", help="language of the Markdown report")
     lint_parser.add_argument("--out", metavar="FILE", help="write the report to FILE instead of stdout")
 
@@ -773,6 +783,8 @@ def check_report(args: argparse.Namespace, *, additional_checks=()) -> dict:
 def _render(report: dict, fmt: str, lang: str) -> str:
     if fmt == "json":
         return to_json(report)
+    if fmt == "sarif":
+        return to_sarif_json(report_to_sarif(report))
     return render_html(report, lang=lang) if fmt == "html" else render_markdown(report, lang=lang)
 
 
@@ -871,7 +883,14 @@ def _cmd_lint(args: argparse.Namespace) -> int:
     from terraproof.lint import lint_paths, render_lint_markdown, to_lint_json
 
     report = lint_paths(args.paths, include_rules=args.include_rule or None)
-    _write(to_lint_json(report) if args.format == "json" else render_lint_markdown(report, lang=args.lang), args.out)
+    rendered = (
+        to_lint_json(report)
+        if args.format == "json"
+        else to_sarif_json(lint_to_sarif(report))
+        if args.format == "sarif"
+        else render_lint_markdown(report, lang=args.lang)
+    )
+    _write(rendered, args.out)
     return report["exit_code"]
 
 
