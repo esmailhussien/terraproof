@@ -88,12 +88,19 @@ checks = ["crs.defined", "raster.nodata_declared", "acme.cloud_ceiling"]
 max_cloud_pct = 15.0
 ```
 
+Because `plugins = [...]` executes Python code, Terraproof **refuses project-declared plugins by default**. Pass `--trust-project-plugins` explicitly when verifying a trusted project file (or pass explicit `--plugin ./company_checks.py` for `--plan`):
+
 ```bash
-terraproof verify --plan                  # checks required_bindings before outputs exist
-terraproof verify --reports reports/      # grades deliverables (exit 0 when decision-grade)
+terraproof verify --plan --plugin ./company_checks.py     # --plan never executes terraproof.toml plugins
+terraproof verify --trust-project-plugins --reports reports/
 ```
 
-If a plugin uses `file_parameters`, portable evidence bundles preserve content-binding across machines:
+Any report or evidence bundle that includes a custom check:
+- Sets `custom_checks_used: true` and `verification.trust_scope: "custom-plugins"`.
+- Records each plugin's `id`, `source`, `version`/`package`, and file `sha256` under `report.plugins` (and hashes local plugin `.py` files into portable `terraproof.evidence-bundle/2` bundles).
+- Displays a qualified grade label — **`Decision-grade (with custom checks)`** (`جاهز للقرار (بفحوصات مخصصة)`) — so reviewers always know custom code participated in the verdict.
+
+If a plugin uses `file_parameters`, portable evidence bundles preserve content-binding across machines (for both the plugin `.py` file and its input files):
 
 ```bash
 terraproof evidence write reports/cloud-probability.json --root . --portable \
@@ -107,7 +114,7 @@ terraproof evidence verify evidence.json --root /copied/workspace \
 
 ## 4. Package as an installable Python plugin
 
-Third-party Python packages can register checks automatically via standard `terraproof.checks` entry points in `pyproject.toml`:
+Third-party Python packages can register checks via standard `terraproof.checks` entry points in `pyproject.toml`:
 
 ```toml
 [project.entry-points."terraproof.checks"]
@@ -119,12 +126,18 @@ An entry point may target:
 - a `CheckSpec` object, or
 - a factory function returning a `CheckSpec` (or iterable of `CheckSpec`s) or taking `register_check`.
 
-Environment controls:
-- `TERRAPROOF_PLUGINS="pkg_a.checks,./local_checks.py"` loads additional plugin modules automatically.
-- `TERRAPROOF_DISABLE_PLUGINS=1` disables automatic entry-point and `TERRAPROOF_PLUGINS` discovery for hermetic runs.
+**Opt-in environment controls (automatic discovery is OFF by default):**
+- `TERRAPROOF_ENABLE_PLUGINS=1` enables discovery of installed `terraproof.checks` entry points and `TERRAPROOF_PLUGINS`.
+- `TERRAPROOF_PLUGINS="pkg_a.checks,./local_checks.py"` names additional modules to load when `TERRAPROOF_ENABLE_PLUGINS=1` is set.
+- `TERRAPROOF_DISABLE_PLUGINS=1` overrides `TERRAPROOF_ENABLE_PLUGINS` and disables all automatic discovery.
 
 ---
 
 ## 5. Security boundary
 
-Verification contracts (`CONTRACT.json`), evidence bundles (`evidence.json`), and MCP `run_checks` tool calls are **pure data** and never execute or import arbitrary module paths. Plugins are loaded only from installed Python `entry_points`, `TERRAPROOF_PLUGINS`, local `terraproof.toml` project configurations, programmatic `register_check()` calls, or explicit CLI `--plugin` arguments. Over MCP, agents can pass values to already-loaded plugins via `plugin_params={...}` without being able to load arbitrary Python code.
+Terraproof's trust guarantee requires that the party being audited cannot secretly rewrite the checks that grade its own output:
+
+- Verification contracts (`CONTRACT.json`), evidence bundles (`evidence.json`), and `terraproof verify --plan` **never** execute plugin code declared in files.
+- `terraproof.toml` `plugins = [...]` are **disabled by default** and require explicit operator consent (`--trust-project-plugins` or `TERRAPROOF_TRUST_PROJECT_PLUGINS=1`).
+- **MCP (`verify_project`, `run_checks`) and `.terraproof/verify_hook.py` Stop hooks never execute project-declared `terraproof.toml` plugins**, and installed entry points stay off unless the human operator explicitly launches the process with `TERRAPROOF_ENABLE_PLUGINS=1` (Stop hooks always force `TERRAPROOF_DISABLE_PLUGINS=1`).
+- Reports and evidence bundles always record `custom_checks_used: true` and SHA-256 plugin provenance, and `evidence verify` rejects any report where plugin provenance was stripped or a bundled plugin `.py` file was modified.

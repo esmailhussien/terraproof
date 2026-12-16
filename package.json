@@ -1,6 +1,6 @@
 {
   "name": "terraproof",
-  "version": "0.18.0",
+  "version": "0.18.1",
   "description": "Deterministic verification and evidence grading for geospatial and remote-sensing outputs (Node CLI router). By Geova.",
   "type": "module",
   "main": "./dist/router/index.js",

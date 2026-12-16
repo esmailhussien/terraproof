@@ -15,6 +15,7 @@ from terraproof.checks.registry import (
     all_parameters,
     builtin_parameters,
     check_catalog,
+    is_builtin_check,
     plugin_missing_bindings,
 )
 from terraproof.evidence.grade import ADVISORY, CHECKS_PASSED, DECISION, REVIEW, grade_for
@@ -325,8 +326,22 @@ def coverage(report, contract, base=None):
         grade = ADVISORY
     elif observed == REVIEW and grade == DECISION:
         grade = REVIEW
-    return {'status': status, 'grade': grade, 'contract': contract, 'contract_sha256': digest(contract),
-            'required': len(rows), 'passed': sum(r['status'] == 'pass' for r in rows), 'requirements': rows}
+    custom_checks = sorted(
+        {
+            cid
+            for cid in (
+                *(r['check'] for r in rows),
+                *(c['id'] for c in report['checks']),
+            )
+            if not is_builtin_check(cid)
+        }
+    )
+    out = {'status': status, 'grade': grade, 'contract': contract, 'contract_sha256': digest(contract),
+           'required': len(rows), 'passed': sum(r['status'] == 'pass' for r in rows), 'requirements': rows}
+    if custom_checks:
+        out['trust_scope'] = 'custom-plugins'
+        out['custom_checks'] = custom_checks
+    return out
 
 
 def diagnostics(report):

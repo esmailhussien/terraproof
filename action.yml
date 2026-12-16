@@ -27,15 +27,15 @@ inputs:
     required: false
     default: ""
   format:
-    description: "Report format: html, md, json, sarif, or text (verify uses text/json; lint uses md/json/sarif)."
+    description: "Report format: html, md, json, sarif, or text. Empty uses the mode default (html for audit/check/eudr, text for verify, md for lint)."
     required: false
-    default: "html"
+    default: ""
   lang:
     description: "Report language: en or ar."
     required: false
     default: "en"
   report-out:
-    description: "Optional output file (or directory for verify --reports). Defaults to terraproof-report.<fmt> for audit/check/eudr; empty skips file output."
+    description: "Optional output file (or directory for verify --reports). Empty skips writing a file."
     required: false
     default: ""
   extra-args:
@@ -51,9 +51,9 @@ inputs:
     required: false
     default: "3.12"
   terraproof-version:
-    description: "Optional Terraproof PyPI version pin (e.g. 0.18.0). Empty installs the latest release."
+    description: "Terraproof PyPI version to install (pinned to this action's version by default; pass 'latest' for the newest PyPI release)."
     required: false
-    default: ""
+    default: "0.18.1"
 
 outputs:
   exit-code:
@@ -79,7 +79,7 @@ runs:
         python - <<'PY'
         import os, re, subprocess, sys
         ver = os.environ.get("TERRAPROOF_VERSION", "").strip()
-        if ver:
+        if ver and ver.lower() != "latest":
             if not re.fullmatch(r"[A-Za-z0-9._+-]+", ver):
                 raise SystemExit(f"Invalid terraproof-version: {ver!r}")
             spec = f"terraproof=={ver}"
@@ -111,7 +111,7 @@ runs:
         aoi = os.environ.get("INPUT_AOI", "").strip()
         profile = os.environ.get("INPUT_PROFILE", "").strip()
         contract = os.environ.get("INPUT_CONTRACT", "").strip()
-        fmt = os.environ.get("INPUT_FORMAT", "html").strip()
+        fmt = os.environ.get("INPUT_FORMAT", "").strip()
         lang = os.environ.get("INPUT_LANG", "en").strip()
         report_out = os.environ.get("INPUT_REPORT_OUT", "").strip()
         extra = shlex.split(os.environ.get("INPUT_EXTRA_ARGS", "").strip(), posix=os.name != "nt")
@@ -121,7 +121,7 @@ runs:
             raise SystemExit(f"Unsupported terraproof action mode: {mode!r}")
         if fail_on not in {"fail", "warn"}:
             raise SystemExit(f"Unsupported fail-on value: {fail_on!r}; use 'fail' or 'warn'")
-        if fmt not in {"html", "md", "json", "sarif", "text"}:
+        if fmt and fmt not in {"html", "md", "json", "sarif", "text"}:
             raise SystemExit(f"Unsupported format: {fmt!r}; use 'html', 'md', 'json', 'sarif', or 'text'")
         if lang not in {"en", "ar"}:
             raise SystemExit(f"Unsupported lang: {lang!r}; use 'en' or 'ar'")
@@ -130,7 +130,9 @@ runs:
         if mode == "eudr":
             if not paths:
                 raise SystemExit("eudr mode requires at least one GeoJSON path in 'paths'")
-            use_fmt = "html" if fmt == "text" else fmt
+            use_fmt = fmt or "html"
+            if use_fmt not in {"html", "md", "json", "sarif"}:
+                raise SystemExit(f"eudr mode only supports format 'html', 'md', 'json', or 'sarif', got {fmt!r}")
             argv += ["check", *paths, "--profile", "eudr"]
             if aoi:
                 argv += ["--aoi", aoi]
@@ -140,7 +142,9 @@ runs:
         elif mode == "check":
             if not paths:
                 raise SystemExit("check mode requires at least one path in 'paths'")
-            use_fmt = "html" if fmt == "text" else fmt
+            use_fmt = fmt or "html"
+            if use_fmt not in {"html", "md", "json", "sarif"}:
+                raise SystemExit(f"check mode only supports format 'html', 'md', 'json', or 'sarif', got {fmt!r}")
             argv += ["check", *paths]
             if profile:
                 argv += ["--profile", profile]
@@ -152,7 +156,9 @@ runs:
             if report_out:
                 argv += ["--out", report_out]
         elif mode == "audit":
-            use_fmt = "html" if fmt == "text" else fmt
+            use_fmt = fmt or "html"
+            if use_fmt not in {"html", "md", "json", "sarif"}:
+                raise SystemExit(f"audit mode only supports format 'html', 'md', 'json', or 'sarif', got {fmt!r}")
             argv += ["audit", *(paths or ["."])]
             if aoi:
                 argv += ["--aoi", aoi]
@@ -160,14 +166,19 @@ runs:
             if report_out:
                 argv += ["--out", report_out]
         elif mode == "verify":
+            use_fmt = fmt or "text"
+            if use_fmt not in {"text", "json"}:
+                raise SystemExit(f"verify mode only supports format 'text' or 'json', got {fmt!r}")
             argv += ["verify"]
             if paths and paths != ["."]:
                 argv += paths
-            argv += ["--format", "json" if fmt == "json" else "text"]
+            argv += ["--format", use_fmt]
             if report_out:
                 argv += ["--reports", report_out]
         elif mode == "lint":
-            lint_fmt = fmt if fmt in {"json", "sarif"} else "md"
+            lint_fmt = fmt or "md"
+            if lint_fmt not in {"md", "json", "sarif"}:
+                raise SystemExit(f"lint mode only supports format 'md', 'json', or 'sarif', got {fmt!r}")
             argv += ["lint", *(paths or ["."])]
             argv += ["--format", lint_fmt, "--lang", lang]
             if report_out:

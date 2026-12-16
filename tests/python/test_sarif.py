@@ -187,4 +187,4 @@ def test_audit_sarif_expands_embedded_python_lint_findings(tmp_path, monkeypatch
 def test_action_yml_supports_sarif_format():
     action_text = (Path(__file__).resolve().parents[2] / "action.yml").read_text(encoding="utf-8")
     assert '"sarif"' in action_text
-    assert 'lint_fmt = fmt if fmt in {"json", "sarif"} else "md"' in action_text
+    assert 'lint_fmt not in {"md", "json", "sarif"}' in action_text

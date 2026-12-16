@@ -8,7 +8,7 @@ Terraproof inspects real local vector, raster, STAC Item, and Python files **rea
 
 Terraproof is the open verification engine behind [Geova](https://www.geova.net). No model API key and no network access are required for inspection, checks, static linting, or reporting.
 
-**Status:** beta / experimental (`v0.17.1`). See [Evaluation status](docs/EVALUATION_STATUS.md) for all 19 registered measurement phases, including negative and partial results.
+**Status:** beta / experimental (`v0.18.1`). See [Evaluation status](docs/EVALUATION_STATUS.md) for all 19 registered measurement phases, including negative and partial results.
 
 ---
 
@@ -143,7 +143,7 @@ Add Terraproof to a GitHub Actions workflow using the repository's composite act
 
 ```yaml
 - id: terraproof
-  uses: esmailhussien/terraproof@main
+  uses: esmailhussien/terraproof@v0.18.1
   with:
     mode: audit          # or: verify, check, eudr, lint
     paths: .
@@ -162,10 +162,10 @@ Or run locally on staged files with [`pre-commit`](https://pre-commit.com) ([`.p
 ```yaml
 repos:
   - repo: https://github.com/esmailhussien/terraproof
-    rev: v0.18.0
+    rev: v0.18.1
     hooks:
       - id: terraproof-lint      # static AST lint for .py and .ipynb
-      - id: terraproof-eudr      # EUDR geolocation check for .geojson
+      - id: terraproof-eudr      # EUDR geolocation check (matches eudr*.geojson; override `files:` if needed)
       # - id: terraproof-verify  # verify deliverables declared in terraproof.toml
 ```
 
@@ -223,7 +223,7 @@ Terraproof registers measurement bars before collecting data and publishes misse
 
 | Area | Headline result | Notes |
 |---|---|---|
-| **Deterministic checks (real data, Phases 8–17)** | **0 false assurances** across sealed Sentinel-2, Landsat C2 L2, DEM, 3DEP, and Natural Earth sets | 40/40 Sentinel-2 NDVI and 40/40 Landsat C2 L2 NDVI answered with `--stac-item`; bathymetry stays experimental (rejected 5/6 correct maps). |
+| **Deterministic checks (real data, Phases 8–17)** | **0 false assurances on final measured sets** after recorded fixes | Phase 8 `s2-l2a` preset and Phase 10 first run certified wrong outputs before being fixed; 40/40 Sentinel-2 and 40/40 Landsat C2 L2 NDVI answered with `--stac-item`; bathymetry stays experimental (rejected 5/6 correct maps). |
 | **Swapped lat/lon (Phase 18 + v0.17.0)** | **39/40** in Phase 18 (**41/41** on frozen replay after v0.17.0 polygon AOI fix) | 0/40 false alarms; Egypt box miss fixed in v0.17.0. |
 | **Undeclared fill (Phase 19)** | **8/9** conventional fill values named, 0/30 false alarms | Missed its registered 90% bar by 1 file; limits documented. |
 | **Static lint (`TP006`/`TP007`)** | **80%** precision on decided flags, **3/16** consequential errors caught | Narrow by design; silence is not a clean bill. |

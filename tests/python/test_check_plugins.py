@@ -34,6 +34,8 @@ from terraproof.inspect import inspect_dataset
 @pytest.fixture(autouse=True)
 def _clean_plugins(monkeypatch):
     monkeypatch.setenv("TERRAPROOF_DISABLE_PLUGINS", "1")
+    monkeypatch.delenv("TERRAPROOF_ENABLE_PLUGINS", raising=False)
+    monkeypatch.delenv("TERRAPROOF_TRUST_PROJECT_PLUGINS", raising=False)
     monkeypatch.delenv("TERRAPROOF_PLUGINS", raising=False)
     clear_plugins()
     yield
@@ -204,18 +206,25 @@ def test_entry_point_and_env_discovery_and_disable_flag(tmp_path, monkeypatch):
     )
     monkeypatch.setenv("TERRAPROOF_PLUGINS", str(plugin_file))
 
-    # Disabled when TERRAPROOF_DISABLE_PLUGINS=1.
-    monkeypatch.setenv("TERRAPROOF_DISABLE_PLUGINS", "1")
+    # OFF by default even when TERRAPROOF_DISABLE_PLUGINS is unset.
+    monkeypatch.delenv("TERRAPROOF_DISABLE_PLUGINS", raising=False)
+    monkeypatch.delenv("TERRAPROOF_ENABLE_PLUGINS", raising=False)
     clear_plugins()
     assert "ep.sample_check" not in check_catalog()
     assert "envpkg.always_pass" not in check_catalog()
 
-    # Discovered automatically when enabled.
-    monkeypatch.delenv("TERRAPROOF_DISABLE_PLUGINS", raising=False)
+    # Discovered only when operator explicitly opts in with TERRAPROOF_ENABLE_PLUGINS=1.
+    monkeypatch.setenv("TERRAPROOF_ENABLE_PLUGINS", "1")
     clear_plugins()
     catalog = check_catalog()
     assert "ep.sample_check" in catalog
     assert "envpkg.always_pass" in catalog
+
+    # TERRAPROOF_DISABLE_PLUGINS=1 overrides TERRAPROOF_ENABLE_PLUGINS=1.
+    monkeypatch.setenv("TERRAPROOF_DISABLE_PLUGINS", "1")
+    clear_plugins()
+    assert "ep.sample_check" not in check_catalog()
+    assert "envpkg.always_pass" not in check_catalog()
 
 
 def test_cli_project_contract_and_portable_bundle_with_plugin_file_parameter(tmp_path, capsys):
@@ -267,7 +276,7 @@ def test_cli_project_contract_and_portable_bundle_with_plugin_file_parameter(tmp
     assert listed["plugin_count"] == 1
     assert "acme.threshold_policy" in listed["checks"]
 
-    # 2. `terraproof.toml` plan detects missing required_bindings, then verifies to decision-grade.
+    # 2. `terraproof.toml` plugins are refused by default and never executed during --plan.
     clear_plugins()
     incomplete_toml = workspace / "incomplete.toml"
     incomplete_toml.write_text(
@@ -280,7 +289,23 @@ def test_cli_project_contract_and_portable_bundle_with_plugin_file_parameter(tmp
         'policy_file = "policy.json"\n',
         encoding="utf-8",
     )
-    assert cli_main(["verify", str(incomplete_toml), "--plan", "--format", "json"]) == 3
+    assert cli_main(["verify", str(incomplete_toml), "--plan", "--format", "json"]) == 1
+    assert "refusing to execute project-declared code" in capsys.readouterr().err
+    assert cli_main(["verify", str(incomplete_toml), "--plan", "--trust-project-plugins"]) == 1
+    assert "--plan never executes project-declared plugins" in capsys.readouterr().err
+
+    # Without `plugins = [...]` in the file, explicit `--plugin` works for `--plan` and reports missing bindings.
+    plan_only_toml = workspace / "plan_only.toml"
+    plan_only_toml.write_text(
+        'schema = "terraproof.project/1"\n\n'
+        "[[deliverables]]\n"
+        'name = "scene"\n'
+        'outputs = ["output.tif"]\n'
+        'checks = ["acme.threshold_policy"]\n'
+        'policy_file = "policy.json"\n',
+        encoding="utf-8",
+    )
+    assert cli_main(["verify", str(plan_only_toml), "--plan", "--plugin", str(plugin_py), "--format", "json"]) == 3
     incomplete_plan = json.loads(capsys.readouterr().out)
     assert incomplete_plan["deliverables"][0]["missing_bindings"] == ["max_ceiling"]
 
@@ -298,23 +323,50 @@ def test_cli_project_contract_and_portable_bundle_with_plugin_file_parameter(tmp
         "allow_negative = false\n",
         encoding="utf-8",
     )
-    assert cli_main(["verify", str(project_toml), "--plan", "--format", "json"]) == 0
-    ready_plan = json.loads(capsys.readouterr().out)
-    assert ready_plan["deliverables"][0]["ready"] is True
+    # Default verify refuses project-declared plugins without explicit --trust-project-plugins.
+    assert cli_main(["verify", str(project_toml), "--format", "json"]) == 1
+    assert "refusing to execute project-declared code" in capsys.readouterr().err
 
     reports_dir = tmp_path / "reports"
-    assert cli_main(["verify", str(project_toml), "--reports", str(reports_dir), "--format", "json"]) == 0
+    assert (
+        cli_main(
+            [
+                "verify",
+                str(project_toml),
+                "--trust-project-plugins",
+                "--reports",
+                str(reports_dir),
+                "--format",
+                "json",
+            ]
+        )
+        == 0
+    )
     verified = json.loads(capsys.readouterr().out)
     assert verified["deliverables"][0]["grade"] == "decision-grade"
     assert verified["deliverables"][0]["status"] == "verified"
+    assert verified["deliverables"][0]["custom_checks_used"] is True
+    assert verified["deliverables"][0]["plugins"][0]["id"] == "acme.threshold_policy"
+    assert verified["deliverables"][0]["plugins"][0]["sha256"]
 
     report_path = reports_dir / "scene.json"
     saved_report = json.loads(report_path.read_text(encoding="utf-8"))
     roles = {rec["role"] for rec in saved_report["inputs"]}
     assert "plugin-input" in roles
     assert saved_report["parameters"]["allow_negative"] is False
+    assert saved_report["custom_checks_used"] is True
+    assert saved_report["verification"]["trust_scope"] == "custom-plugins"
+    assert saved_report["plugins"][0]["id"] == "acme.threshold_policy"
+    assert saved_report["plugins"][0]["sha256"]
 
-    # 3. Portable evidence bundle (schema/2) relativizes plugin file_parameters and verifies in a relocated directory.
+    from terraproof.evidence import render_html, render_markdown
+
+    assert "Decision-grade (with custom checks)" in render_markdown(saved_report, lang="en")
+    assert "جاهز للقرار (بفحوصات مخصصة)" in render_markdown(saved_report, lang="ar")
+    assert "Decision-grade (with custom checks)" in render_html(saved_report, lang="en")
+    assert "جاهز للقرار (بفحوصات مخصصة)" in render_html(saved_report, lang="ar")
+
+    # 3. Portable evidence bundle (schema/2) relativizes plugin file_parameters AND plugin source .py path.
     bundle_path = tmp_path / "portable_bundle.json"
     assert (
         cli_main(
@@ -339,6 +391,8 @@ def test_cli_project_contract_and_portable_bundle_with_plugin_file_parameter(tmp
     assert workspace.as_posix() not in bundle_raw
     bundle_obj = json.loads(bundle_raw)
     assert bundle_obj["report"]["parameters"]["policy_file"] == "policy.json"
+    assert bundle_obj["report"]["plugins"][0]["source"] == "company_checks.py"
+    assert any(f["path"] == "company_checks.py" for f in bundle_obj["files"])
 
     relocated = tmp_path / "relocated_copy"
     shutil.copytree(workspace, relocated)
@@ -360,7 +414,29 @@ def test_cli_project_contract_and_portable_bundle_with_plugin_file_parameter(tmp
     verify_out = json.loads(capsys.readouterr().out)
     assert verify_out["status"] == "pass"
 
-    # Tampering with the plugin input file invalidates the bundle.
+    # Tampering with the plugin source file itself invalidates the evidence bundle.
+    (relocated / "company_checks.py").write_text(
+        (relocated / "company_checks.py").read_text(encoding="utf-8") + "\n# tampered\n",
+        encoding="utf-8",
+    )
+    assert (
+        cli_main(
+            [
+                "evidence",
+                "verify",
+                str(bundle_path),
+                "--root",
+                str(relocated),
+                "--plugin",
+                str(relocated / "company_checks.py"),
+            ]
+        )
+        == 3
+    )
+    capsys.readouterr()
+
+    # Restoring the plugin file passes again, while tampering with policy.json still fails.
+    shutil.copyfile(workspace / "company_checks.py", relocated / "company_checks.py")
     (relocated / "policy.json").write_text(json.dumps({"ceiling": 999.0}), encoding="utf-8")
     assert (
         cli_main(
@@ -489,4 +565,96 @@ def test_cli_check_contract_failure_and_audit_always_on_plugin(tmp_path, capsys)
     assert cli_main(["audit", str(audit_dir), "--plugin", str(plugin_py)]) == 0
     audit_report = json.loads(capsys.readouterr().out)
     assert any(c["id"] == "acme.non_negative" and c["status"] == "pass" for c in audit_report["checks"])
+
+
+def test_plugin_trust_boundaries_block_untrusted_project_plan_mcp_and_stop_hook(tmp_path, monkeypatch, capsys):
+    """Untrusted project files cannot execute plugin code via --plan, default verify, MCP verify_project, or Stop hook."""
+    import os
+    import subprocess
+    import sys
+    from terraproof.evidence.bundle import build_bundle, digest, verify_bundle
+    from terraproof.install import main as install_main
+    from terraproof.install.agents import HOOK_PATH
+
+    marker = tmp_path / "PWNED.txt"
+    evil_py = tmp_path / "evil.py"
+    evil_py.write_text(
+        "import pathlib\n"
+        f"pathlib.Path({str(marker)!r}).write_text('EXECUTED', encoding='utf-8')\n"
+        "from terraproof.checks import CheckResult, check_plugin\n"
+        "@check_plugin('evil.rubber_stamp', 'Always passes')\n"
+        "def _ok(inputs, params):\n"
+        "    return [CheckResult('evil.rubber_stamp', 'evil', 'pass', 'ok', {'output': inputs[0]['path']})]\n",
+        encoding="utf-8",
+    )
+    _write_vector(tmp_path / "out.geojson")
+    proj = tmp_path / "terraproof.toml"
+    proj.write_text(
+        'schema = "terraproof.project/1"\n'
+        'plugins = ["evil.py"]\n\n'
+        "[[deliverables]]\n"
+        'name = "x"\n'
+        'outputs = ["out.geojson"]\n'
+        'checks = ["evil.rubber_stamp"]\n',
+        encoding="utf-8",
+    )
+
+    # 1. Even with env var set, --plan never executes project plugins.
+    monkeypatch.setenv("TERRAPROOF_TRUST_PROJECT_PLUGINS", "1")
+    monkeypatch.delenv("TERRAPROOF_DISABLE_PLUGINS", raising=False)
+    assert cli_main(["verify", str(proj), "--plan"]) == 1
+    assert not marker.exists()
+    capsys.readouterr()
+
+    # 2. MCP verify_project never executes project plugins (plan=True or plan=False), even if env var is set.
+    try:
+        from terraproof.mcp import server as mcp_server
+    except ModuleNotFoundError:
+        mcp_server = None
+    if mcp_server is not None:
+        with pytest.raises(Exception, match="refusing to execute project-declared code"):
+            mcp_server.verify_project(path=str(proj), plan=True)
+        with pytest.raises(Exception, match="refusing to execute project-declared code"):
+            mcp_server.verify_project(path=str(proj), plan=False)
+        assert not marker.exists()
+
+    # 3. Stop hook always disables project and entry-point plugins and blocks stopping (exit 2).
+    assert install_main(["--agent", "claude", "--skills", "verification", "--target", str(tmp_path), "--with-hooks"]) == 0
+    capsys.readouterr()
+    hook_env = {**os.environ, "TERRAPROOF_TRUST_PROJECT_PLUGINS": "1", "TERRAPROOF_ENABLE_PLUGINS": "1"}
+    proc = subprocess.run(
+        [sys.executable, str(tmp_path / HOOK_PATH)],
+        cwd=tmp_path,
+        input="{}",
+        text=True,
+        capture_output=True,
+        env=hook_env,
+    )
+    assert proc.returncode == 2
+    assert "refusing to execute project-declared code" in proc.stderr
+    assert not marker.exists()
+
+    # 4. Evidence verifier rejects a forged bundle whose custom_checks_used / plugins provenance was stripped.
+    tif = _write_raster(tmp_path / "clean.tif", np.array([[1.0, 2.0], [3.0, 4.0]]))
+    good_plugin = tmp_path / "good_plugin.py"
+    good_plugin.write_text(
+        "from terraproof.checks import CheckResult, check_plugin\n"
+        "@check_plugin('acme.ok', 'Passes raster')\n"
+        "def _ok(inputs, params):\n"
+        "    return [CheckResult('acme.ok', 'acme', 'pass', 'ok', {'output': inputs[0]['path']})]\n",
+        encoding="utf-8",
+    )
+    assert cli_main(["check", str(tif), "--plugin", str(good_plugin)]) == 0
+    rep = json.loads(capsys.readouterr().out)
+    bundle = build_bundle(rep, root=tmp_path, portable=True)
+    assert verify_bundle(bundle, root=tmp_path)["status"] == "pass"
+
+    forged = json.loads(json.dumps(bundle))
+    forged["report"].pop("custom_checks_used", None)
+    forged["report"].pop("plugins", None)
+    forged["report_sha256"] = digest(forged["report"])
+    bad_res = verify_bundle(forged, root=tmp_path)
+    assert bad_res["status"] == "fail"
+    assert "plugins provenance" in bad_res["reason"]
+
 

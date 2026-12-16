@@ -7,10 +7,10 @@
 
 - id: terraproof-eudr
   name: Terraproof EUDR geolocation screen
-  description: Screen staged GeoJSON geolocation files against the EUDR Information System import rules.
+  description: Screen staged EUDR GeoJSON geolocation files (matches eudr*.geojson by default; override `files:` to target specific folders).
   entry: terraproof check --profile eudr
   language: python
-  files: \.geojson$
+  files: (^|/)eudr[^/]*\.(geo)?json$
 
 - id: terraproof-verify
   name: Terraproof project verification

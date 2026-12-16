@@ -30,6 +30,9 @@ LABELS = {
         "inputs": "Inputs",
         "parameters": "Parameters",
         "versions": "Tool versions",
+        "plugins": "Custom check plugins",
+        "cols_plugins": ("Check", "Source", "Version", "SHA-256"),
+        "custom_grade_suffix": " (with custom checks)",
         "limitation": "Limitation",
         "limitation_text": LIMITATION_EN,
         "no_checks": "No checks ran.",
@@ -100,6 +103,9 @@ LABELS = {
         "inputs": "المدخلات",
         "parameters": "المعاملات",
         "versions": "إصدارات الأدوات",
+        "plugins": "إضافات الفحوصات المخصصة",
+        "cols_plugins": ("الفحص", "المصدر", "الإصدار", "SHA-256"),
+        "custom_grade_suffix": " (بفحوصات مخصصة)",
         "limitation": "القيود",
         "limitation_text": LIMITATION_AR,
         "no_checks": "لم يُنفَّذ أي فحص.",
@@ -220,11 +226,27 @@ def build_report(
         report["verification"] = coverage(report, normalized)
         report["diagnostics"] = diagnostics(report)
         report["grade"] = report["verification"]["grade"]
+    from terraproof.checks.registry import is_builtin_check, plugin_provenance
+    custom_ids = {r.id for r in ordered if not is_builtin_check(r.id)}
+    if "verification" in report:
+        custom_ids.update(report["verification"].get("custom_checks") or ())
+    if custom_ids:
+        report["custom_checks_used"] = True
+        report["plugins"] = plugin_provenance(custom_ids)
     report["coverage"] = coverage_summary(report)
     step = next_step(report)
     if step:
         report["next_step"] = step
     return report
+
+
+def grade_display(report: dict, lang: str = "en") -> str:
+    """Human-readable grade label, explicitly qualified whenever custom plugin checks participated."""
+    labels = LABELS[lang]
+    base = labels["grades"][report["grade"]]
+    if report.get("custom_checks_used"):
+        return base + labels["custom_grade_suffix"]
+    return base
 
 
 def next_step(report: dict) -> dict | None:
@@ -587,7 +609,7 @@ def render_markdown(report: dict, lang: str = "en") -> str:
     lines = [
         f"# {labels['title']}",
         "",
-        f"**{labels['grade']}:** {labels['grades'][report['grade']]}",
+        f"**{labels['grade']}:** {grade_display(report, lang)}",
         "",
         f"## {labels['checks']}",
         "",
@@ -596,9 +618,12 @@ def render_markdown(report: dict, lang: str = "en") -> str:
     if "verification" in report:
         verification = report["verification"]
         title = "Verification contract" if lang == "en" else "عقد التحقق"
+        v_grade = labels["grades"][verification["grade"]] + (
+            labels["custom_grade_suffix"] if report.get("custom_checks_used") else ""
+        )
         lines[4:4] = [f"## {title}", "", f"**{verification['status']}** — "
                        f"{verification['passed']}/{verification['required']}; "
-                       f"{labels['grades'][verification['grade']]}", "",
+                       f"{v_grade}", "",
                        ("| Path | Required check | Status |" if lang == 'en' else
                         "| المسار | الفحص المطلوب | الحالة |"), "|---|---|---|"] + [
             f"| {_cell(r['path'])} | {_cell(r['check'])} | {_cell(r['status'])} |"
@@ -684,6 +709,23 @@ def render_markdown(report: dict, lang: str = "en") -> str:
     for key, value in report["parameters"].items():
         lines.append(f"- {_code(key)}: {_param_value(value, labels)}")
     lines.append("")
+
+    if report.get("plugins"):
+        lines += [f"## {labels['plugins']}", "", "| " + " | ".join(labels["cols_plugins"]) + " |", "|---|---|---|---|"]
+        for entry in report["plugins"]:
+            ver = entry.get("version") or entry.get("package") or labels["none"]
+            sha = _code(entry["sha256"]) if entry.get("sha256") else labels["none"]
+            lines.append(
+                "| "
+                + " | ".join([
+                    _cell(_code(entry["id"])),
+                    _cell(_code(entry["source"])),
+                    _cell(ver),
+                    _cell(sha),
+                ])
+                + " |"
+            )
+        lines.append("")
 
     lines += [f"## {labels['versions']}", ""]
     for key, value in report["tool_versions"].items():

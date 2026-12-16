@@ -231,7 +231,9 @@ def main() -> int:
     command = INTERPRETER if Path(INTERPRETER[0]).is_file() else [sys.executable]
     completed = subprocess.run([*command, "-m", "terraproof", "verify", str(project)], cwd=ROOT,
                                capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
-                               env={{**os.environ, "PYTHONIOENCODING": "utf-8"}})
+                               env={{**os.environ, "PYTHONIOENCODING": "utf-8",
+                                     "TERRAPROOF_DISABLE_PLUGINS": "1",
+                                     "TERRAPROOF_TRUST_PROJECT_PLUGINS": "0"}})
     summary = (completed.stdout + completed.stderr).strip()
     if completed.returncode == 0:
         return 0

@@ -315,6 +315,9 @@ def build_parser() -> argparse.ArgumentParser:
     verify_parser.add_argument("--reports", metavar="DIR", help="also write each deliverable's full JSON report to DIR")
     verify_parser.add_argument("--plugin", action="append", default=[], metavar="MODULE",
                                help="load a custom check plugin module or .py file; repeatable")
+    verify_parser.add_argument("--trust-project-plugins", action="store_true",
+                               help="explicitly execute `plugins = [...]` declared inside the project file "
+                                    "(disabled by default and never allowed with --plan)")
 
     audit_parser = subparsers.add_parser(
         "audit",
@@ -813,8 +816,16 @@ def _cmd_check(args: argparse.Namespace) -> int:
 def _cmd_verify(args: argparse.Namespace) -> int:
     from terraproof import project
 
+    if args.plan and args.trust_project_plugins:
+        raise InputError("--plan never executes project-declared plugins; pass explicit --plugin or omit --plan")
     summary = (project.plan(args.project, args.only, plugins=args.plugin) if args.plan
-               else project.verify(args.project, args.only, args.reports, plugins=args.plugin))
+               else project.verify(
+                   args.project,
+                   args.only,
+                   args.reports,
+                   plugins=args.plugin,
+                   trust_project_plugins=True if args.trust_project_plugins else None,
+               ))
     sys.stdout.write(json.dumps(jsonable(summary), sort_keys=True, indent=2, ensure_ascii=False) + "\n"
                      if args.format == "json" else project.render(summary))
     return summary["exit_code"]

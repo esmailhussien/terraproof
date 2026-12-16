@@ -325,7 +325,8 @@ def test_github_action_runner_supports_eudr_audit_lint_and_fail_on(tmp_path):
     env["INPUT_FAIL_ON"] = "warn"
     assert subprocess.run([sys.executable, "-c", runner], cwd=tmp_path, env=env).returncode == 2
 
-    # verify mode with default format='html' and empty report-out runs cleanly on a terraproof.json project file.
+    # verify mode with empty default format runs cleanly on a terraproof.json project file,
+    # and rejects unsupported formats such as sarif/html explicitly instead of silently converting them.
     proj_file = tmp_path / "terraproof.json"
     proj_file.write_text(
         json.dumps(
@@ -337,19 +338,27 @@ def test_github_action_runner_supports_eudr_audit_lint_and_fail_on(tmp_path):
         encoding="utf-8",
     )
     verify_env = dict(os.environ, PYTHONPATH=str(REPO_ROOT / "src"))
-    verify_env.update({"INPUT_MODE": "verify", "INPUT_PATHS": ".", "INPUT_FORMAT": "html", "INPUT_REPORT_OUT": "", "INPUT_FAIL_ON": "warn"})
+    verify_env.update({"INPUT_MODE": "verify", "INPUT_PATHS": ".", "INPUT_FORMAT": "", "INPUT_REPORT_OUT": "", "INPUT_FAIL_ON": "warn"})
     res_v = subprocess.run([sys.executable, "-c", runner], cwd=tmp_path, env=verify_env, capture_output=True, text=True)
     assert res_v.returncode == 0, res_v.stderr
 
-    # lint mode writes report-out when supplied.
+    verify_bad_env = dict(verify_env, INPUT_FORMAT="sarif")
+    res_v_bad = subprocess.run([sys.executable, "-c", runner], cwd=tmp_path, env=verify_bad_env, capture_output=True, text=True)
+    assert res_v_bad.returncode != 0 and "verify mode only supports format" in res_v_bad.stderr
+
+    # lint mode uses md by default, supports sarif, and rejects html explicitly.
     script = tmp_path / "clean_script.py"
     script.write_text("x = 1 + 1\n", encoding="utf-8")
     lint_md = tmp_path / "lint.md"
     lint_env = dict(os.environ, PYTHONPATH=str(REPO_ROOT / "src"))
-    lint_env.update({"INPUT_MODE": "lint", "INPUT_PATHS": str(script), "INPUT_FORMAT": "html", "INPUT_LANG": "en", "INPUT_REPORT_OUT": str(lint_md), "INPUT_FAIL_ON": "warn"})
+    lint_env.update({"INPUT_MODE": "lint", "INPUT_PATHS": str(script), "INPUT_FORMAT": "", "INPUT_LANG": "en", "INPUT_REPORT_OUT": str(lint_md), "INPUT_FAIL_ON": "warn"})
     res_l = subprocess.run([sys.executable, "-c", runner], cwd=tmp_path, env=lint_env, capture_output=True, text=True)
     assert res_l.returncode == 0, res_l.stderr
     assert lint_md.is_file()
+
+    lint_bad_env = dict(lint_env, INPUT_FORMAT="html")
+    res_l_bad = subprocess.run([sys.executable, "-c", runner], cwd=tmp_path, env=lint_bad_env, capture_output=True, text=True)
+    assert res_l_bad.returncode != 0 and "lint mode only supports format" in res_l_bad.stderr
 
 
 def test_pre_commit_hooks_manifest_defines_expected_hooks():
@@ -359,3 +368,5 @@ def test_pre_commit_hooks_manifest_defines_expected_hooks():
     assert "entry: terraproof lint" in text
     assert "entry: terraproof check --profile eudr" in text
     assert "entry: terraproof verify" in text
+    assert r"files: \.geojson$" not in text
+    assert "eudr" in text.split("- id: terraproof-eudr", 1)[1].split("- id:", 1)[0]

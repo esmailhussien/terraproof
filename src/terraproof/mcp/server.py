@@ -655,7 +655,11 @@ def verify_project(path: str | None = None, plan: bool = False, only: list[str] 
     from terraproof import project
 
     try:
-        return jsonable(project.plan(path, only) if plan else project.verify(path, only))
+        return jsonable(
+            project.plan(path, only)
+            if plan
+            else project.verify(path, only, trust_project_plugins=False)
+        )
     except (OSError, ValueError, TypeError) as exc:
         raise ToolError(f"cannot verify the project: {exc}") from exc
 

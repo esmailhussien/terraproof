@@ -7,7 +7,7 @@ import json
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
 from terraproof._common import InputError, sha256_and_size
-from terraproof.checks.registry import all_file_parameters, load_plugin_module
+from terraproof.checks.registry import all_file_parameters, is_builtin_check, load_plugin_module
 from terraproof.evidence.contract import (
     LIST_FILE_PARAMETERS,
     canonical,
@@ -147,6 +147,15 @@ def _relativize_report(report: dict, base: Path, root: Path) -> dict:
             if variant and variant != rel and (Path(variant).is_absolute() or '\\' in variant):
                 replacements[variant] = rel
         record['path'] = rel
+    for plugin in out.get('plugins', []):
+        raw_src = plugin.get('source')
+        if plugin.get('sha256') and isinstance(raw_src, str) and raw_src:
+            rel_src = _relativize_path_value(raw_src, base, root_resolved)
+            resolved_src = Path(path_key(raw_src, base))
+            for variant in (raw_src, str(resolved_src), resolved_src.as_posix(), str(resolved_src.resolve()), resolved_src.resolve().as_posix()):
+                if variant and variant != rel_src and (Path(variant).is_absolute() or '\\' in variant):
+                    replacements[variant] = rel_src
+            plugin['source'] = rel_src
     for root_variant in (str(root_resolved) + '\\', str(root_resolved) + '/', root_resolved.as_posix() + '/'):
         replacements[root_variant] = ''
     ordered_replacements = sorted(replacements.items(), key=lambda kv: len(kv[0]), reverse=True)
@@ -295,6 +304,23 @@ def file_records(report, root, *, portable: bool = False):
                 key = str(item)
             sha, size = sha256_and_size(item)
             paths[key] = {'path': key, 'sha256': sha, 'bytes': size}
+    for plugin in report.get('plugins') or []:
+        if not plugin.get('sha256') or not isinstance(plugin.get('source'), str):
+            continue
+        if portable:
+            p_path = _safe_relative_path(plugin['source'], root_path)
+            _ensure_no_links_under(p_path, root_path)
+            p_key = _relative_posix(p_path, root_path)
+        else:
+            p_orig = Path(plugin['source'])
+            if _is_link(p_orig):
+                raise InputError('linked plugin files are not supported')
+            p_path = Path(path_key(plugin['source'], root_path))
+            p_key = str(p_path)
+        p_sha, p_size = sha256_and_size(p_path)
+        if p_sha != plugin['sha256'] or (plugin.get('bytes') is not None and p_size != plugin['bytes']):
+            raise InputError('reported plugin file changed before bundling: ' + str(p_path))
+        paths[p_key] = {'path': p_key, 'sha256': p_sha, 'bytes': p_size}
     if not paths:
         raise InputError('an evidence bundle needs at least one recorded file')
     return sorted(paths.values(), key=lambda r: r['path'])
@@ -358,6 +384,17 @@ def _verify_report(report, root, *, portable: bool = False):
             raise InputError('report coverage disagrees with its checks and contract')
     if expected != report['grade']:
         raise InputError('report grade disagrees with its checks')
+    custom_ids = {check.id for check in checks if not is_builtin_check(check.id)}
+    if 'verification' in report:
+        for group in (report['verification'].get('contract') or {}).get('requirements') or []:
+            custom_ids.update(cid for cid in group.get('checks') or [] if not is_builtin_check(cid))
+    if custom_ids:
+        recorded_plugins = report.get('plugins')
+        if report.get('custom_checks_used') is not True or not isinstance(recorded_plugins, list):
+            raise InputError('report with custom plugin checks must record custom_checks_used and plugins provenance')
+        recorded_ids = {entry.get('id') for entry in recorded_plugins if isinstance(entry, dict)}
+        if not custom_ids <= recorded_ids:
+            raise InputError('report plugins provenance is missing one or more custom check ids')
 
 
 def build_bundle(report, root=None, *, portable: bool = False):
