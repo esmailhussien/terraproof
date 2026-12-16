@@ -27,7 +27,7 @@ inputs:
     required: false
     default: ""
   format:
-    description: "Report format: html, md, json, or text (verify uses text/json; lint uses md/json)."
+    description: "Report format: html, md, json, sarif, or text (verify uses text/json; lint uses md/json/sarif)."
     required: false
     default: "html"
   lang:
@@ -121,8 +121,8 @@ runs:
             raise SystemExit(f"Unsupported terraproof action mode: {mode!r}")
         if fail_on not in {"fail", "warn"}:
             raise SystemExit(f"Unsupported fail-on value: {fail_on!r}; use 'fail' or 'warn'")
-        if fmt not in {"html", "md", "json", "text"}:
-            raise SystemExit(f"Unsupported format: {fmt!r}; use 'html', 'md', 'json', or 'text'")
+        if fmt not in {"html", "md", "json", "sarif", "text"}:
+            raise SystemExit(f"Unsupported format: {fmt!r}; use 'html', 'md', 'json', 'sarif', or 'text'")
         if lang not in {"en", "ar"}:
             raise SystemExit(f"Unsupported lang: {lang!r}; use 'en' or 'ar'")
 
@@ -167,8 +167,9 @@ runs:
             if report_out:
                 argv += ["--reports", report_out]
         elif mode == "lint":
+            lint_fmt = fmt if fmt in {"json", "sarif"} else "md"
             argv += ["lint", *(paths or ["."])]
-            argv += ["--format", "json" if fmt == "json" else "md", "--lang", lang]
+            argv += ["--format", lint_fmt, "--lang", lang]
             if report_out:
                 argv += ["--out", report_out]
         argv += extra

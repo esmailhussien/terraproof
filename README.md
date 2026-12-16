@@ -142,11 +142,19 @@ See [raster contracts](docs/RASTER_CONTRACTS.md), [processing full scan](docs/PR
 Add Terraproof to a GitHub Actions workflow using the repository's composite action ([`action.yml`](action.yml)):
 
 ```yaml
-- uses: esmailhussien/terraproof@main
+- id: terraproof
+  uses: esmailhussien/terraproof@main
   with:
     mode: audit          # or: verify, check, eudr, lint
     paths: .
+    format: sarif        # html, md, json, sarif, or text
+    report-out: terraproof.sarif
     fail-on: fail        # 'fail' allows exit 0/2; 'warn' requires exit 0
+
+- if: always() && steps.terraproof.outputs.report-path != ''
+  uses: github/codeql-action/upload-sarif@v3
+  with:
+    sarif_file: ${{ steps.terraproof.outputs.report-path }}
 ```
 
 Or run locally on staged files with [`pre-commit`](https://pre-commit.com) ([`.pre-commit-hooks.yaml`](.pre-commit-hooks.yaml)):
