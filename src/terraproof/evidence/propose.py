@@ -17,6 +17,7 @@ from pathlib import Path
 import rasterio
 
 from terraproof._common import InputError
+from terraproof.checks.registry import all_file_parameters, all_parameters, plugin_parameters
 from terraproof.checks.vertical_units import unit_name
 from terraproof.evidence.contract import (FILE_PARAMETERS, LIST_FILE_PARAMETERS, PARAMETERS, SUMMARY_FIELDS,
                                           _missing_bindings,
@@ -44,6 +45,8 @@ _CALLER_ONLY = {"processing_full_scan": "a verification choice: pass it for a fu
 def flag(parameter: str) -> str:
     if parameter.startswith("source_band:"):
         return "--band " + parameter.split(":", 1)[1] + "=PATH"
+    if parameter not in PARAMETERS and parameter in plugin_parameters():
+        return f"--param {parameter}=VALUE"
     return FLAGS.get(parameter, "--" + parameter.replace("_", "-"))
 
 
@@ -142,7 +145,7 @@ def _dem_unit(value):
 
 def _absolute(given: dict) -> dict:
     """Local paths made absolute, so a saved contract resolves from any folder."""
-    for key in FILE_PARAMETERS:
+    for key in all_file_parameters():
         if isinstance(given.get(key), str):
             given[key] = str(Path(given[key]).resolve())
     for key in LIST_FILE_PARAMETERS:
@@ -153,11 +156,30 @@ def _absolute(given: dict) -> dict:
     return given
 
 
+def _encode_plugin_param(key: str, value) -> str:
+    if key in all_file_parameters() and isinstance(value, str):
+        return value
+    if isinstance(value, str):
+        try:
+            parsed = json.loads(value)
+        except ValueError:
+            return value
+        if not isinstance(parsed, str):
+            return json.dumps(value, ensure_ascii=False)
+        return value
+    return json.dumps(value, separators=(",", ":"), ensure_ascii=False)
+
+
 def command_flags(arguments: dict) -> list[str]:
     """Command-line flags for run_checks-style arguments (`paths` and `profiles` excluded)."""
     argv = []
     for key, value in sorted(arguments.items()):
-        if key in ("paths", "profiles") or value is None or value is False:
+        if key in ("paths", "profiles") or value is None:
+            continue
+        if key not in PARAMETERS and key not in ("bands", "band_numbers"):
+            argv += ["--param", f"{key}={_encode_plugin_param(key, value)}"]
+            continue
+        if value is False:
             continue
         if key == "bands":
             argv += [part for role, path in sorted(value.items()) for part in ("--band", f"{role}={path}")]
@@ -266,7 +288,8 @@ def undeclared_decodes(values: dict, stac: dict, checks) -> list[dict]:
     check applies: `rs.scale_applied_once` covers only its `reference_input`. Advisory: an output need not carry
     its source's decoded values, but when it does, an undeclared decode is never checked."""
     covered = values.get("reference_input") if "rs.scale_applied_once" in set(checks) else None
-    sources = [v for k, v in values.items() if k in FILE_PARAMETERS and k not in _OWN_DECODE and isinstance(v, str)]
+    file_params = all_file_parameters()
+    sources = [v for k, v in values.items() if k in file_params and k not in _OWN_DECODE and isinstance(v, str)]
     sources += [p for k in LIST_FILE_PARAMETERS for p in values.get(k) or [] if isinstance(p, str)]
     found = []
     for source in dict.fromkeys(sources):
@@ -297,8 +320,9 @@ def propose_contract(paths: list[str], names: list[str], arguments: dict, stac: 
     for value in stac or []:
         path, item, asset = parse_stac_binding(value)
         stac_map[Path(path).resolve()] = (item, asset)
-    if set(arguments) - PARAMETERS:
-        raise InputError("unknown verification parameter: " + ", ".join(sorted(set(arguments) - PARAMETERS)))
+    valid_parameters = all_parameters()
+    if set(arguments) - valid_parameters:
+        raise InputError("unknown verification parameter: " + ", ".join(sorted(set(arguments) - valid_parameters)))
     given = _absolute(supplied_arguments(arguments))
     bindings = [{"parameter": key, "value": given[key], "from": "caller"} for key in sorted(given)]
     conflicts, unusable, not_stated = [], [], []

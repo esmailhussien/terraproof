@@ -236,7 +236,7 @@ Full phase-by-phase details, blind spots, and scientific workflow status: [Evalu
 | `router/` | TypeScript router and CLI (the npm package) |
 | `evals/` | Eval task specs, held-out suites, and routing sets |
 | `tests/` | Python, router, package, and release-validation tests |
-| `docs/` | [EUDR guide](docs/EUDR_SCREENING.md), [Evaluation status](docs/EVALUATION_STATUS.md), [Release checklist](docs/RELEASE_CHECKLIST.md), and [design plans](docs/plans/) |
+| `docs/` | [EUDR guide](docs/EUDR_SCREENING.md), [Custom checks & plugins](docs/CUSTOM_CHECKS_AND_PLUGINS.md), [Evaluation status](docs/EVALUATION_STATUS.md), [Release checklist](docs/RELEASE_CHECKLIST.md), and [design plans](docs/plans/) |
 | `instructions/` | Universal engineering rules shipped with the skills |
 | `sources/`, `third_party/` | Upstream attribution and licenses |
 

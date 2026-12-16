@@ -16,8 +16,34 @@ from terraproof.checks import categorical_codes as code_checks, sar_filter as sa
 from terraproof.checks import stack_window as window_checks
 from terraproof.checks import summary_value as summary_checks
 from terraproof.checks.base import FAIL, WARN, STATUSES, CheckResult, result
+from terraproof.checks.registry import (
+    CheckSpec,
+    check_catalog,
+    check_plugin,
+    clear_plugins,
+    discover_entry_point_plugins,
+    load_plugin_module,
+    register_check,
+    registered_plugins,
+    run_plugin_checks,
+    unregister_check,
+)
 
-__all__ = ["STATUSES", "CheckResult", "result", "run_checks"]
+__all__ = [
+    "STATUSES",
+    "CheckResult",
+    "CheckSpec",
+    "check_catalog",
+    "check_plugin",
+    "clear_plugins",
+    "discover_entry_point_plugins",
+    "load_plugin_module",
+    "register_check",
+    "registered_plugins",
+    "result",
+    "run_checks",
+    "unregister_check",
+]
 
 
 def run_checks(
@@ -103,6 +129,7 @@ def run_checks(
     train_split: dict | None = None,
     test_split: dict | None = None,
     leakage_buffer_m: float | None = None,
+    plugin_params: dict | None = None,
 ) -> list[CheckResult]:
     """Run every check that applies to the inspected inputs, in a fixed order.
 
@@ -117,6 +144,16 @@ def run_checks(
     list whose totals add up) for raster.mass_conservation, and `train_split`/`test_split` for
     geoai.spatial_leakage. `metric_basis="geodesic"`
     declares that `operation` is measured on the ellipsoid rather than in the stored CRS."""
+    plugin_context = {k: v for k, v in locals().items() if k not in ("inputs", "plugin_params")}
+    if plugin_params:
+        unknown_plugin = sorted(
+            set(plugin_params)
+            - set(plugin_context)
+            - {p for spec in registered_plugins().values() for p in spec.parameters}
+        )
+        if unknown_plugin:
+            raise InputError("unknown plugin parameter(s): " + ", ".join(unknown_plugin))
+        plugin_context.update(plugin_params)
     if output_form not in (None, "validity-mask"):
         raise ValueError(f"unknown output_form {output_form!r}; the only declared form is validity-mask")
     valid_value = (1.0 if output_valid_value is None else float(output_valid_value)) if output_form else None
@@ -288,4 +325,5 @@ def run_checks(
         results += accuracy.check_estimates(accuracy_samples, class_areas=class_areas)
     if bathymetry is not None:
         results += bathymetry_checks.check_bathymetry(inputs[0], bathymetry)
+    results += run_plugin_checks(inputs, plugin_context)
     return results

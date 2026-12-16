@@ -19,6 +19,13 @@ from terraproof.checks.stack_reduction import REDUCTIONS as STACK_REDUCTIONS
 from terraproof.checks.vertical_units import OPERATIONS as VERTICAL_OPERATIONS
 from terraproof.checks.rs_processing import UNIT_CONVERSIONS
 from terraproof.checks.base import FAIL, result
+from terraproof.checks.registry import (
+    builtin_parameters,
+    check_catalog,
+    load_plugin_module,
+    plugin_file_parameters,
+    plugin_parameters,
+)
 from terraproof.evidence import EXIT_CODES, build_report, input_record, render_html, render_markdown, to_json
 from terraproof.evidence.contract import profile_contract
 from terraproof.evidence.report import report_exit_code
@@ -214,6 +221,14 @@ def build_parser() -> argparse.ArgumentParser:
     bindings.add_argument(
         "--require-provenance", action="store_true", help="Decision-grade requires a verified manifest"
     )
+    bindings.add_argument(
+        "--plugin", action="append", default=[], metavar="MODULE",
+        help="load a custom check plugin module or .py file; repeatable",
+    )
+    bindings.add_argument(
+        "--param", action="append", default=[], metavar="KEY=VALUE",
+        help="pass a custom plugin parameter (JSON scalar/list/object or string); repeatable",
+    )
     check_parser = subparsers.add_parser(
         "check", parents=[bindings],
         help=("run checks and write an evidence report (exit 0 decision-grade or checks-passed, 2 review, "
@@ -288,6 +303,8 @@ def build_parser() -> argparse.ArgumentParser:
                                help="verify only the named deliverable; repeatable")
     verify_parser.add_argument("--format", choices=["text", "json"], default="text", help="summary format")
     verify_parser.add_argument("--reports", metavar="DIR", help="also write each deliverable's full JSON report to DIR")
+    verify_parser.add_argument("--plugin", action="append", default=[], metavar="MODULE",
+                               help="load a custom check plugin module or .py file; repeatable")
 
     audit_parser = subparsers.add_parser(
         "audit",
@@ -308,6 +325,8 @@ def build_parser() -> argparse.ArgumentParser:
     audit_parser.add_argument("--format", choices=["json", "md", "html"], default="json", help="report format")
     audit_parser.add_argument("--lang", choices=["en", "ar"], default="en", help="language of the Markdown or HTML report")
     audit_parser.add_argument("--out", metavar="FILE", help="write the report to FILE instead of stdout")
+    audit_parser.add_argument("--plugin", action="append", default=[], metavar="MODULE",
+                              help="load a custom check plugin module or .py file; repeatable")
 
     lint_parser = subparsers.add_parser(
         "lint", help=("statically scan Python scripts and Jupyter notebooks (.ipynb) for silent geospatial "
@@ -323,6 +342,13 @@ def build_parser() -> argparse.ArgumentParser:
         "demo", help="write a small workspace of deliberate geospatial mistakes, audit it, and save the reports")
     demo_parser.add_argument("--out-dir", default="terraproof-demo", metavar="DIR",
                              help="folder for the demo data and reports (default: terraproof-demo)")
+
+    checks_parser = subparsers.add_parser(
+        "checks", help="list built-in and active plugin verification checks",
+    )
+    checks_parser.add_argument("--plugin", action="append", default=[], metavar="MODULE",
+                               help="load a custom check plugin module or .py file before listing; repeatable")
+    checks_parser.add_argument("--format", choices=["text", "json"], default="text", help="catalog output format")
 
     return parser
 
@@ -403,8 +429,49 @@ def _summary_entries(values: list[str]) -> list[dict]:
     return entries
 
 
+def _load_cli_plugins(args: argparse.Namespace) -> None:
+    for target in getattr(args, "plugin", None) or []:
+        load_plugin_module(target)
+
+
+def _parse_plugin_params(values: list[str]) -> dict:
+    if not values:
+        return {}
+    builtins = builtin_parameters()
+    allowed = plugin_parameters() - set(builtins)
+    file_params = plugin_file_parameters()
+    parsed: dict = {}
+    for raw in values:
+        key, sep, item = raw.partition("=")
+        key = key.strip()
+        if not sep or not key:
+            raise InputError(f"--param expects KEY=VALUE, got {raw!r}")
+        if key in builtins:
+            from terraproof.evidence.propose import flag
+            raise InputError(f"{key!r} is a built-in parameter; pass {flag(key)} instead of --param")
+        if key not in allowed:
+            raise InputError(f"unknown plugin parameter {key!r}")
+        if key in file_params:
+            parsed[key] = item
+        else:
+            try:
+                parsed[key] = json.loads(item)
+            except ValueError:
+                parsed[key] = item
+    return parsed
+
+
+def _plugin_input_kind(path: str) -> str:
+    try:
+        return inspect_dataset(path)["kind"]
+    except Exception:
+        return "plugin-file"
+
+
 def _binding_parameters(args: argparse.Namespace) -> dict:
     """The declared bindings, keyed as verification-contract parameters."""
+    _load_cli_plugins(args)
+    extra_plugin_params = _parse_plugin_params(getattr(args, "param", None) or [])
     band_paths = _role_pairs(args.band, "--band")
     band_numbers = {role: int(value) for role, value in _role_pairs(args.band_number, "--band-number").items()}
     band_assets = _role_pairs(args.band_asset, "--band-asset") or None
@@ -495,6 +562,7 @@ def _binding_parameters(args: argparse.Namespace) -> dict:
         "train_split": args.train_split,
         "test_split": args.test_split,
         "leakage_buffer_m": args.leakage_buffer_m,
+        **extra_plugin_params,
     }
 
 
@@ -502,6 +570,8 @@ def check_report(args: argparse.Namespace, *, additional_checks=()) -> dict:
     """The evidence report for parsed `check` arguments; `args.contract` may be a path or a contract object."""
     if args.profile and args.contract:
         raise SystemExit("terraproof check: give --profile or --contract, not both")
+    _load_cli_plugins(args)
+    plugin_params = _parse_plugin_params(getattr(args, "param", None) or [])
     submissions = eudr_paths(args.paths, args.profile, args.contract)
     inspections = [inspect_submission(path) if path in submissions else inspect_dataset(path) for path in args.paths]
     compare = _inspect_if_exists(args.compare_to)
@@ -568,6 +638,11 @@ def check_report(args: argparse.Namespace, *, additional_checks=()) -> dict:
     _record_input(inputs, args.accuracy_samples, "accuracy-samples", "accuracy-samples")
     _record_input(inputs, args.class_areas, "class-areas", "class-areas")
     _record_input(inputs, args.manifest, "manifest", "manifest")
+    plugin_files = sorted(plugin_file_parameters() & set(plugin_params))
+    for key in plugin_files:
+        value = plugin_params[key]
+        if isinstance(value, str) and value:
+            _record_input(inputs, value, "plugin-input", _plugin_input_kind(value))
 
     accuracy_samples = load_accuracy_samples(args.accuracy_samples) if args.accuracy_samples else None
     class_areas = load_class_areas(args.class_areas) if args.class_areas else None
@@ -661,6 +736,7 @@ def check_report(args: argparse.Namespace, *, additional_checks=()) -> dict:
         train_split=train_split,
         test_split=test_split,
         leakage_buffer_m=args.leakage_buffer_m,
+        plugin_params=plugin_params or None,
     )
 
     checked_paths = list(args.paths) + [e[f] for e in summary_entries for f in ("source", "mask") if e.get(f)]
@@ -670,7 +746,8 @@ def check_report(args: argparse.Namespace, *, additional_checks=()) -> dict:
                  *args.vertical_source, *args.support_source, args.qa_source, args.buffer_source,
                  args.categorical_source, args.sar_filter_source, args.summary_source, args.summary_mask,
                  args.aoi, *(args.mass_source or []), args.train_split, args.test_split,
-                 args.qa_path, args.accuracy_samples, args.class_areas):
+                 args.qa_path, args.accuracy_samples, args.class_areas,
+                 *(plugin_params[k] for k in plugin_files if isinstance(plugin_params.get(k), str))):
         if path:
             checked_paths.append(path)
 
@@ -724,8 +801,8 @@ def _cmd_check(args: argparse.Namespace) -> int:
 def _cmd_verify(args: argparse.Namespace) -> int:
     from terraproof import project
 
-    summary = (project.plan(args.project, args.only) if args.plan
-               else project.verify(args.project, args.only, args.reports))
+    summary = (project.plan(args.project, args.only, plugins=args.plugin) if args.plan
+               else project.verify(args.project, args.only, args.reports, plugins=args.plugin))
     sys.stdout.write(json.dumps(jsonable(summary), sort_keys=True, indent=2, ensure_ascii=False) + "\n"
                      if args.format == "json" else project.render(summary))
     return summary["exit_code"]
@@ -764,10 +841,30 @@ def _cmd_preflight(args: argparse.Namespace) -> int:
 def _cmd_audit(args: argparse.Namespace) -> int:
     from terraproof.audit import audit_paths
 
+    _load_cli_plugins(args)
     report = audit_paths(args.paths, operation=args.operation, aoi=args.aoi, topology=args.topology,
                          leakage_buffer_m=args.leakage_buffer_m, lint=not args.no_lint, max_files=args.max_files)
     _write_report(report, args, report["parameters"]["audit"]["left_out"])
     return report_exit_code(report)
+
+
+def _cmd_checks(args: argparse.Namespace) -> int:
+    _load_cli_plugins(args)
+    catalog = check_catalog()
+    if args.format == "json":
+        payload = {
+            "checks": dict(sorted(catalog.items())),
+            "count": len(catalog),
+            "plugin_count": sum(bool(entry.get("plugin")) for entry in catalog.values()),
+        }
+        sys.stdout.write(json.dumps(payload, sort_keys=True, indent=2, ensure_ascii=False) + "\n")
+        return 0
+    width = max((len(cid) for cid in catalog), default=10)
+    for cid, entry in sorted(catalog.items()):
+        source = "plugin" if entry.get("plugin") else "builtin"
+        applies = ",".join(entry.get("applies_to") or []) or "-"
+        sys.stdout.write(f"{cid:<{width}}  {source:<7}  {applies:<16}  {entry['description']}\n")
+    return 0
 
 
 def _cmd_lint(args: argparse.Namespace) -> int:
@@ -823,6 +920,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "demo":
             from terraproof.demo import main as demo_main
             return demo_main(["--out-dir", args.out_dir])
+        if args.command == "checks":
+            return _cmd_checks(args)
         return _cmd_check(args)
     except Exception as exc:  # CLI boundary: unreadable or unsupported input is a usage-level failure
         print(f"terraproof: error: {exc}", file=sys.stderr)

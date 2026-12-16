@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Unified the verification check and parameter registry (`src/terraproof/checks/registry.py`) so `run_checks`, verification contracts, `terraproof.toml` project files, CLI flags, and MCP `run_checks` derive from one synchronized parameter surface (enforced in CI by `test_parameter_surfaces_stay_synchronized`).
+- Added a custom check plugin API (`CheckSpec`, `@check_plugin`, `register_check`, `terraproof.checks` Python `entry_points`, `TERRAPROOF_PLUGINS`, and `TERRAPROOF_DISABLE_PLUGINS=1`), CLI `--plugin MODULE` / `--param KEY=VALUE` and `terraproof checks` catalog command, top-level `plugins = [...]` support in `terraproof.toml`, MCP `plugin_params`, and portable `evidence-bundle/2` content-binding for plugin `file_parameters`. Documented in [docs/CUSTOM_CHECKS_AND_PLUGINS.md](docs/CUSTOM_CHECKS_AND_PLUGINS.md).
 - Added portable evidence bundles (`terraproof.evidence-bundle/2`, `path_mode: "relative"`) via `terraproof evidence write --portable` / `build_bundle(..., portable=True)` and relocatable verification via `terraproof evidence verify --root DIR` / `verify_bundle(..., root=DIR)`. Portable bundles store POSIX relative paths with zero host root leakage and reject path traversal, absolute paths, and symlinks; existing `evidence-bundle/1` bundles remain supported.
 - Added a cross-platform composite GitHub Action (`action.yml`) supporting `audit`, `verify`, `check`, `eudr`, and `lint` modes with `fail-on` thresholds and safe env-based argument handling, plus `.pre-commit-hooks.yaml` (`terraproof-lint`, `terraproof-eudr`, `terraproof-verify`).
 
