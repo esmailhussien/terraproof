@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from terraproof._common import InputError
+from terraproof.inspect import inspect_vector
 from terraproof.checks import accuracy, crs, eudr, geoai, geometry, raster, rs, rs_processing, sar, scope, stac, terrain
 from terraproof.checks import raster_conservation as conservation_checks
 from terraproof.checks import bathymetry as bathymetry_checks
@@ -127,9 +128,13 @@ def run_checks(
     georeferenced = [d for d in inputs if d["kind"] in ("vector", "raster")]
 
     results: list[CheckResult] = []
+    area_targets = list(georeferenced)
     for dataset in inputs:
         if dataset["kind"] == "eudr":
-            results += eudr.check_geolocation(dataset["path"])
+            screened = eudr.check_geolocation(dataset["path"])
+            results += screened
+            if (check_area_of_use or aoi is not None) and all(item.status != FAIL for item in screened):
+                area_targets.append(inspect_vector(dataset["path"]))
     results += crs.check_defined(georeferenced)
     if len(georeferenced) >= 2:
         results += crs.check_consistent(georeferenced)
@@ -138,7 +143,7 @@ def run_checks(
     elif metric_basis is None and metric_quantity is None:
         results += crs.check_planar_risk(vectors)
     if check_area_of_use or aoi is not None:
-        results += crs.check_area_of_use(georeferenced, aoi=aoi)
+        results += crs.check_area_of_use(area_targets, aoi=aoi)
     else:
         results += [c for c in crs.check_area_of_use(georeferenced, bounds_only=True) if c.status in (FAIL, WARN)]
 

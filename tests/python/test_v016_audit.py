@@ -357,3 +357,73 @@ def test_eudr_tolerates_dropped_trailing_zeros_bom_and_heights(tmp_path, capsys)
         [[31.1, 30.1], [31.2, 30.1], [31.2, 30.2], [31.1, 30.1]]]}, {})])
     _, findings = check(capsys, coarse, "--profile", "eudr")
     assert findings["eudr.geolocation"]["status"] == "warn"
+
+
+def test_eudr_profile_with_aoi_names_swapped_points_and_screens_open_rings(tmp_path, capsys):
+    aoi = _geojson(tmp_path, "aoi.geojson", [({"type": "Polygon", "coordinates": [
+        [[-8.6, 4.3], [-2.5, 4.3], [-2.5, 10.7], [-8.6, 10.7], [-8.6, 4.3]]]}, {})])
+    places = [[-5.123456, 7.123456], [-4.654321, 6.654321], [-6.234567, 8.234567]]
+    plots = [({"type": "Point", "coordinates": place}, {"Area": 1.5, "ProducerCountry": "CI"}) for place in places]
+    correct = _geojson(tmp_path, "plots.geojson", plots)
+    swapped = _geojson(tmp_path, "swapped.geojson", [({"type": "Point", "coordinates": place[::-1]}, props)
+                                                     for (_, props), place in zip(plots, places)])
+
+    code, findings = check(capsys, correct, "--profile", "eudr", "--aoi", aoi)
+    assert code == 0 and findings["eudr.geolocation"]["status"] == "pass"
+    assert findings["crs.area_of_use"]["status"] == "pass"
+
+    code, findings = check(capsys, swapped, "--profile", "eudr", "--aoi", aoi)
+    assert code == 3 and findings["eudr.geolocation"]["status"] == "pass"
+    assert findings["crs.area_of_use"]["evidence"]["swapped_axes_suspected"] is True
+
+    open_ring = _geojson(tmp_path, "open.geojson", [({"type": "Polygon", "coordinates": [
+        [[-5.1, 7.1], [-5.0, 7.1], [-5.0, 7.2]]]}, {})])
+    code, findings = check(capsys, open_ring, "--profile", "eudr", "--aoi", aoi)
+    assert code == 3 and "close exactly" in findings["eudr.geolocation"]["message"]
+
+
+def test_eudr_profile_with_aoi_keeps_mixed_and_clockwise_valid_and_screens_once(tmp_path, capsys, monkeypatch):
+    from terraproof.checks import eudr as eudr_mod
+
+    aoi = _geojson(tmp_path, "aoi.geojson", [({"type": "Polygon", "coordinates": [
+        [[-8.6, 4.3], [-2.5, 4.3], [-2.5, 10.7], [-8.6, 10.7], [-8.6, 4.3]]]}, {})])
+    mixed = _geojson(tmp_path, "mixed.geojson", [
+        ({"type": "Point", "coordinates": [-5.123456, 7.123456]}, {"Area": 1.5, "ProducerCountry": "CI"}),
+        ({"type": "Polygon", "coordinates": [[
+            [-5.123456, 7.123456], [-5.120000, 7.123456], [-5.120000, 7.126000],
+            [-5.123456, 7.126000], [-5.123456, 7.123456]]]}, {"Area": 5.2, "ProducerCountry": "CI"}),
+    ])
+    clockwise = _geojson(tmp_path, "clockwise.geojson", [
+        ({"type": "Polygon", "coordinates": [[
+            [-5.123456, 7.123456], [-5.123456, 7.126000], [-5.120000, 7.126000],
+            [-5.120000, 7.123456], [-5.123456, 7.123456]]]}, {"Area": 5.2, "ProducerCountry": "CI"}),
+    ])
+
+    calls = []
+    real_check = eudr_mod.check_geolocation
+
+    def spy(path):
+        calls.append(path)
+        return real_check(path)
+
+    monkeypatch.setattr(eudr_mod, "check_geolocation", spy)
+
+    code, findings = check(capsys, mixed, "--profile", "eudr", "--aoi", aoi)
+    assert code == 0 and findings["eudr.geolocation"]["status"] == "pass"
+    assert findings["crs.area_of_use"]["status"] == "pass"
+    assert "geometry.type_consistent" not in findings
+    assert calls == [str(mixed)]
+
+    calls.clear()
+    code, findings = check(capsys, clockwise, "--profile", "eudr", "--aoi", aoi)
+    assert code == 0 and findings["eudr.geolocation"]["status"] == "pass"
+    assert findings["crs.area_of_use"]["status"] == "pass"
+    assert "geometry.winding" not in findings
+    assert calls == [str(clockwise)]
+
+    # Multiple EUDR paths stay aligned in report.inputs and --check-area-of-use works without --aoi.
+    calls.clear()
+    code, findings = check(capsys, mixed, clockwise, "--profile", "eudr", "--check-area-of-use")
+    assert code == 0 and findings["eudr.geolocation"]["status"] == "pass"
+    assert findings["crs.area_of_use"]["status"] == "pass"
+    assert calls == [str(mixed), str(clockwise)]
