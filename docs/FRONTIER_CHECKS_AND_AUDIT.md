@@ -142,6 +142,7 @@ collisions, and the requirement to represent non-cattle plots over four hectares
 `Area` is supplied in hectares. Missing area, or a feature none of whose coordinates has six decimal places, is sent
 for review. Writers drop trailing zeros, so a single shorter coordinate is not a precision problem. A UTF-8
 byte-order mark is accepted, and a ring closes on its horizontal position.
+With `--aoi` (or `--check-area-of-use`), a file the screen does not fail is also checked by `crs.area_of_use`, so points whose latitude and longitude are swapped (or coordinates outside the AOI or at Null Island) are named without running the generic vector geometry checks that would flag valid mixed point-and-polygon EUDR files.
 The profile only covers the geolocation file and does not assess supply-chain evidence or deforestation.
 See the [Commission's import specification](https://acceptance.eudr.webcloud.ec.europa.eu/tracesnt/help/eudr-documentation/operator/geojson-description.html)
 and [Article 2(28)](https://eur-lex.europa.eu/eli/reg/2023/1115/2026-09-18/eng).

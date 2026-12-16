@@ -47,7 +47,10 @@ def _read(path: Path) -> dict:
         try:
             import tomllib
         except ModuleNotFoundError:
-            raise InputError("reading TOML needs Python 3.11 or later; use terraproof.json") from None
+            try:
+                import tomli as tomllib
+            except ModuleNotFoundError:
+                raise InputError("reading TOML needs Python 3.11+ or tomli; use terraproof.json") from None
         return tomllib.loads(raw.decode("utf-8"))
     return json.loads(raw, object_pairs_hook=lambda pairs: _unique(pairs, "project file"))
 

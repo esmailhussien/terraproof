@@ -46,6 +46,13 @@ oracle when `TERRAPROOF_HELDOUT_T2_CACHE` names a filled cache or the network is
 reachable. On CI (`CI` set) it skips without a cache unless
 `TERRAPROOF_HELDOUT_T2_FETCH=1`.
 
+**Upstream drift (found while preparing v0.17.0):** the Census Bureau has since replaced
+`census/tl_2023_23003_roads.zip` (pinned `999c8e8c…`, now served as `acfb1307…`).
+A fresh fetch therefore fails on that hash, by design: a pin mismatch is never
+skipped. The pins are not changed, because the cases were measured on the pinned
+file. Run the test against a cache filled before the change, which still matches
+every pin, by setting `TERRAPROOF_HELDOUT_T2_CACHE`.
+
 ## Paths
 
 Every path in `cases.json` starts with `cache/` (the fetch cache directory) or

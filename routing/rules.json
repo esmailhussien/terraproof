@@ -1,5 +1,4 @@
 {
-  "$schema": "./rules.schema.json",
   "version": "1.0.0",
   "weights": {
     "technologyExactMatch": 5,

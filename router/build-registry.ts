@@ -219,7 +219,7 @@ export function buildRegistry(root = defaultRoot): RegistryBuild {
 
   const checkIds = loadCheckIds(root, errors);
 
-  let schema = "./registry.schema.json";
+  let schema: string | undefined;
   let version = "1.0.0";
   if (fs.existsSync(registryPath)) {
     const current = readJson(registryPath);
@@ -281,7 +281,7 @@ export function buildRegistry(root = defaultRoot): RegistryBuild {
   for (const name of [...manifests.keys()].sort()) {
     skills[name] = manifests.get(name)!;
   }
-  const registry = { $schema: schema, version, skills };
+  const registry = schema !== undefined ? { $schema: schema, version, skills } : { version, skills };
   return {
     errors,
     warnings,

@@ -1,0 +1,22 @@
+cff-version: 1.2.0
+title: "Terraproof: Deterministic Verification and Evidence Grading for Geospatial Outputs"
+message: "If you use Terraproof in your research, pipelines, or evaluations, please cite it using this metadata."
+type: software
+authors:
+  - family-names: "Hussien"
+    given-names: "Esmail"
+    alias: "esmailhussien"
+repository-code: "https://github.com/esmailhussien/terraproof"
+url: "https://github.com/esmailhussien/terraproof"
+license: MIT
+version: "0.17.0"
+date-released: "2026-12-10"
+keywords:
+  - geospatial
+  - gis
+  - remote-sensing
+  - verification
+  - earth-observation
+  - eudr
+  - stac
+  - quality-assurance
