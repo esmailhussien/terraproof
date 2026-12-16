@@ -1,7 +1,7 @@
 {
   "name": "terraproof",
   "version": "0.17.0",
-  "description": "evidence-graded skills, tools, and checks for mapping and remote-sensing AI agents. By Geova.",
+  "description": "Deterministic verification and evidence grading for geospatial and remote-sensing outputs (Node CLI router). By Geova.",
   "type": "module",
   "main": "./dist/router/index.js",
   "exports": {

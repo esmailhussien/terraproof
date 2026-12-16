@@ -5,18 +5,22 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "terraproof"
 version = "0.17.0"
-description = "Evidence-graded skills, tools, and checks for mapping and remote-sensing AI agents. By Geova."
+description = "Deterministic verification and evidence grading for geospatial and remote-sensing outputs. By Geova."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.10"
-authors = [{ name = "Terraproof Contributors" }]
-keywords = ["gis", "geospatial", "remote-sensing", "agents", "validation", "crs", "raster", "vector"]
+authors = [{ name = "Esmail Hussien" }]
+keywords = ["gis", "geospatial", "remote-sensing", "verification", "validation", "crs", "raster", "vector", "eudr", "stac"]
 classifiers = [
   "Programming Language :: Python :: 3",
   "Programming Language :: Python :: 3 :: Only",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
   "Topic :: Scientific/Engineering :: GIS",
-  "Development Status :: 3 - Alpha",
+  "Development Status :: 4 - Beta",
 ]
 dependencies = [
   "pyproj",
@@ -40,6 +44,9 @@ mcp = ["mcp>=2.3,<3"]
 [project.urls]
 Homepage = "https://github.com/esmailhussien/terraproof"
 Repository = "https://github.com/esmailhussien/terraproof"
+Issues = "https://github.com/esmailhussien/terraproof/issues"
+Changelog = "https://github.com/esmailhussien/terraproof/blob/main/CHANGELOG.md"
+Geova = "https://www.geova.net"
 
 [tool.setuptools.packages.find]
 where = ["src"]

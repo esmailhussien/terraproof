@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- The `eudr` profile no longer ignores `--aoi` or `--check-area-of-use`: a submission the geolocation screen does not fail is also checked by `crs.area_of_use` (without running generic vector geometry checks that would warn on valid mixed point-and-polygon or clockwise EUDR files, and without running `eudr.geolocation` twice).
+- Reframed `README.md` and package metadata around deterministic verification and evidence grading (`pip install terraproof` first), added a dedicated [EUDR geolocation screening guide](docs/EUDR_SCREENING.md), and moved the full measurement log to [docs/EVALUATION_STATUS.md](docs/EVALUATION_STATUS.md) (including the v0.17.0 Egypt AOI polygon replay note).
+- Added `SECURITY.md` (with private GitHub Security Advisories channel), `CITATION.cff`, and `CODE_OF_CONDUCT.md`; removed dangling `$schema` references from `routing/*.json`; updated `routing/ROUTER_DESIGN.md`; and expanded `.github/workflows/ci.yml` to cover Python 3.10, 3.12, and macOS core tests.
+
 ## [0.17.0] — 2026-12-10
 
 Corrections from an audit of v0.16.0, with fixes from an independent review of those corrections. No new measurement; the frozen Phase 18 material is unchanged (41 of 41 swaps named, 0 false) and 47 of 48 Phase 19 files are unchanged (the 3DEP 255 case now warns instead of failing). Details: [audit fixes plan](docs/plans/Terraproof_V016_AUDIT_FIXES.md).

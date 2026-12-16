@@ -16,6 +16,11 @@ The **Terraproof Smart Skill Router** is a deterministic, fast, offline, and ins
 
 ## 2. System Architecture
 
+Terraproof currently ships two deterministic router implementations reading the same generated [`routing/registry.json`](registry.json) manifest:
+
+- **Python router (`src/terraproof/router/`):** used by `terraproof route`, `terraproof.install`, and the MCP server (`find_guidance`). Supports bilingual English/Arabic clause scoping, dataset profile signals (`--data`), ranked and candidate modes, and optional offline semantic retrieval (see §8).
+- **TypeScript router (`router/`):** powers the `npx terraproof` CLI (`route`, `bundle`, `apply`, `validate`) with rule-based classification and scoring:
+
 ```text
 Natural Language Task
          │
@@ -56,7 +61,7 @@ Every production skill has exactly one primary layer:
 | **1. Process** | Engineering discipline, exploration, and structured breakdown | `brainstorming`, `writing-plans`, `systematic-debugging` |
 | **2. Domain** | Geospatial, remote-sensing, and data domain knowledge | `gdal`, `geopandas`, `geomaster`, `geozarr`, `geoparquet-validation`, `geospatial-data-discovery`, `statistical-analysis`, `scientific-visualization`, `networkx`, `crs-and-units`, `vector-quality`, `raster-processing`, `satellite-preprocessing`, `spectral-indices`, `time-series-and-change`, `sar-basics`, `accuracy-assessment`, `stac-and-cloud-access` |
 | **3. Implementation** | Mapping frameworks and spatial database design | `geospatial-frontend`, `design-postgis-tables` |
-| **4. Risk** | Security, vulnerability detection, and authorization audits | *(no skills in v0.2.0)* |
+| **4. Risk** | Security, vulnerability detection, and authorization audits | *(reserved layer; no standalone skills registered)* |
 | **5. Verification** | Truthfulness and completion validation | `verification` |
 
 ---
@@ -126,7 +131,8 @@ npx terraproof route "Design PostGIS schema" --format json
 - **`routing/checks.json`**: Check catalog listing the check ids that manifests may reference. It also carries the Phase 4 `provenance.reproducible` id and the `preflight.*` family; `tests/python/test_check_catalog.py` fails if the catalog and the emitting source disagree.
 - **`routing/collections.json`**: Preset skill bundles (`gis`, `data-analysis`, `production`, `remote-sensing`).
 - **`routing/rules.json`**: Scoring weights, intent heuristics, risk boundaries, and layer prioritization.
-- **`router/`**: High-performance, deterministic TypeScript resolution engine and CLI runner.
+- **`src/terraproof/router/`**: Deterministic Python router with bilingual English/Arabic handling, dataset-aware signals, and section retrieval.
+- **`router/`**: Deterministic TypeScript resolution engine and `npx` CLI runner (scheduled for consolidation once callers migrate to the Python CLI).
 
 ---
 

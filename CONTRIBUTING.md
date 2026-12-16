@@ -7,7 +7,7 @@ Contributions to documentation, focused skills, routing scenarios, and bug fixes
 - Read [README.md](README.md) and [AGENTS.md](AGENTS.md), which describe the project and its engineering conventions.
 - Search existing issues and pull requests before opening a new one. For a substantial feature, propose the problem and approach in an issue before investing in implementation.
 - Use the bug report or feature request form under the repository's **Issues > New issue** menu. Include a minimal, reproducible example rather than a private project dump.
-- Issues, pull requests, and attachments are public. Remove API keys, tokens, credentials, personal data, and confidential prompts or datasets from examples and logs. Do not post sensitive vulnerability details in a public issue.
+- Issues, pull requests, and attachments are public. Remove API keys, tokens, credentials, personal data, and confidential prompts or datasets from examples and logs. Do not post sensitive vulnerability details in a public issue; report them privately as described in [SECURITY.md](SECURITY.md).
 
 ## Set up a source checkout
 
