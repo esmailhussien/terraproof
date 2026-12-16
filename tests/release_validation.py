@@ -129,7 +129,10 @@ def check_status(payload, check_id):
 
 
 def installers(report, work):
-    import tomllib
+    try:
+        import tomllib
+    except ModuleNotFoundError:
+        import tomli as tomllib
 
     for agent in ("claude", "codex"):
         project = work / agent
