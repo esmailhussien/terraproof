@@ -1,0 +1,187 @@
+name: "Terraproof Geospatial Verification"
+description: "Deterministic verification and evidence grading for geospatial and remote-sensing outputs (audit, verify, check, EUDR, lint)."
+author: "Geova"
+branding:
+  icon: "check-circle"
+  color: "green"
+
+inputs:
+  mode:
+    description: "Verification mode: audit, verify, check, eudr, or lint."
+    required: false
+    default: "audit"
+  paths:
+    description: "Target paths (space-separated) for audit, check, eudr, or lint; or optional project file path for verify."
+    required: false
+    default: "."
+  aoi:
+    description: "Optional AOI file path (used with check or eudr to catch swapped lat/lon and out-of-area coordinates)."
+    required: false
+    default: ""
+  profile:
+    description: "Optional goal profile for check mode (e.g. eudr, qa-masked, slope-from-dem)."
+    required: false
+    default: ""
+  contract:
+    description: "Optional verification contract JSON path for check mode."
+    required: false
+    default: ""
+  format:
+    description: "Report format: html, md, json, or text (verify uses text/json; lint uses md/json)."
+    required: false
+    default: "html"
+  lang:
+    description: "Report language: en or ar."
+    required: false
+    default: "en"
+  report-out:
+    description: "Optional output file (or directory for verify --reports). Defaults to terraproof-report.<fmt> for audit/check/eudr; empty skips file output."
+    required: false
+    default: ""
+  extra-args:
+    description: "Optional additional CLI flags passed to terraproof."
+    required: false
+    default: ""
+  fail-on:
+    description: "Failure threshold: 'fail' (fail job on exit 1 or 3; allow 0 and 2) or 'warn' (fail on any non-zero exit)."
+    required: false
+    default: "fail"
+  python-version:
+    description: "Python version to set up (3.10–3.13)."
+    required: false
+    default: "3.12"
+  terraproof-version:
+    description: "Optional Terraproof PyPI version pin (e.g. 0.17.1). Empty installs the latest release."
+    required: false
+    default: ""
+
+outputs:
+  exit-code:
+    description: "Terraproof CLI exit code (0 decision-grade/checks-passed, 2 review-required, 3 advisory-only, 1 usage error)."
+    value: ${{ steps.run.outputs.exit-code }}
+  report-path:
+    description: "Path to the generated report file, if written."
+    value: ${{ steps.run.outputs.report-path }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: Install Terraproof
+      shell: bash
+      env:
+        TERRAPROOF_VERSION: ${{ inputs.terraproof-version }}
+      run: |
+        python - <<'PY'
+        import os, re, subprocess, sys
+        ver = os.environ.get("TERRAPROOF_VERSION", "").strip()
+        if ver:
+            if not re.fullmatch(r"[A-Za-z0-9._+-]+", ver):
+                raise SystemExit(f"Invalid terraproof-version: {ver!r}")
+            spec = f"terraproof=={ver}"
+        else:
+            spec = "terraproof"
+        subprocess.run([sys.executable, "-m", "pip", "install", "--upgrade", spec], check=True)
+        PY
+
+    - name: Run Terraproof
+      id: run
+      shell: bash
+      env:
+        INPUT_MODE: ${{ inputs.mode }}
+        INPUT_PATHS: ${{ inputs.paths }}
+        INPUT_AOI: ${{ inputs.aoi }}
+        INPUT_PROFILE: ${{ inputs.profile }}
+        INPUT_CONTRACT: ${{ inputs.contract }}
+        INPUT_FORMAT: ${{ inputs.format }}
+        INPUT_LANG: ${{ inputs.lang }}
+        INPUT_REPORT_OUT: ${{ inputs.report-out }}
+        INPUT_EXTRA_ARGS: ${{ inputs.extra-args }}
+        INPUT_FAIL_ON: ${{ inputs.fail-on }}
+      run: |
+        python - <<'PY'
+        import os, shlex, subprocess, sys
+
+        mode = os.environ.get("INPUT_MODE", "audit").strip()
+        paths = shlex.split(os.environ.get("INPUT_PATHS", ".").strip(), posix=os.name != "nt")
+        aoi = os.environ.get("INPUT_AOI", "").strip()
+        profile = os.environ.get("INPUT_PROFILE", "").strip()
+        contract = os.environ.get("INPUT_CONTRACT", "").strip()
+        fmt = os.environ.get("INPUT_FORMAT", "html").strip()
+        lang = os.environ.get("INPUT_LANG", "en").strip()
+        report_out = os.environ.get("INPUT_REPORT_OUT", "").strip()
+        extra = shlex.split(os.environ.get("INPUT_EXTRA_ARGS", "").strip(), posix=os.name != "nt")
+        fail_on = os.environ.get("INPUT_FAIL_ON", "fail").strip()
+
+        if mode not in {"audit", "verify", "check", "eudr", "lint"}:
+            raise SystemExit(f"Unsupported terraproof action mode: {mode!r}")
+        if fail_on not in {"fail", "warn"}:
+            raise SystemExit(f"Unsupported fail-on value: {fail_on!r}; use 'fail' or 'warn'")
+        if fmt not in {"html", "md", "json", "text"}:
+            raise SystemExit(f"Unsupported format: {fmt!r}; use 'html', 'md', 'json', or 'text'")
+        if lang not in {"en", "ar"}:
+            raise SystemExit(f"Unsupported lang: {lang!r}; use 'en' or 'ar'")
+
+        argv = [sys.executable, "-m", "terraproof"]
+        if mode == "eudr":
+            if not paths:
+                raise SystemExit("eudr mode requires at least one GeoJSON path in 'paths'")
+            use_fmt = "html" if fmt == "text" else fmt
+            argv += ["check", *paths, "--profile", "eudr"]
+            if aoi:
+                argv += ["--aoi", aoi]
+            argv += ["--format", use_fmt, "--lang", lang]
+            if report_out:
+                argv += ["--out", report_out]
+        elif mode == "check":
+            if not paths:
+                raise SystemExit("check mode requires at least one path in 'paths'")
+            use_fmt = "html" if fmt == "text" else fmt
+            argv += ["check", *paths]
+            if profile:
+                argv += ["--profile", profile]
+            if contract:
+                argv += ["--contract", contract]
+            if aoi:
+                argv += ["--aoi", aoi]
+            argv += ["--format", use_fmt, "--lang", lang]
+            if report_out:
+                argv += ["--out", report_out]
+        elif mode == "audit":
+            use_fmt = "html" if fmt == "text" else fmt
+            argv += ["audit", *(paths or ["."])]
+            if aoi:
+                argv += ["--aoi", aoi]
+            argv += ["--format", use_fmt, "--lang", lang]
+            if report_out:
+                argv += ["--out", report_out]
+        elif mode == "verify":
+            argv += ["verify"]
+            if paths and paths != ["."]:
+                argv += paths
+            argv += ["--format", "json" if fmt == "json" else "text"]
+            if report_out:
+                argv += ["--reports", report_out]
+        elif mode == "lint":
+            argv += ["lint", *(paths or ["."])]
+            argv += ["--format", "json" if fmt == "json" else "md", "--lang", lang]
+            if report_out:
+                argv += ["--out", report_out]
+        argv += extra
+
+        proc = subprocess.run(argv)
+        code = proc.returncode
+        gh_out = os.environ.get("GITHUB_OUTPUT")
+        if gh_out:
+            with open(gh_out, "a", encoding="utf-8") as fh:
+                fh.write(f"exit-code={code}\n")
+                fh.write(f"report-path={report_out if report_out and os.path.exists(report_out) else ''}\n")
+
+        allowed = {0} if fail_on == "warn" else {0, 2}
+        if code not in allowed:
+            raise SystemExit(code)
+        PY

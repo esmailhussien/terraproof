@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Added portable evidence bundles (`terraproof.evidence-bundle/2`, `path_mode: "relative"`) via `terraproof evidence write --portable` / `build_bundle(..., portable=True)` and relocatable verification via `terraproof evidence verify --root DIR` / `verify_bundle(..., root=DIR)`. Portable bundles store POSIX relative paths with zero host root leakage and reject path traversal, absolute paths, and symlinks; existing `evidence-bundle/1` bundles remain supported.
+- Added a cross-platform composite GitHub Action (`action.yml`) supporting `audit`, `verify`, `check`, `eudr`, and `lint` modes with `fail-on` thresholds and safe env-based argument handling, plus `.pre-commit-hooks.yaml` (`terraproof-lint`, `terraproof-eudr`, `terraproof-verify`).
+
 ## [0.17.1] — 2026-12-16
 
 Patch release shipping post-0.17.0 EUDR/AOI and Python 3.10 TOML fixes alongside verification-first documentation and repository governance (#55, merge `b2907a7`). No new measurement.

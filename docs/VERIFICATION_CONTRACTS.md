@@ -244,15 +244,28 @@ The existing provenance manifest remains available. An additional unsigned bundl
 binds a JSON report, its contract and its recorded input/output hashes:
 
 ```bash
-python -m terraproof evidence write report.json --root . --out evidence.json
-python -m terraproof evidence verify evidence.json
-python -m terraproof evidence verify evidence.json --expected-report-sha256 DIGEST_RETAINED_SEPARATELY
+# Local bundle (terraproof.evidence-bundle/1, retains host root path)
+terraproof evidence write report.json --root . --out evidence.json
+terraproof evidence verify evidence.json
+
+# Portable bundle (terraproof.evidence-bundle/2, POSIX relative paths, no host root leaked)
+terraproof evidence write report.json --root . --portable --out evidence.json
+terraproof evidence verify evidence.json --root /path/to/copied/project
+terraproof evidence verify evidence.json --root /path/to/copied/project --expected-report-sha256 DIGEST_RETAINED_SEPARATELY
 ```
 
-Use `--root` for the report's original working directory if recorded data paths
-are relative. Bundles retain absolute local paths and are not portable archives.
-Python exposes `build_bundle(report, root=...)` and `verify_bundle(bundle,
-expected_report_sha256=...)` in `terraproof.evidence.bundle`.
+Use `--root` with `write` for the report's original working directory. With
+`--portable`, Terraproof writes `terraproof.evidence-bundle/2` (`path_mode: "relative"`):
+every recorded input, companion, parameter, and contract path is stored as a
+normalized POSIX path relative to `--root`, and no host root directory is
+stored in the bundle. Every recorded file must reside inside `--root`, and
+`verify --root DIR` rejects path traversal (`..`), absolute paths, symlinks,
+junctions, and VRT files. Existing `terraproof.evidence-bundle/1` bundles
+continue to verify as before.
+
+Python exposes `build_bundle(report, root=..., portable=False)` and
+`verify_bundle(bundle, expected_report_sha256=..., root=...)` in
+`terraproof.evidence.bundle`.
 
 Writing refuses data changed since the report and refuses overwriting recorded
 data or the source report. Verification recomputes report/contract consistency,
