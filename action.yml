@@ -27,7 +27,7 @@ inputs:
     required: false
     default: ""
   format:
-    description: "Report format: html, md, or json."
+    description: "Report format: html, md, json, or text (verify uses text/json; lint uses md/json)."
     required: false
     default: "html"
   lang:
@@ -35,9 +35,9 @@ inputs:
     required: false
     default: "en"
   report-out:
-    description: "Output path for the generated report (leave empty to print to stdout only)."
+    description: "Optional output file (or directory for verify --reports). Defaults to terraproof-report.<fmt> for audit/check/eudr; empty skips file output."
     required: false
-    default: "terraproof-report.html"
+    default: ""
   extra-args:
     description: "Optional additional CLI flags passed to terraproof."
     required: false
@@ -121,8 +121,8 @@ runs:
             raise SystemExit(f"Unsupported terraproof action mode: {mode!r}")
         if fail_on not in {"fail", "warn"}:
             raise SystemExit(f"Unsupported fail-on value: {fail_on!r}; use 'fail' or 'warn'")
-        if fmt not in {"html", "md", "json"}:
-            raise SystemExit(f"Unsupported format: {fmt!r}; use 'html', 'md', or 'json'")
+        if fmt not in {"html", "md", "json", "text"}:
+            raise SystemExit(f"Unsupported format: {fmt!r}; use 'html', 'md', 'json', or 'text'")
         if lang not in {"en", "ar"}:
             raise SystemExit(f"Unsupported lang: {lang!r}; use 'en' or 'ar'")
 
@@ -130,15 +130,17 @@ runs:
         if mode == "eudr":
             if not paths:
                 raise SystemExit("eudr mode requires at least one GeoJSON path in 'paths'")
+            use_fmt = "html" if fmt == "text" else fmt
             argv += ["check", *paths, "--profile", "eudr"]
             if aoi:
                 argv += ["--aoi", aoi]
-            argv += ["--format", fmt, "--lang", lang]
+            argv += ["--format", use_fmt, "--lang", lang]
             if report_out:
                 argv += ["--out", report_out]
         elif mode == "check":
             if not paths:
                 raise SystemExit("check mode requires at least one path in 'paths'")
+            use_fmt = "html" if fmt == "text" else fmt
             argv += ["check", *paths]
             if profile:
                 argv += ["--profile", profile]
@@ -146,26 +148,29 @@ runs:
                 argv += ["--contract", contract]
             if aoi:
                 argv += ["--aoi", aoi]
-            argv += ["--format", fmt, "--lang", lang]
+            argv += ["--format", use_fmt, "--lang", lang]
             if report_out:
                 argv += ["--out", report_out]
         elif mode == "audit":
-            argv += ["audit", *(paths or ["."]), "--format", fmt, "--lang", lang]
+            use_fmt = "html" if fmt == "text" else fmt
+            argv += ["audit", *(paths or ["."])]
+            if aoi:
+                argv += ["--aoi", aoi]
+            argv += ["--format", use_fmt, "--lang", lang]
             if report_out:
                 argv += ["--out", report_out]
         elif mode == "verify":
             argv += ["verify"]
             if paths and paths != ["."]:
                 argv += paths
-            if fmt in {"json", "md"}:
-                argv += ["--format", fmt]
+            argv += ["--format", "json" if fmt == "json" else "text"]
             if report_out:
                 argv += ["--reports", report_out]
         elif mode == "lint":
             argv += ["lint", *(paths or ["."])]
-            if fmt in {"json", "md"}:
-                argv += ["--format", fmt]
-            argv += ["--lang", lang]
+            argv += ["--format", "json" if fmt == "json" else "md", "--lang", lang]
+            if report_out:
+                argv += ["--out", report_out]
         argv += extra
 
         proc = subprocess.run(argv)

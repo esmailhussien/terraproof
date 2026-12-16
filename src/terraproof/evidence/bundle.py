@@ -127,25 +127,46 @@ def _relativize_verification(verification: dict, base: Path, root: Path) -> dict
     return out
 
 
+def _scrub_host_text(text: str, replacements: list[tuple[str, str]]) -> str:
+    for old, new in replacements:
+        if old in text:
+            text = text.replace(old, new)
+    return text
+
+
 def _relativize_report(report: dict, base: Path, root: Path) -> dict:
     """Rewrite all local file references inside a verified report to POSIX paths relative to root."""
     out = copy.deepcopy(report)
+    root_resolved = root.resolve()
+    replacements: dict[str, str] = {}
     for record in out.get('inputs', []):
-        record['path'] = _relativize_path_value(record['path'], base, root)
+        raw_path = record['path']
+        rel = _relativize_path_value(raw_path, base, root_resolved)
+        resolved = Path(path_key(raw_path, base))
+        for variant in (raw_path, str(resolved), resolved.as_posix(), str(resolved.resolve()), resolved.resolve().as_posix()):
+            if variant and variant != rel and (Path(variant).is_absolute() or '\\' in variant):
+                replacements[variant] = rel
+        record['path'] = rel
+    for root_variant in (str(root_resolved) + '\\', str(root_resolved) + '/', root_resolved.as_posix() + '/'):
+        replacements[root_variant] = ''
+    ordered_replacements = sorted(replacements.items(), key=lambda kv: len(kv[0]), reverse=True)
+
     out['inputs'] = sorted(out.get('inputs', []), key=lambda r: (r['role'], r['path']))
     if 'companions' in out:
         for record in out['companions']:
-            record['path'] = _relativize_path_value(record['path'], base, root)
+            record['path'] = _relativize_path_value(record['path'], base, root_resolved)
         out['companions'] = sorted(out['companions'], key=lambda r: r['path'])
     if isinstance(out.get('parameters'), dict):
-        out['parameters'] = _relativize_parameters(out['parameters'], base, root)
+        out['parameters'] = _relativize_parameters(out['parameters'], base, root_resolved)
     for check in out.get('checks', []):
+        if isinstance(check.get('message'), str):
+            check['message'] = _scrub_host_text(check['message'], ordered_replacements)
         evidence = check.get('evidence')
         if isinstance(evidence, dict):
             for key in ('input', 'output'):
                 if isinstance(evidence.get(key), str):
                     try:
-                        evidence[key] = _relativize_path_value(evidence[key], base, root)
+                        evidence[key] = _relativize_path_value(evidence[key], base, root_resolved)
                     except InputError:
                         pass
             if isinstance(evidence.get('inputs'), list):
@@ -153,35 +174,50 @@ def _relativize_report(report: dict, base: Path, root: Path) -> dict:
                 for item in evidence['inputs']:
                     if isinstance(item, str):
                         try:
-                            rel_inputs.append(_relativize_path_value(item, base, root))
+                            rel_inputs.append(_relativize_path_value(item, base, root_resolved))
                         except InputError:
                             rel_inputs.append(item)
                     else:
                         rel_inputs.append(item)
                 evidence['inputs'] = rel_inputs
     if 'verification' in out:
-        out['verification'] = _relativize_verification(out['verification'], base, root)
+        out['verification'] = _relativize_verification(out['verification'], base, root_resolved)
     if 'diagnostics' in out:
         for item in out['diagnostics']:
             if isinstance(item.get('path'), str):
-                item['path'] = _relativize_path_value(item['path'], base, root)
+                item['path'] = _relativize_path_value(item['path'], base, root_resolved)
             if isinstance(item.get('paths'), list):
-                item['paths'] = sorted(_relativize_path_value(p, base, root) for p in item['paths'])
+                item['paths'] = sorted(_relativize_path_value(p, base, root_resolved) for p in item['paths'])
+            for obs in item.get('observations', []):
+                if isinstance(obs, dict) and isinstance(obs.get('message'), str):
+                    obs['message'] = _scrub_host_text(obs['message'], ordered_replacements)
+                if isinstance(obs, dict) and isinstance(obs.get('evidence'), dict):
+                    for key in ('input', 'output'):
+                        if isinstance(obs['evidence'].get(key), str):
+                            try:
+                                obs['evidence'][key] = _relativize_path_value(obs['evidence'][key], base, root_resolved)
+                            except InputError:
+                                pass
             recheck = item.get('recheck')
             if isinstance(recheck, dict) and isinstance(recheck.get('arguments'), dict):
                 args = dict(recheck['arguments'])
                 if isinstance(args.get('paths'), list):
-                    args['paths'] = [_relativize_path_value(p, base, root) for p in args['paths']]
-                recheck['arguments'] = _relativize_parameters(args, base, root)
+                    args['paths'] = [_relativize_path_value(p, base, root_resolved) for p in args['paths']]
+                recheck['arguments'] = _relativize_parameters(args, base, root_resolved)
                 if 'verification' in out and 'contract_sha256' in out['verification']:
                     recheck['contract_sha256'] = out['verification']['contract_sha256']
     if isinstance(out.get('next_step'), dict):
         proposal = out['next_step'].get('propose_contract')
         if isinstance(proposal, dict):
             if isinstance(proposal.get('paths'), list):
-                proposal['paths'] = [_relativize_path_value(p, base, root) for p in proposal['paths']]
+                proposal['paths'] = [_relativize_path_value(p, base, root_resolved) for p in proposal['paths']]
             if isinstance(proposal.get('arguments'), dict):
-                proposal['arguments'] = _relativize_parameters(proposal['arguments'], base, root)
+                proposal['arguments'] = _relativize_parameters(proposal['arguments'], base, root_resolved)
+        if isinstance(out['next_step'].get('command'), list):
+            out['next_step']['command'] = [
+                _scrub_host_text(part, ordered_replacements) if isinstance(part, str) else part
+                for part in out['next_step']['command']
+            ]
     return out
 
 
@@ -358,8 +394,10 @@ def verify_bundle(bundle, expected_report_sha256=None, *, root=None):
             if (set(bundle) != {'schema', 'report', 'report_sha256', 'root', 'files', 'limitation'}
                     or not Path(bundle['root']).is_absolute()):
                 raise InputError('invalid evidence bundle schema')
+            if root is not None and Path(root).resolve() != Path(bundle['root']).resolve():
+                raise InputError('evidence-bundle/1 stores absolute paths and cannot be relocated with --root; write a --portable (schema/2) bundle instead')
             portable = False
-            verify_root = Path(bundle['root']) if root is None else Path(root).resolve()
+            verify_root = Path(bundle['root'])
         elif schema == PORTABLE_SCHEMA:
             if (set(bundle) != {'schema', 'path_mode', 'report', 'report_sha256', 'files', 'limitation'}
                     or bundle.get('path_mode') != 'relative'):

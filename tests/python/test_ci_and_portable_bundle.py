@@ -208,6 +208,25 @@ def test_schema1_bundle_remains_backwards_compatible(tmp_path):
     assert bundle["schema"] == SCHEMA
     assert Path(bundle["root"]).is_absolute()
     assert verify_bundle(bundle)["status"] == "pass"
+    relocated = verify_bundle(bundle, root=tmp_path / "other_dir")
+    assert relocated["status"] == "fail" and "schema/2" in relocated["reason"]
+
+
+def test_portable_bundle_scrubs_host_paths_from_absolute_check_messages_and_next_step(tmp_path):
+    host_dir = tmp_path / "private_host_folder" / "proj"
+    data = _write_raster(host_dir / "outputs" / "ndvi.tif")
+    report_path = host_dir / "report.json"
+    # Run check with an ABSOLUTE path (no contract -> emits next_step.command and absolute check messages).
+    assert cli_main(["check", str(data), "--expect", "index", "--format", "json", "--out", str(report_path)]) == 0
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    bundle = build_bundle(report, root=host_dir, portable=True)
+    serialized = json.dumps(bundle)
+    assert "private_host_folder" not in serialized
+
+    copy_dir = tmp_path / "clean_runner"
+    shutil.copytree(host_dir, copy_dir)
+    shutil.rmtree(host_dir)
+    assert verify_bundle(bundle, bundle["report_sha256"], root=copy_dir)["status"] == "pass"
 
 
 def _extract_action_runner_script() -> str:
@@ -305,6 +324,32 @@ def test_github_action_runner_supports_eudr_audit_lint_and_fail_on(tmp_path):
 
     env["INPUT_FAIL_ON"] = "warn"
     assert subprocess.run([sys.executable, "-c", runner], cwd=tmp_path, env=env).returncode == 2
+
+    # verify mode with default format='html' and empty report-out runs cleanly on a terraproof.json project file.
+    proj_file = tmp_path / "terraproof.json"
+    proj_file.write_text(
+        json.dumps(
+            {
+                "schema": "terraproof.project/1",
+                "deliverables": [{"name": "plots", "outputs": ["plots.geojson"], "goals": ["eudr"], "aoi": "aoi.geojson"}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    verify_env = dict(os.environ, PYTHONPATH=str(REPO_ROOT / "src"))
+    verify_env.update({"INPUT_MODE": "verify", "INPUT_PATHS": ".", "INPUT_FORMAT": "html", "INPUT_REPORT_OUT": "", "INPUT_FAIL_ON": "warn"})
+    res_v = subprocess.run([sys.executable, "-c", runner], cwd=tmp_path, env=verify_env, capture_output=True, text=True)
+    assert res_v.returncode == 0, res_v.stderr
+
+    # lint mode writes report-out when supplied.
+    script = tmp_path / "clean_script.py"
+    script.write_text("x = 1 + 1\n", encoding="utf-8")
+    lint_md = tmp_path / "lint.md"
+    lint_env = dict(os.environ, PYTHONPATH=str(REPO_ROOT / "src"))
+    lint_env.update({"INPUT_MODE": "lint", "INPUT_PATHS": str(script), "INPUT_FORMAT": "html", "INPUT_LANG": "en", "INPUT_REPORT_OUT": str(lint_md), "INPUT_FAIL_ON": "warn"})
+    res_l = subprocess.run([sys.executable, "-c", runner], cwd=tmp_path, env=lint_env, capture_output=True, text=True)
+    assert res_l.returncode == 0, res_l.stderr
+    assert lint_md.is_file()
 
 
 def test_pre_commit_hooks_manifest_defines_expected_hooks():
