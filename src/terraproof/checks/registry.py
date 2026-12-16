@@ -17,7 +17,7 @@ import sys
 import types
 from typing import Any, Callable, Iterable, Sequence
 
-from terraproof._common import InputError, assets_root
+from terraproof._common import InputError, assets_root, sha256_and_size
 from terraproof.checks.base import STATUSES, CheckResult
 
 BUILTIN_FILE_PARAMETERS: frozenset[str] = frozenset({
@@ -116,15 +116,23 @@ class CheckSpec:
 
 
 _PLUGINS: dict[str, CheckSpec] = {}
+_PLUGIN_META: dict[str, dict[str, Any]] = {}
 _MODULE_SPECS: dict[str, dict[str, CheckSpec]] = {}
+_MODULE_META: dict[str, dict[str, dict[str, Any]]] = {}
 _DISCOVERED_ENTRY_POINTS: set[tuple[str, str]] = set()
 _DISCOVERED_ENV_MODULES: set[str] = set()
+_ACTIVE_LOAD_CONTEXT: dict[str, Any] | None = None
 
 
 @functools.lru_cache(maxsize=1)
 def _raw_builtin_catalog() -> dict[str, dict[str, Any]]:
     data = json.loads((assets_root() / "routing" / "checks.json").read_text(encoding="utf-8"))
     return data["checks"]
+
+
+def is_builtin_check(check_id: str) -> bool:
+    """True if check_id belongs to Terraproof's built-in catalog (routing/checks.json)."""
+    return check_id in _raw_builtin_catalog()
 
 
 def builtin_catalog() -> dict[str, dict[str, Any]]:
@@ -209,14 +217,113 @@ def _validate_spec(spec: CheckSpec, *, replace: bool) -> None:
         )
 
 
-def register_check(spec: CheckSpec, *, replace: bool = False) -> CheckSpec:
-    """Register a custom check specification."""
+def _resolve_package_version(module_name: str | None) -> tuple[str | None, str | None]:
+    if not module_name or module_name.startswith("_terraproof_plugin_") or module_name == "__main__":
+        return None, None
+    top = module_name.split(".", 1)[0]
+    try:
+        mapping = importlib.metadata.packages_distributions()
+        dists = mapping.get(top) or []
+        if dists:
+            dist_name = dists[0]
+            return dist_name, importlib.metadata.version(dist_name)
+    except Exception:
+        pass
+    return None, None
+
+
+def _build_plugin_meta(
+    spec: CheckSpec,
+    *,
+    source_kind: str | None = None,
+    source: str | None = None,
+    package: str | None = None,
+    version: str | None = None,
+) -> dict[str, Any]:
+    ctx = _ACTIVE_LOAD_CONTEXT or {}
+    kind = source_kind or ctx.get("source_kind")
+    src = source or ctx.get("source")
+    pkg = package or ctx.get("package")
+    ver = version or ctx.get("version")
+
+    file_candidate: Path | None = None
+    if isinstance(src, str) and src and Path(src).is_file():
+        file_candidate = Path(src).resolve()
+    else:
+        try:
+            detected = inspect.getsourcefile(spec.fn) or inspect.getfile(spec.fn)
+            if detected and Path(detected).is_file():
+                file_candidate = Path(detected).resolve()
+        except (TypeError, OSError):
+            file_candidate = None
+
+    digest: str | None = None
+    size: int | None = None
+    if file_candidate is not None:
+        try:
+            digest, size = sha256_and_size(file_candidate)
+            if not src or Path(src).is_file():
+                src = str(file_candidate)
+        except OSError:
+            pass
+
+    module_name = getattr(spec.fn, "__module__", None)
+    if not pkg and not ver:
+        pkg, ver = _resolve_package_version(module_name)
+    if not kind:
+        kind = "file" if file_candidate is not None and not pkg else "programmatic"
+    if not src:
+        src = module_name or "<in-memory>"
+
+    return {
+        "id": spec.id,
+        "family": spec.family,
+        "source_kind": kind,
+        "source": src,
+        "sha256": digest,
+        "bytes": size,
+        "package": pkg,
+        "version": ver,
+    }
+
+
+def register_check(
+    spec: CheckSpec,
+    *,
+    replace: bool = False,
+    source_kind: str | None = None,
+    source: str | None = None,
+    package: str | None = None,
+    version: str | None = None,
+) -> CheckSpec:
+    """Register a custom check specification and capture its provenance metadata."""
     _validate_spec(spec, replace=replace)
+    meta = _build_plugin_meta(
+        spec,
+        source_kind=source_kind,
+        source=source,
+        package=package,
+        version=version,
+    )
     _PLUGINS[spec.id] = spec
+    _PLUGIN_META[spec.id] = meta
     module_name = getattr(spec.fn, "__module__", None)
     if isinstance(module_name, str) and module_name:
         _MODULE_SPECS.setdefault(module_name, {})[spec.id] = spec
+        _MODULE_META.setdefault(module_name, {})[spec.id] = meta
     return spec
+
+
+def plugin_provenance(check_ids: Iterable[str]) -> list[dict[str, Any]]:
+    """Deterministic provenance records (source, sha256, package/version) for active plugin check IDs."""
+    records: list[dict[str, Any]] = []
+    for cid in sorted(set(check_ids)):
+        if is_builtin_check(cid):
+            continue
+        meta = _PLUGIN_META.get(cid)
+        if meta is not None:
+            records.append(dict(meta))
+    return records
 
 
 def check_plugin(
@@ -255,12 +362,14 @@ def check_plugin(
 
 def unregister_check(check_id: str) -> bool:
     """Remove a registered plugin check by id; returns True if it was present."""
+    _PLUGIN_META.pop(check_id, None)
     return _PLUGINS.pop(check_id, None) is not None
 
 
 def clear_plugins() -> None:
     """Clear all currently active plugin checks and reset automatic discovery state."""
     _PLUGINS.clear()
+    _PLUGIN_META.clear()
     _DISCOVERED_ENTRY_POINTS.clear()
     _DISCOVERED_ENV_MODULES.clear()
 
@@ -278,9 +387,17 @@ def _activate_object(obj: Any) -> list[str]:
             before = set(_PLUGINS)
             _invoke_hook(hook)
             added.extend(sorted(set(_PLUGINS) - before))
+        cached_meta = _MODULE_META.get(obj.__name__, {})
         for cid, spec in sorted(_MODULE_SPECS.get(obj.__name__, {}).items()):
             if cid not in _PLUGINS:
-                register_check(spec)
+                meta = cached_meta.get(cid) or {}
+                register_check(
+                    spec,
+                    source_kind=meta.get("source_kind"),
+                    source=meta.get("source"),
+                    package=meta.get("package"),
+                    version=meta.get("version"),
+                )
                 added.append(cid)
         return added
     if callable(obj):
@@ -334,30 +451,46 @@ def _import_path_module(file_path: Path) -> types.ModuleType:
 
 def load_plugin_module(target: str, *, base: Path | None = None) -> list[str]:
     """Import a Python module name or `.py` file path and activate its check plugins."""
+    global _ACTIVE_LOAD_CONTEXT
     if not isinstance(target, str) or not target.strip():
         raise InputError("plugin target must be a non-empty module name or .py path")
     raw = target.strip()
     before = set(_PLUGINS)
     looks_like_path = raw.endswith(".py") or "/" in raw or "\\" in raw or raw.startswith(".")
+    prev_ctx = _ACTIVE_LOAD_CONTEXT
     try:
         if looks_like_path:
             candidate = Path(raw)
             if not candidate.is_absolute() and base is not None:
                 candidate = base / candidate
-            module = _import_path_module(candidate)
+            resolved = candidate.resolve()
+            _ACTIVE_LOAD_CONTEXT = {"source_kind": "file", "source": str(resolved)}
+            module = _import_path_module(resolved)
         else:
+            pkg, ver = _resolve_package_version(raw)
+            _ACTIVE_LOAD_CONTEXT = {"source_kind": "module", "source": raw, "package": pkg, "version": ver}
             module = importlib.import_module(raw)
+        _activate_object(module)
     except InputError:
         raise
     except Exception as exc:
         raise InputError(f"cannot load check plugin {raw!r}: {exc}") from exc
-    _activate_object(module)
+    finally:
+        _ACTIVE_LOAD_CONTEXT = prev_ctx
     return sorted(set(_PLUGINS) - before)
 
 
 def discover_entry_point_plugins() -> list[str]:
-    """Discover and register plugins from entry points and TERRAPROOF_PLUGINS unless disabled."""
+    """Discover and register plugins from entry points and TERRAPROOF_PLUGINS only when explicitly enabled.
+
+    Automatic discovery is OFF by default so installed packages or untrusted environments cannot silently
+    inject custom checks. Set `TERRAPROOF_ENABLE_PLUGINS=1` to opt in (`TERRAPROOF_DISABLE_PLUGINS=1` always
+    overrides and disables automatic discovery).
+    """
+    global _ACTIVE_LOAD_CONTEXT
     if os.environ.get("TERRAPROOF_DISABLE_PLUGINS") == "1":
+        return []
+    if os.environ.get("TERRAPROOF_ENABLE_PLUGINS") != "1":
         return []
     added: list[str] = []
     eps = sorted(
@@ -370,8 +503,21 @@ def discover_entry_point_plugins() -> list[str]:
             continue
         _DISCOVERED_ENTRY_POINTS.add(key)
         before = set(_PLUGINS)
-        loaded = ep.load()
-        _activate_object(loaded)
+        dist = getattr(ep, "dist", None)
+        pkg = getattr(dist, "name", None) if dist is not None else None
+        ver = getattr(dist, "version", None) if dist is not None else None
+        prev_ctx = _ACTIVE_LOAD_CONTEXT
+        _ACTIVE_LOAD_CONTEXT = {
+            "source_kind": "entry-point",
+            "source": ep.value,
+            "package": pkg,
+            "version": ver,
+        }
+        try:
+            loaded = ep.load()
+            _activate_object(loaded)
+        finally:
+            _ACTIVE_LOAD_CONTEXT = prev_ctx
         added.extend(sorted(set(_PLUGINS) - before))
 
     env_raw = os.environ.get("TERRAPROOF_PLUGINS", "")

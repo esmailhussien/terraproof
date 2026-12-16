@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.18.1] — 2026-12-16
+
+Security and trust-boundary patch release hardening the custom check plugin API introduced in `v0.18.0`, and fixing six small documentation and CI-action issues identified in an independent review. No new features and no new measurement.
+
+- **Plugin execution is now opt-in only (closed by default in MCP, hooks, `--plan`, and `terraproof.toml`):**
+  - `terraproof.toml` / `terraproof.json` `plugins = [...]` are refused by default unless the operator passes `--trust-project-plugins` (or `TERRAPROOF_TRUST_PROJECT_PLUGINS=1`), and are **never** executed during `verify --plan`, MCP `verify_project`, or `.terraproof/verify_hook.py` Stop hooks.
+  - Installed `terraproof.checks` entry points and `TERRAPROOF_PLUGINS` no longer auto-load unless the operator explicitly opts in with `TERRAPROOF_ENABLE_PLUGINS=1` (`TERRAPROOF_DISABLE_PLUGINS=1` always overrides and disables auto-discovery).
+- **Plugin provenance and qualified grades:**
+  - Any report or evidence bundle that includes a custom check now sets `custom_checks_used: true`, records `verification.trust_scope: "custom-plugins"`, logs each plugin's `id`, `source`, `version`/`package`, and file `sha256` under `report.plugins`, binds local plugin `.py` files into portable `terraproof.evidence-bundle/2` bundles (rejecting tampering with plugin code or stripped provenance), and qualifies the rendered grade as `Decision-grade (with custom checks)` (`جاهز للقرار (بفحوصات مخصصة)`).
+- **CI action, pre-commit, and documentation accuracy:**
+  - Updated `SECURITY.md` (`0.18.x` + exact plugin execution boundaries), `docs/CUSTOM_CHECKS_AND_PLUGINS.md`, and `README.md` (pinned `@v0.18.1` action/pre-commit examples, current version status, and precise "0 false assurances on final measured sets after recorded fixes" wording).
+  - Hardened `action.yml` (default `terraproof-version: "0.18.1"`, accurate `report-out` description, explicit errors when an unsupported `format` is requested in `verify` or `lint` modes instead of silent conversion).
+  - Narrowed `.pre-commit-hooks.yaml` `terraproof-eudr` from all `\.geojson$` files to `(^|/)eudr[^/]*\.(geo)?json$` so unrelated GeoJSON files are not failed.
+
 ## [0.18.0] — 2026-12-16
 
 Minor release adding portable evidence bundles, a custom check plugin API on a unified parameter registry, deterministic SARIF 2.1.0 output for GitHub Code Scanning, a composite GitHub Action, and pre-commit hooks (#57 merge `a0f2b43`, #58 merge `0250273`, #59 merge `63036a9`). No new measurement.

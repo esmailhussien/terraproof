@@ -1,3 +1,3 @@
 """Terraproof: inspect geospatial datasets, run deterministic checks, and grade the evidence."""
 
-__version__ = "0.18.0"
+__version__ = "0.18.1"

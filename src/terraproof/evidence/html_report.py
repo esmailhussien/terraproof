@@ -16,7 +16,7 @@ from typing import Any
 
 from terraproof._common import jsonable
 from terraproof.evidence.grade import ADVISORY, CHECKS_PASSED, DECISION, REVIEW
-from terraproof.evidence.report import LABELS, arabic_message
+from terraproof.evidence.report import LABELS, arabic_message, grade_display
 
 # Checks that compare an output with the declared sources it was derived from.
 DERIVATION_CHECK_IDS = frozenset({
@@ -265,7 +265,7 @@ def render_html(report: dict, *, lang: str = "en") -> str:
     hlabels = HTML_LABELS[lang]
     direction = "rtl" if lang == "ar" else "ltr"
     grade = report["grade"]
-    grade_label = labels["grades"][grade]
+    grade_label = grade_display(report, lang)
     grade_class = {DECISION: "grade-decision", CHECKS_PASSED: "grade-decision", REVIEW: "grade-review",
                    ADVISORY: "grade-advisory"}[grade]
 
@@ -324,6 +324,23 @@ def render_html(report: dict, *, lang: str = "en") -> str:
         f'<span class="ver"><strong>{_esc(k)}</strong> {_esc(v)}</span>'
         for k, v in sorted((report.get("tool_versions") or {}).items())
     )
+
+    plugins_html = ""
+    if report.get("plugins"):
+        cols_p = labels["cols_plugins"]
+        p_rows = "".join(
+            f'<tr><td><code>{_esc(p["id"])}</code></td>'
+            f'<td><code>{_esc(p["source"])}</code></td>'
+            f'<td>{_esc(p.get("version") or p.get("package") or labels["none"])}</td>'
+            f'<td><code class="sha">{_esc(p.get("sha256") or labels["none"])}</code></td></tr>'
+            for p in report["plugins"]
+        )
+        plugins_html = (
+            f'<section class="card"><h2>{_esc(labels["plugins"])}</h2>'
+            f'<table><thead><tr><th>{_esc(cols_p[0])}</th><th>{_esc(cols_p[1])}</th>'
+            f'<th>{_esc(cols_p[2])}</th><th>{_esc(cols_p[3])}</th></tr></thead>'
+            f'<tbody>{p_rows}</tbody></table></section>'
+        )
 
     cols_c = labels["cols_checks"]
     cols_i = labels["cols_inputs"]
@@ -428,6 +445,8 @@ footer {{ color:var(--muted); font-size:.8rem; text-align:center; padding-top:4p
       <tbody>{"".join(input_rows)}</tbody>
     </table>
   </section>
+
+  {plugins_html}
 
   <section class="card">
     <h2>{_esc(labels["versions"])}</h2>

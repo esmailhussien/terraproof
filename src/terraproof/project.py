@@ -140,8 +140,13 @@ def _resolve_plugin_target(target: str, base: Path) -> str:
     return raw
 
 
-def load_project(path=None, *, plugins=()) -> tuple[Path, list[dict]]:
-    """The project file and its deliverables, each with its parsed arguments and verification contract."""
+def load_project(path=None, *, plugins=(), trust_project_plugins: bool | None = None) -> tuple[Path, list[dict]]:
+    """The project file and its deliverables, each with its parsed arguments and verification contract.
+
+    Project-declared `plugins = [...]` are NOT executed by default so untrusted project files, `--plan`,
+    MCP `verify_project`, and Stop hooks cannot execute arbitrary Python code. Pass
+    `trust_project_plugins=True` (CLI `--trust-project-plugins`) to opt in explicitly.
+    """
     from terraproof.cli import _binding_parameters
 
     path = find(path).resolve()
@@ -162,6 +167,19 @@ def load_project(path=None, *, plugins=()) -> tuple[Path, list[dict]]:
     if not isinstance(entries, list) or not entries:
         raise InputError("a project file lists at least one deliverable")
     base = path.parent
+    allow_project = (
+        trust_project_plugins
+        if trust_project_plugins is not None
+        else (os.environ.get("TERRAPROOF_TRUST_PROJECT_PLUGINS") == "1"
+              and os.environ.get("TERRAPROOF_DISABLE_PLUGINS") != "1")
+    )
+    if raw_plugins and not allow_project:
+        raise InputError(
+            "project file declares plugins ("
+            + ", ".join(raw_plugins)
+            + "); refusing to execute project-declared code without --trust-project-plugins "
+            "(project plugins are disabled in --plan, MCP verify_project, and verification hooks)"
+        )
     active_plugins: list[str] = []
     for target in raw_plugins:
         resolved_target = _resolve_plugin_target(target, base)
@@ -327,13 +345,13 @@ def guide() -> dict:
 
 
 def plan(path=None, only=None, *, plugins=()) -> dict:
-    """What each declaration requires and still lacks; no check runs and outputs need not exist yet."""
+    """What each declaration requires and still lacks; no check runs and no project plugin code executes."""
     try:
         if not find(path).is_file():
             return guide()
     except InputError:
         return guide()
-    project, deliverables = load_project(path, plugins=plugins)
+    project, deliverables = load_project(path, plugins=plugins, trust_project_plugins=False)
     base = project.parent
     rows = [{"name": d["name"], "outputs": [_relative(p, base) for p in d["outputs"]],
              "outputs_present": [Path(p).exists() for p in d["outputs"]], "goals": d["goals"], "checks": d["checks"],
@@ -354,7 +372,7 @@ def _contradicted(row: dict, deliverable: dict) -> dict:
     return row
 
 
-def verify(path=None, only=None, reports_dir=None, *, plugins=()) -> dict:
+def verify(path=None, only=None, reports_dir=None, *, plugins=(), trust_project_plugins: bool | None = None) -> dict:
     """Check every deliverable against its declaration; the exit code is the worst deliverable's."""
     from terraproof.checks.base import FAIL, result
     from terraproof.cli import check_report
@@ -362,7 +380,7 @@ def verify(path=None, only=None, reports_dir=None, *, plugins=()) -> dict:
     from terraproof.evidence.bundle import guard_report_destinations
     from terraproof.evidence.report import report_exit_code
 
-    project, deliverables = load_project(path, plugins=plugins)
+    project, deliverables = load_project(path, plugins=plugins, trust_project_plugins=trust_project_plugins)
     base = project.parent
     rows = []
     reports = []
@@ -387,6 +405,9 @@ def verify(path=None, only=None, reports_dir=None, *, plugins=()) -> dict:
         row.update(status=report["verification"]["status"], grade=report["grade"], exit_code=report_exit_code(report),
                    findings=[{"check": c["id"], "status": c["status"], "message": _short(c["message"], base, _paths(d))}
                              for c in report["checks"] if c["status"] != "pass" and c["id"] != DECLARATION])
+        if report.get("custom_checks_used"):
+            row["custom_checks_used"] = True
+            row["plugins"] = report.get("plugins") or []
         if reports_dir:
             target = Path(reports_dir)
             out = target / ("".join(ch if ch.isalnum() or ch in "-_." else "-" for ch in d["name"]) + ".json")
@@ -422,7 +443,8 @@ def render(summary: dict) -> str:
             lines.append(f"  {label:<10}  {r['name']:<{width}}  {', '.join(r['checks'])}"
                          f"  ({present}/{len(r['outputs'])} outputs present)")
         else:
-            lines.append(f"  {LABELS.get(r['status'], r['status'].upper()):<10}  {r['grade']:<15}  "
+            grade_str = f"{r['grade']} (custom)" if r.get("custom_checks_used") else r["grade"]
+            lines.append(f"  {LABELS.get(r['status'], r['status'].upper()):<10}  {grade_str:<15}  "
                          f"{r['name']:<{width}}  {', '.join(r['outputs'])}")
             for f in r["findings"]:
                 lines.append(f"              {(f['check'] or '') + ' ' if f['check'] else ''}{f['status']}: {f['message']}")

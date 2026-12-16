@@ -246,6 +246,9 @@ def report_to_sarif(report: dict[str, Any], *, base: Path | str | None = None) -
     }
     if "verification" in report and isinstance(report["verification"], dict):
         run_props["verificationStatus"] = report["verification"].get("status")
+    if report.get("custom_checks_used"):
+        run_props["customChecksUsed"] = True
+        run_props["plugins"] = report.get("plugins") or []
     return {
         "$schema": SARIF_SCHEMA,
         "version": SARIF_VERSION,

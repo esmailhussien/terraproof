@@ -5,6 +5,25 @@ Section 1 records the **v0.4.0 (Phase 4)** release evidence, the post-0.4.0 v5 r
 ---
 
 
+## v0.18.1 release — 2026-12-16
+
+Security and trust-boundary patch release hardening custom check plugins and fixing six small documentation and CI-action issues from independent review. No new features and no new measurement:
+- **Plugin trust boundaries:** `terraproof.toml` `plugins = [...]` refused by default unless `--trust-project-plugins` is passed and never executed in `--plan`, MCP `verify_project`, or `.terraproof/verify_hook.py`; `entry_points` / `TERRAPROOF_PLUGINS` discovery off by default unless `TERRAPROOF_ENABLE_PLUGINS=1`; reports and `evidence-bundle/2` bind plugin `sha256` provenance and qualify grades (`Decision-grade (with custom checks)` / `جاهز للقرار (بفحوصات مخصصة)`).
+- **CI action, pre-commit & docs:** pinned `action.yml` default version to `0.18.1`, explicit format validation in `verify`/`lint` modes, narrowed `terraproof-eudr` pre-commit hook to `eudr*.geojson`, updated `SECURITY.md` (`0.18.x`), `README.md`, `docs/CUSTOM_CHECKS_AND_PLUGINS.md`, and GitHub repository topics.
+
+No agent run.
+
+- [ ] PR CI green on the release head, then merged with a regular merge commit.
+- [ ] Tag the merge commit `v0.18.1` and push the tag (annotated); `publish-python.yml` runs.
+- [ ] Publish the npm tarball (`npm whoami` first; `npm publish --access public`; browser/2FA).
+- [ ] Approve the `pypi` deployment only after the TestPyPI install jobs pass.
+- [ ] GitHub release *Terraproof v0.18.1* with the npm tarball, wheel and sdist, verified against
+  both registries. Marked Latest.
+- [ ] Post-release: `npx terraproof@0.18.1 --version` and `route` from a blank directory outside the
+  repository, and `pip install "terraproof[mcp]==0.18.1"` in a fresh venv (short path) runs `inspect`,
+  `check`, `checks`, `verify --plan`, `lint --format sarif`, `demo`, and lists eight MCP tools.
+
+
 ## v0.18.0 release — 2026-12-16
 
 Released:
