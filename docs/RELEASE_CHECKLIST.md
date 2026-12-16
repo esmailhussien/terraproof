@@ -5,6 +5,26 @@ Section 1 records the **v0.4.0 (Phase 4)** release evidence, the post-0.4.0 v5 r
 ---
 
 
+## v0.17.1 release — 2026-12-16
+
+Patch release shipping post-0.17.0 fixes and verification-first docs/governance (#55, merge `b2907a7`). No new measurement:
+- **EUDR + `--aoi` / `--check-area-of-use`:** passing EUDR submissions run `crs.area_of_use` without triggering generic vector warnings on mixed `Point` + `Polygon` or clockwise EUDR files, and screen once per file.
+- **Python 3.10 TOML support:** `tomli>=2` conditional dependency restores full `terraproof.toml` support on Python 3.10 (CI 23/23 green across Python 3.10–3.13, Linux/Windows/macOS).
+- **Docs & governance:** verification-first `README.md` and package metadata, standalone `docs/EUDR_SCREENING.md`, `docs/EVALUATION_STATUS.md`, `SECURITY.md`, `CITATION.cff`, `CODE_OF_CONDUCT.md`, and clean `routing/*.json`.
+
+No agent run.
+
+- [ ] PR CI green on the release head, then merged with a regular merge commit.
+- [ ] Tag the merge commit `v0.17.1` and push the tag (annotated); `publish-python.yml` runs.
+- [ ] Publish the npm tarball (`npm whoami` first; `npm publish --access public`; browser/2FA).
+- [ ] Approve the `pypi` deployment only after the TestPyPI install jobs pass.
+- [ ] GitHub release *Terraproof v0.17.1* with the npm tarball, wheel and sdist, verified against
+  both registries. Marked Latest.
+- [ ] Post-release: `npx terraproof@0.17.1 --version` and `route` from a blank directory outside the
+  repository, and `pip install "terraproof[mcp]==0.17.1"` in a fresh venv (short path) runs `inspect`,
+  `check`, `verify --plan`, `lint`, `demo`, and lists eight MCP tools.
+
+
 ## v0.17.0 release — 2026-12-10
 
 Released:

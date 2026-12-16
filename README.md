@@ -8,7 +8,7 @@ Terraproof inspects real local vector, raster, STAC Item, and Python files **rea
 
 Terraproof is the open verification engine behind [Geova](https://www.geova.net). No model API key and no network access are required for inspection, checks, static linting, or reporting.
 
-**Status:** beta / experimental (`v0.17.0`). See [Evaluation status](docs/EVALUATION_STATUS.md) for all 19 registered measurement phases, including negative and partial results.
+**Status:** beta / experimental (`v0.17.1`). See [Evaluation status](docs/EVALUATION_STATUS.md) for all 19 registered measurement phases, including negative and partial results.
 
 ---
 

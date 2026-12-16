@@ -9,9 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.17.1] — 2026-12-16
+
+Patch release shipping post-0.17.0 EUDR/AOI and Python 3.10 TOML fixes alongside verification-first documentation and repository governance (#55, merge `b2907a7`). No new measurement.
+
 - The `eudr` profile no longer ignores `--aoi` or `--check-area-of-use`: a submission the geolocation screen does not fail is also checked by `crs.area_of_use` (without running generic vector geometry checks that would warn on valid mixed point-and-polygon or clockwise EUDR files, and without running `eudr.geolocation` twice).
+- Added `tomli>=2` conditional dependency on Python `< 3.11` so `terraproof.toml` project files and TOML validation run on Python 3.10 as well as 3.11–3.13.
 - Reframed `README.md` and package metadata around deterministic verification and evidence grading (`pip install terraproof` first), added a dedicated [EUDR geolocation screening guide](docs/EUDR_SCREENING.md), and moved the full measurement log to [docs/EVALUATION_STATUS.md](docs/EVALUATION_STATUS.md) (including the v0.17.0 Egypt AOI polygon replay note).
-- Added `SECURITY.md` (with private GitHub Security Advisories channel), `CITATION.cff`, and `CODE_OF_CONDUCT.md`; removed dangling `$schema` references from `routing/*.json`; updated `routing/ROUTER_DESIGN.md`; and expanded `.github/workflows/ci.yml` to cover Python 3.10, 3.12, and macOS core tests.
+- Added `SECURITY.md` (with private GitHub Security Advisories channel), `CITATION.cff`, and `CODE_OF_CONDUCT.md`; removed dangling `$schema` references from `routing/*.json`; updated `routing/ROUTER_DESIGN.md`; documented upstream T2 Census drift in `evals/verification-heldout-t2/README.md`; and expanded `.github/workflows/ci.yml` to cover Python 3.10, 3.12, and macOS core tests.
 
 ## [0.17.0] — 2026-12-10
 
