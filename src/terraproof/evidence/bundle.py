@@ -7,8 +7,8 @@ import json
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
 from terraproof._common import InputError, sha256_and_size
+from terraproof.checks.registry import all_file_parameters, load_plugin_module
 from terraproof.evidence.contract import (
-    FILE_PARAMETERS,
     LIST_FILE_PARAMETERS,
     canonical,
     coverage,
@@ -77,7 +77,7 @@ def _relativize_path_value(value, base: Path, root: Path):
 
 def _relativize_parameters(values: dict, base: Path, root: Path) -> dict:
     out = copy.deepcopy(values)
-    for key in FILE_PARAMETERS:
+    for key in all_file_parameters():
         if isinstance(out.get(key), str):
             out[key] = _relativize_path_value(out[key], base, root)
     if isinstance(out.get('mass_source'), list):
@@ -317,7 +317,7 @@ def _verify_report(report, root, *, portable: bool = False):
             for group in raw_contract.get('requirements', []):
                 group['paths'] = [str(_safe_relative_path(p, root_path)) for p in group.get('paths', [])]
                 params = group.get('parameters') or {}
-                for key in FILE_PARAMETERS:
+                for key in all_file_parameters():
                     if isinstance(params.get(key), str):
                         params[key] = str(_safe_relative_path(params[key], root_path))
                 if isinstance(params.get('mass_source'), list):
@@ -429,13 +429,19 @@ def main(argv=None):
     write.add_argument('--root', type=Path, help='original data working directory (default current directory)')
     write.add_argument('--portable', action='store_true',
                        help='write a portable bundle (schema/2) with POSIX relative paths and no host root')
+    write.add_argument('--plugin', action='append', default=[], metavar='MODULE',
+                       help='load a check plugin module or .py file before verifying contract coverage; repeatable')
     write.add_argument('--out', type=Path, required=True)
     verify = sub.add_parser('verify', help='verify an existing unsigned evidence bundle')
     verify.add_argument('bundle', type=Path)
     verify.add_argument('--root', type=Path,
                         help='data directory to verify against (required for portable bundles outside cwd)')
     verify.add_argument('--expected-report-sha256', help='digest retained separately by a trusted caller')
+    verify.add_argument('--plugin', action='append', default=[], metavar='MODULE',
+                        help='load a check plugin module or .py file before verifying contract coverage; repeatable')
     args = parser.parse_args(argv)
+    for plugin_target in args.plugin:
+        load_plugin_module(plugin_target)
     if args.command == 'write':
         report = json.loads(args.report.read_text(encoding='utf-8'))
         bundle = build_bundle(report, args.root, portable=args.portable)

@@ -8,23 +8,22 @@ from pathlib import Path
 
 from terraproof._common import InputError, assets_root, jsonable
 from terraproof.checks.base import CheckResult
+from terraproof.checks.registry import (
+    BUILTIN_FILE_PARAMETERS,
+    BUILTIN_LIST_FILE_PARAMETERS,
+    all_file_parameters,
+    all_parameters,
+    builtin_parameters,
+    check_catalog,
+    plugin_missing_bindings,
+)
 from terraproof.evidence.grade import ADVISORY, CHECKS_PASSED, DECISION, REVIEW, grade_for
 
 SCHEMA = 'terraproof.verification-contract/1'
-FILE_PARAMETERS = {'compare_to', 'reference_input', 'stac_item', 'dem', 'nir', 'red', 'qa_path', 'qa_source', 'buffer_source',
-                   'accuracy_samples', 'class_areas', 'manifest', 'categorical_source', 'sar_filter_source',
-                   'summary_source', 'summary_mask', 'bathymetry', 'aoi', 'mass_source', 'train_split', 'test_split'}
-PARAMETERS = FILE_PARAMETERS | set('operation resampling categorical expect encoding slope_method raster_identity '
-    'index_formula index_bands band_assets stack stack_reduction stack_weights stack_min_count processing_full_scan qa_kind qa_keep_codes qa_source dem_vertical_unit metric_quantity metric_property '
-    'metric_unit buffer_distance_m buffer_source '
-    'time_range sar_expect min_per_class estimates_requested require_provenance vertical_operation vertical_sources '
-    'decode_scale decode_offset stac_asset unit_conversion vertical_source_units vertical_unit vertical_level support_sources support_source_nodata support_rule '
-    'categorical_source sar_filter sar_filter_size sar_filter_source stack_times stack_window '
-    'output_form output_valid_value slope_unit summary_key summary_statistic summary_source summary_unit '
-    'summary_feature summary_mask summaries check_area_of_use topology mass_rtol check_orbit check_baseline '
-    'leakage_buffer_m orbit_direction relative_orbit baseline_rule metric_basis'.split())
+FILE_PARAMETERS = set(BUILTIN_FILE_PARAMETERS)
+PARAMETERS = set(builtin_parameters())
 SUMMARY_FIELDS = ('key', 'statistic', 'source', 'unit', 'feature', 'mask', 'codes', 'mask_codes', 'scale', 'offset')
-LIST_FILE_PARAMETERS = ('stack', 'vertical_sources', 'support_sources')
+LIST_FILE_PARAMETERS = BUILTIN_LIST_FILE_PARAMETERS
 
 
 def canonical(value):
@@ -61,9 +60,10 @@ def parameters(values, base):
         if not isinstance(numbers, dict) or set(numbers) - set(bands):
             raise InputError('band_numbers must correspond to supplied bands')
         values['index_bands'] = {role: [path, numbers.get(role)] for role, path in bands.items()}
-    if set(values) - PARAMETERS:
-        raise InputError('unknown verification parameter: '+', '.join(sorted(set(values)-PARAMETERS)))
-    for key in FILE_PARAMETERS:
+    valid_parameters = all_parameters()
+    if set(values) - valid_parameters:
+        raise InputError('unknown verification parameter: '+', '.join(sorted(set(values)-valid_parameters)))
+    for key in all_file_parameters():
         if isinstance(values.get(key), str):
             values[key] = path_key(values[key], base)
     if isinstance(values.get('mass_source'), list):
@@ -117,7 +117,7 @@ def load_contract(value, *, with_record=False):
             raise InputError('invalid verification contract schema')
         if len(json.dumps(value, allow_nan=False).encode('utf-8')) > 65536:
             raise InputError('verification contract exceeds 64 KiB')
-        catalog = json.loads((assets_root()/'routing/checks.json').read_text(encoding='utf-8'))['checks']
+        catalog = check_catalog()
         goal_profiles = profiles()
         groups = []
         for group in value['requirements']:
@@ -180,7 +180,8 @@ def profile_contract(paths, names, arguments):
     unknown = sorted(set(names) - set(profiles()))
     if unknown:
         raise InputError('unknown goal profile: '+', '.join(unknown))
-    bound = {key: value for key, value in arguments.items() if value is not None and key in PARAMETERS}
+    valid_parameters = all_parameters()
+    bound = {key: value for key, value in arguments.items() if value is not None and key in valid_parameters}
     return {'schema': SCHEMA, 'requirements': [{'paths': list(paths), 'profiles': sorted(set(names)),
                                                 'parameters': bound}]}
 
@@ -245,6 +246,9 @@ def _missing_bindings(check, values):
     if check == 'rs.stack_reduction' and values.get('stack_reduction') in ('weighted-sum', 'ols-slope'):
         if not values.get('stack_weights'):
             missing.append('stack_weights')
+    for key in plugin_missing_bindings(check, values):
+        if key not in missing:
+            missing.append(key)
     return missing
 
 

@@ -87,6 +87,7 @@ LABELS = {
             "train-split": "training split",
             "test-split": "test split",
             "script": "Python script",
+            "plugin-input": "plugin input",
         },
     },
     "ar": {
@@ -156,6 +157,7 @@ LABELS = {
             "train-split": "بيانات التدريب",
             "test-split": "بيانات الاختبار",
             "script": "سكريبت بايثون",
+            "plugin-input": "مدخل إضافة",
         },
     },
 }
@@ -242,8 +244,8 @@ def next_step(report: dict) -> dict | None:
         missing = {"qa-masked": ["qa_path", "qa_kind"], "nodata-support": ["support_sources", "support_rule"]}
     if not enabled and not missing:
         # Nothing a source enables ran: say so, so that passing form checks are not read as a verified derivation.
-        from terraproof._common import assets_root
-        catalog = json.loads((assets_root() / "routing" / "checks.json").read_text(encoding="utf-8"))["checks"]
+        from terraproof.checks.registry import check_catalog
+        catalog = check_catalog()
         if any(catalog.get(check, {}).get("enabled_by") for check in ran):
             return None
         return {"profiles": [], "derivation_checked": False,
@@ -268,8 +270,8 @@ def next_step(report: dict) -> dict | None:
 
 def coverage_summary(report: dict) -> dict:
     """Whether coverage was assessed, and the catalogue checks that apply to the checked inputs but did not run."""
-    from terraproof._common import assets_root
-    catalog = json.loads((assets_root() / "routing" / "checks.json").read_text(encoding="utf-8"))["checks"]
+    from terraproof.checks.registry import check_catalog
+    catalog = check_catalog()
     kinds = {record["kind"] for record in report["inputs"] if record["role"] == "input"}
     ran = {check["id"] for check in report["checks"]}
     if "plan" in report["parameters"]:  # a plan preflight has no output whose coverage it could assess

@@ -180,6 +180,7 @@ def run_checks(
     train_split: str | None = None,
     test_split: str | None = None,
     leakage_buffer_m: float | None = None,
+    plugin_params: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Run Terraproof's deterministic evidence checks and return the grade and report.
 
@@ -273,6 +274,20 @@ def run_checks(
     if profiles and contract is not None:
         raise ToolError("give profiles or contract, not both")
     try:
+        extra_plugin_params: dict[str, Any] = {}
+        plugin_files: list[str] = []
+        if plugin_params is not None:
+            if not isinstance(plugin_params, dict):
+                raise ToolError("plugin_params must be a JSON object mapping registered plugin parameter names to values")
+            from terraproof.checks.registry import builtin_parameters, plugin_file_parameters, plugin_parameters
+
+            allowed_plugin = plugin_parameters() - set(builtin_parameters())
+            bad_plugin = sorted(set(plugin_params) - allowed_plugin)
+            if bad_plugin:
+                raise ToolError("unknown or built-in parameter in plugin_params: " + ", ".join(bad_plugin))
+            extra_plugin_params = dict(plugin_params)
+            plugin_files = sorted(plugin_file_parameters() & set(extra_plugin_params))
+
         submissions = eudr_paths(paths, profiles, contract)
         inspections = [inspect_submission(path) if path in submissions else _inspect_dataset(path) for path in paths]
         compare = _inspect_dataset(compare_to) if compare_to else None
@@ -354,6 +369,14 @@ def run_checks(
             inputs.append(input_record(class_areas, "class-areas", "class-areas"))
         if manifest and Path(manifest).is_file():
             inputs.append(input_record(manifest, "manifest", "manifest"))
+        for key in plugin_files:
+            val = extra_plugin_params.get(key)
+            if isinstance(val, str) and val and Path(val).is_file():
+                try:
+                    p_kind = _inspect_dataset(val)["kind"]
+                except Exception:
+                    p_kind = "plugin-file"
+                inputs.append(input_record(val, "plugin-input", p_kind))
 
         samples = load_accuracy_samples(accuracy_samples) if accuracy_samples is not None else None
         areas = load_class_areas(class_areas) if class_areas is not None else None
@@ -447,6 +470,7 @@ def run_checks(
             train_split=train_layer,
             test_split=test_layer,
             leakage_buffer_m=leakage_buffer_m,
+            plugin_params=extra_plugin_params or None,
         )
 
         checked_paths = list(paths)
@@ -457,7 +481,7 @@ def run_checks(
                      categorical_source, sar_filter_source, summary_source, summary_mask,
                      aoi, *mass_paths, train_split, test_split,
                      *(e.get(f) for e in summaries or [] for f in ("source", "mask")), accuracy_samples,
-                     class_areas):
+                     class_areas, *(extra_plugin_params.get(k) for k in plugin_files)):
             if isinstance(path, str):
                 checked_paths.append(path)
 
@@ -559,6 +583,7 @@ def run_checks(
         "train_split": train_split,
         "test_split": test_split,
         "leakage_buffer_m": leakage_buffer_m,
+        **extra_plugin_params,
     }
     try:
         if profiles:

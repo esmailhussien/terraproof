@@ -16,6 +16,7 @@ from pathlib import Path
 import re
 
 from terraproof._common import InputError
+from terraproof.checks.registry import all_file_parameters, all_parameters, load_plugin_module
 from terraproof.evidence.contract import (FILE_PARAMETERS, LIST_FILE_PARAMETERS, PARAMETERS, SCHEMA as CONTRACT_SCHEMA,
                                           _missing_bindings, _unique, load_contract, profiles)
 from terraproof.evidence.grade import ADVISORY, EXIT_CODES
@@ -67,7 +68,7 @@ def _resolve(bindings: dict, base: Path) -> dict:
         out["bands"] = {role: pair[0] for role, pair in pairs.items() if isinstance(pair, list) and pair}
         out["band_numbers"] = {role: pair[1] for role, pair in pairs.items()
                                if isinstance(pair, list) and len(pair) == 2 and pair[1] is not None}
-    for key in FILE_PARAMETERS & set(out):
+    for key in all_file_parameters() & set(out):
         out[key] = _absolute(out[key], base)
     for key in (*LIST_FILE_PARAMETERS, "mass_source"):  # mass_source is one path or a list
         if isinstance(out.get(key), list):
@@ -84,12 +85,13 @@ def _strings(value) -> bool:
     return isinstance(value, list) and all(isinstance(v, str) and v for v in value)
 
 
-def _arguments(name: str, outputs: list[str], bindings: dict):
+def _arguments(name: str, outputs: list[str], bindings: dict, plugins: list[str] | tuple[str, ...] = ()):
     """Parsed `check` arguments for a declaration, so its values are typed exactly as the CLI types them."""
     from terraproof.cli import build_parser
     from terraproof.evidence.propose import command_flags
 
-    argv = ["check", *outputs, *command_flags(bindings)]
+    plugin_flags = [part for target in plugins for part in ("--plugin", target)]
+    argv = ["check", *outputs, *plugin_flags, *command_flags(bindings)]
     try:
         return build_parser().parse_args(argv)
     except SystemExit:
@@ -103,7 +105,8 @@ def _conflicts(bound: dict, base: Path) -> list[str]:
     file or its sources whose asset `href` points at the source."""
     from terraproof.evidence.propose import declaration_conflicts, local_stac_links
 
-    sources = [v for k, v in bound.items() if k in FILE_PARAMETERS and isinstance(v, str)]
+    file_params = all_file_parameters()
+    sources = [v for k, v in bound.items() if k in file_params and isinstance(v, str)]
     sources += [p for k in LIST_FILE_PARAMETERS for p in bound.get(k) or [] if isinstance(p, str)]
     stac = local_stac_links([base, *(Path(p).parent for p in sources)])
     messages = []
@@ -119,7 +122,8 @@ def _hints(bound: dict, base: Path, checks) -> list[str]:
     """Advisory notes on a declaration: each declared source whose stated decode no declared check applies."""
     from terraproof.evidence.propose import local_stac_links, undeclared_decodes
 
-    sources = [v for k, v in bound.items() if k in FILE_PARAMETERS and isinstance(v, str)]
+    file_params = all_file_parameters()
+    sources = [v for k, v in bound.items() if k in file_params and isinstance(v, str)]
     sources += [p for k in LIST_FILE_PARAMETERS for p in bound.get(k) or [] if isinstance(p, str)]
     stac = local_stac_links([base, *(Path(p).parent for p in sources)])
     return [f"{_relative(h['source'], base)} states "
@@ -128,7 +132,15 @@ def _hints(bound: dict, base: Path, checks) -> list[str]:
             for h in undeclared_decodes(bound, stac, checks)]
 
 
-def load_project(path=None) -> tuple[Path, list[dict]]:
+def _resolve_plugin_target(target: str, base: Path) -> str:
+    raw = target.strip()
+    if raw.endswith(".py") or "/" in raw or "\\" in raw or raw.startswith("."):
+        candidate = Path(raw)
+        return str((candidate if candidate.is_absolute() else base / candidate).resolve())
+    return raw
+
+
+def load_project(path=None, *, plugins=()) -> tuple[Path, list[dict]]:
     """The project file and its deliverables, each with its parsed arguments and verification contract."""
     from terraproof.cli import _binding_parameters
 
@@ -137,12 +149,31 @@ def load_project(path=None) -> tuple[Path, list[dict]]:
         document = _read(path)
     except (OSError, ValueError, UnicodeDecodeError) as error:
         raise InputError(f"cannot read project file {path} ({error})") from error
-    if not isinstance(document, dict) or document.get("schema") != SCHEMA or set(document) - {"schema", "deliverables"}:
+    if (
+        not isinstance(document, dict)
+        or document.get("schema") != SCHEMA
+        or set(document) - {"schema", "deliverables", "plugins"}
+    ):
         raise InputError(f'a project file holds schema = "{SCHEMA}" and a list of deliverables')
+    raw_plugins = document.get("plugins", [])
+    if not isinstance(raw_plugins, list) or not all(isinstance(v, str) and v.strip() for v in raw_plugins):
+        raise InputError("plugins must be a list of module names or .py paths")
     entries = document.get("deliverables")
     if not isinstance(entries, list) or not entries:
         raise InputError("a project file lists at least one deliverable")
-    base, known_goals = path.parent, profiles()
+    base = path.parent
+    active_plugins: list[str] = []
+    for target in raw_plugins:
+        resolved_target = _resolve_plugin_target(target, base)
+        load_plugin_module(resolved_target, base=base)
+        active_plugins.append(resolved_target)
+    for target in plugins or ():
+        resolved_target = _resolve_plugin_target(target, Path.cwd())
+        load_plugin_module(resolved_target)
+        active_plugins.append(resolved_target)
+    known_goals = profiles()
+    valid_parameters = all_parameters()
+    allowed_bindings = valid_parameters | {"bands", "band_numbers"}
     deliverables, names = [], set()
     for index, entry in enumerate(entries):
         if not isinstance(entry, dict):
@@ -160,13 +191,13 @@ def load_project(path=None) -> tuple[Path, list[dict]]:
         if unknown:
             raise InputError(f"{name}: unknown goal {', '.join(unknown)}; goals are {', '.join(sorted(known_goals))}")
         bindings = {k: v for k, v in entry.items() if k not in RESERVED}
-        unknown = sorted(set(bindings) - BINDINGS)
+        unknown = sorted(set(bindings) - allowed_bindings)
         if unknown:
             raise InputError(f"{name}: unknown binding {', '.join(unknown)}")
         outputs = [_absolute(p, base) for p in entry["outputs"]]
-        args = _arguments(name, outputs, _resolve(bindings, base))
+        args = _arguments(name, outputs, _resolve(bindings, base), active_plugins)
         # The contract binds what the CLI parsed, as `check --profile` does, so declared and actual values agree.
-        bound = {k: v for k, v in _binding_parameters(args).items() if v is not None and k in PARAMETERS}
+        bound = {k: v for k, v in _binding_parameters(args).items() if v is not None and k in valid_parameters}
         requirement = {"paths": outputs, "parameters": bound}
         if goals:
             requirement["profiles"] = sorted(set(goals))
@@ -295,14 +326,14 @@ def guide() -> dict:
             "next": "write the file, then plan again: it lists each declaration's still-missing bindings"}
 
 
-def plan(path=None, only=None) -> dict:
+def plan(path=None, only=None, *, plugins=()) -> dict:
     """What each declaration requires and still lacks; no check runs and outputs need not exist yet."""
     try:
         if not find(path).is_file():
             return guide()
     except InputError:
         return guide()
-    project, deliverables = load_project(path)
+    project, deliverables = load_project(path, plugins=plugins)
     base = project.parent
     rows = [{"name": d["name"], "outputs": [_relative(p, base) for p in d["outputs"]],
              "outputs_present": [Path(p).exists() for p in d["outputs"]], "goals": d["goals"], "checks": d["checks"],
@@ -323,7 +354,7 @@ def _contradicted(row: dict, deliverable: dict) -> dict:
     return row
 
 
-def verify(path=None, only=None, reports_dir=None) -> dict:
+def verify(path=None, only=None, reports_dir=None, *, plugins=()) -> dict:
     """Check every deliverable against its declaration; the exit code is the worst deliverable's."""
     from terraproof.checks.base import FAIL, result
     from terraproof.cli import check_report
@@ -331,7 +362,7 @@ def verify(path=None, only=None, reports_dir=None) -> dict:
     from terraproof.evidence.bundle import guard_report_destinations
     from terraproof.evidence.report import report_exit_code
 
-    project, deliverables = load_project(path)
+    project, deliverables = load_project(path, plugins=plugins)
     base = project.parent
     rows = []
     reports = []
