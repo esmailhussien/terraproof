@@ -73,6 +73,7 @@ Checks WGS 84 RFC 7946 coordinates, closed hole-free rings, six-decimal-place tr
 | `inspect PATH` | Profile one dataset: CRS and units, schema or bands, dtype, nodata, extent, counts (`--layer` for GeoPackage). |
 | `preflight PATHS --plan plan.json` | Check a declared processing plan against the real inputs before running it. |
 | `manifest write` / `manifest verify` | Record and verify a deterministic run manifest (inputs, outputs, parameters). |
+| `evidence write` / `evidence verify` | Bind a JSON report and its files/companions into a local (`schema/1`) or portable (`--portable`, `schema/2`) evidence bundle and verify it anywhere with `--root`. |
 | `propose --profile NAME` | Draft a verification contract from explicit file or STAC metadata and list what still needs declaration. |
 | `route "TASK" [--data PATH]` | Retrieve relevant skill sections deterministically in English or Arabic using task text and dataset profiles. |
 | `demo` | Write a small workspace of deliberate mistakes, audit it, and save the reports. |
@@ -135,6 +136,37 @@ terraproof check outputs/depth.tif --bathymetry bathymetry.json --format md
 ```
 
 See [raster contracts](docs/RASTER_CONTRACTS.md), [processing full scan](docs/PROCESSING_FULL_SCAN.md), and [bathymetry](docs/BATHYMETRY.md).
+
+### Use in GitHub Actions, pre-commit, and portable bundles
+
+Add Terraproof to a GitHub Actions workflow using the repository's composite action ([`action.yml`](action.yml)):
+
+```yaml
+- uses: esmailhussien/terraproof@main
+  with:
+    mode: audit          # or: verify, check, eudr, lint
+    paths: .
+    fail-on: fail        # 'fail' allows exit 0/2; 'warn' requires exit 0
+```
+
+Or run locally on staged files with [`pre-commit`](https://pre-commit.com) ([`.pre-commit-hooks.yaml`](.pre-commit-hooks.yaml)):
+
+```yaml
+repos:
+  - repo: https://github.com/esmailhussien/terraproof
+    rev: v0.17.1
+    hooks:
+      - id: terraproof-lint      # static AST lint for .py and .ipynb
+      - id: terraproof-eudr      # EUDR geolocation check for .geojson
+      # - id: terraproof-verify  # verify deliverables declared in terraproof.toml
+```
+
+Write a portable evidence bundle (no host paths, POSIX relative paths) and verify it on another machine or CI runner:
+
+```bash
+terraproof evidence write report.json --root . --portable --out evidence.json
+terraproof evidence verify evidence.json --root /path/to/copied/project
+```
 
 ---
 

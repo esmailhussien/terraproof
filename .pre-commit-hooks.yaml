@@ -1,0 +1,21 @@
+- id: terraproof-lint
+  name: Terraproof static geospatial lint
+  description: Statically scan Python scripts and Jupyter notebooks for silent geospatial mistakes (offline, never executes code).
+  entry: terraproof lint
+  language: python
+  types_or: [python, jupyter]
+
+- id: terraproof-eudr
+  name: Terraproof EUDR geolocation screen
+  description: Screen staged GeoJSON geolocation files against the EUDR Information System import rules.
+  entry: terraproof check --profile eudr
+  language: python
+  files: \.geojson$
+
+- id: terraproof-verify
+  name: Terraproof project verification
+  description: Verify every deliverable declared in terraproof.toml or terraproof.json.
+  entry: terraproof verify
+  language: python
+  pass_filenames: false
+  always_run: true
